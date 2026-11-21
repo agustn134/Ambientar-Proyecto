@@ -8,7 +8,7 @@ Registro local de artefactos no sensibles, decisiones técnicas, verificaciones 
 - [x] **M1 — Identidad compartida** (`feat/auth-2fa-sesion-unica`)
 - [x] **M2 — Catálogo** (`feat/catalogo-productos`)
 - [x] **M3 — Compra** (`feat/flujo-compra`)
-- [ ] **M4 — Historial** (`feat/historial-exitosas`)
+- [x] **M4 — Historial** (`feat/historial-exitosas`)
 - [ ] **M5 — Seguridad, sistema visual y Web/PWA** (`feat/ui-stitch-flutter`)
 
 ---
@@ -193,3 +193,42 @@ Tipografía y métricas verificadas en el sistema:
 
 - **Ejecución PostgreSQL 17 real (`68` pruebas omitidas en Gradle)**: en este equipo Windows no hay servicio PostgreSQL local, CLI `psql` ni demonio de Docker Desktop activo, y `POSTGRES_TEST_URL` no está definido, por lo que las suites anotadas con `@EnabledIfEnvironmentVariable` (`PagoRealAplicacionTest` 25, `PagoSimuladoPostgresTest` 18, `ValidacionesPostgresTest` 4, `GestoPagoCatalogoQuotaPostgresTest` 4, `CatalogosPostgresTest` 4, `GestoPagoCatalogoPostgresTest` 3, `RolesPostgresTest` 3, `GestoPagoTokenCachePostgresTest` 1, `PagoSimuladoAplicacionTest` 1, más sondas externas `GestoPagoLiveConnectionTest` 3 y `GestoPagoExternalReferenceProbeTest` 2) fueron omitidas por JUnit. Su ejecución nativa queda pendiente para el entorno CI o máquina con PostgreSQL 17 configurado (`V4` funcional `LOWER(...)`, `V9` triggers PL/pgSQL y `V10`–`V13` nativos), y las operaciones reales contra el proveedor requieren credenciales y entorno autorizado sin cargo (`GestoPagoLiveGuard`).
 - **M4 (`feat/historial-exitosas`)**: pendiente publicar endpoint paginado de historial filtrado en servidor por propietario y estado `CAPTURED` con folio/fecha/producto trazables antes de construir la vista en `gpago_app/lib/`.
+
+---
+
+## M4 · Historial de compras exitosas
+
+- **Rama**: `feat/historial-exitosas` (integrada en `feat/unidad2-ecosistema-gestopago`)
+- **Estado**: Completado
+- **Fecha**: 2026-11-21
+
+### IDs no sensibles en Stitch (M4)
+
+| Artefacto | Identificador / Recurso | Detalle verificado |
+|---|---|---|
+| Pantalla secundaria Historial (`generate_screen_from_text`) | `26b234943cf949f2858a19e0d61f3b89` (`projects/13257116909146166559/screens/26b234943cf949f2858a19e0d61f3b89`) | `title: "Historial de compras exitosas"`, `deviceType: "MOBILE"`, `modelId: "GEMINI_3_8_FLASH"`, sistema `assets/eddf451ce6d448f6b71732cacd8cb8c3`, leído con `get_screen` (sesión `7479883203247688211`) |
+
+### Decisiones técnicas (M4)
+
+1. **Contrato Spring paginado y trazable publicado primero**:
+   - Se incorporó `ComprobanteHistorial` en [PagoDtos.java](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/src/main/java/com/proyecto/servicios/model/gestopago/pago/PagoDtos.java), [HistorialPagoRepository.java](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/src/main/java/com/proyecto/servicios/repositorys/gestopago/HistorialPagoRepository.java) y [HistorialPagoController.java](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/src/main/java/com/proyecto/servicios/controller/HistorialPagoController.java) (`GET /api/gestopago/pagos/historial?page=0&size=10` y `GET /api/gestopago/pagos/historial/{id}`), junto con ajuste en [OpenApi.java](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/src/main/java/com/proyecto/servicios/config/OpenApi.java) y documentación en [API_CONTRACTS.md](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/docs/API_CONTRACTS.md).
+   - El servidor filtra exclusivamente por usuario/cliente activo autenticado (`u.id`, `po.cliente_id = c.cliente_id`) y `estado = 'CAPTURED'`, ordenando por `po.actualizado_en DESC, po.id DESC`. No se exponen `payload_cifrado`, `huella` ni `idempotencia`, y el detalle devuelve `404 RECURSO_NO_ENCONTRADO` ante operaciones ajenas o en estado `FAILED`, `RESERVED`, `PROCESSING` o `UNKNOWN`.
+   - Etiquetado explícito separado entre `id` (UUID interno), `referenciaInternaUpc` (`upc` interno de 15 dígitos) y `folioProveedorIdTx` (`id_tx` del proveedor cuando existe, `null` si falta, sin fabricar folios).
+2. **Cliente Flutter (`gpago_app/lib/`)**:
+   - Implementados [history_models.dart](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/lib/models/history_models.dart), [history_controller.dart](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/lib/controllers/history_controller.dart), [history_screens.dart](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/lib/screens/history_screens.dart) y métodos en [gpago_api_client.dart](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/lib/services/gpago_api_client.dart), integrados en la tercera pestaña (`Historial`) de [auth_screens.dart](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/lib/screens/auth_screens.dart).
+   - Incluye paginación (`Anterior`/`Siguiente`), hoja de detalle (`HistoryDetailSheet`) con consulta al endpoint individual y copia de identificadores, estados carga/vacío/error con reintento, limpieza al cerrar sesión y filtro defensivo en DTO/controlador asegurando que nunca se muestren estados `FAILED`, `RESERVED`, `PROCESSING` ni `UNKNOWN` ni folios inventados.
+
+### Pruebas y verificaciones realizadas (M4)
+
+- **Backend Gradle (`.\gradlew.bat test --tests com.proyecto.servicios.HistorialPagosIntegrationTest --tests com.proyecto.servicios.ContratoValidacionesTest --tests com.proyecto.servicios.ErroresHttpContratoTest --tests com.proyecto.servicios.PagoHttpYMigracionesTest`)**: **BUILD SUCCESSFUL** — `24` pruebas aprobadas (`0` fallos, `0` errores):
+  - `HistorialPagosIntegrationTest` (`1/1`): verifica filtro exclusivo `CAPTURED` en servidor sobre operaciones de los 5 estados, paginación (`page=0/1`), orden descendente, ausencia de `payload_cifrado`, `folioProveedorIdTx` nulo sin fabricación, rechazo `404 RECURSO_NO_ENCONTRADO` ante acceso cruzado a UUID ajeno o estados no capturados, validación `400 VALIDACION` de `page`/`size` y `401 NO_AUTENTICADO` tras `POST /auth/logout`.
+  - `ContratoValidacionesTest` (`2/2`), `ErroresHttpContratoTest` (`17/17`), `PagoHttpYMigracionesTest` (`4/4`).
+- **Flutter (`flutter analyze` y `flutter test` en `gpago_app/`)**:
+  - `flutter analyze`: **`No issues found!`**.
+  - `flutter test`: **`10/10` pruebas aprobadas** en [widget_test.dart](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/test/widget_test.dart) (`3` de M1 + `3` de M2 + `2` de M3 + `2` de M4 cubriendo paginación, detalle trazable sin folios fabricados, filtro defensivo de `FAILED`, error de red con reintento y estado vacío).
+- **Higiene Git verificada**: `.env` y artefactos compilados excluidos; sin cambios a `main` ni `origin`.
+
+### Pendientes para M5 y Web/PWA
+
+- **M5 y Web/PWA (`feat/ui-stitch-flutter`)**: centralización de seguridad y cabeceras HTTPS, receptor Kotlin nativo `EncryptedSharedPreferences` en Android, CORS explícito, revisión transversal de accesibilidad/teclado/escalado y creación de `frontend_web/` responsive/PWA sin créditos adicionales de Stitch.
+- Mantener pendiente la ejecución de suites PostgreSQL 17 nativas (`POSTGRES_TEST_URL`) en entorno con PostgreSQL/Docker activo.
