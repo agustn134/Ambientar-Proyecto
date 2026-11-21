@@ -16,13 +16,27 @@ Solicitar `Accept: application/json`, enviar `Content-Type: application/json` cu
 
 | Método y ruta | Entrada | Éxito en datos |
 |---|---|---|
-| POST /auth/login | Público. JSON `{"correo":"<correo>","password":"<contraseña>"}`. Correo válido ≤100 caracteres; contraseña obligatoria ≤72 bytes UTF-8 | 200 `{"accessToken":"<JWT>","tokenType":"Bearer","expiresIn":300,"expiresAt":"<instante ISO>"}`; el número es ilustrativo, usar el real |
+| POST /auth/login | Público. JSON `{"correo":"<correo>","password":"<contraseña>","plataforma":"ANDROID\|WEB"}` (`plataforma` opcional, default `WEB`). Correo válido ≤100 caracteres; contraseña obligatoria ≤72 bytes UTF-8 | 200 `{"desafioId":"<UUID>","correoEnmascarado":"<c***@dom>","plataforma":"ANDROID","requiereOtp":true,"expiresIn":180,"expiresAt":"<instante ISO>","intentosRestantes":3,"reenviosRestantes":3}`. No emite JWT; envía código numérico de 6 dígitos por correo |
+| POST /auth/otp/verificar | Público. JSON `{"desafioId":"<UUID>","codigoOtp":"000000","plataforma":"ANDROID\|WEB"}` (`plataforma` opcional; si se envía debe coincidir con el desafío) | 200 `{"accessToken":"<JWT>","tokenType":"Bearer","expiresIn":300,"expiresAt":"<instante ISO>","sesionId":"<UUID>","plataforma":"ANDROID"}` |
+| POST /auth/otp/reenviar | Público. JSON `{"desafioId":"<UUID>"}` | 200 DTO `DesafioOtpResponse` actualizado; invalida el OTP anterior y descuenta `reenviosRestantes` (máximo 3 reenvíos; 429 `LIMITE_REENVIOS_OTP` al superarlo) |
+| POST /auth/sesion/reemplazar | Público. JSON `{"desafioId":"<UUID>","tokenConfirmacion":"<token>","confirmarCierre":true}` (`confirmarCierre` debe ser `true`) | 200 DTO `LoginResponse` con nuevo JWT y `sesionId`, cerrando y revocando inmediatamente la sesión previa |
+| POST /auth/logout | JWT; sin cuerpo | 204 sin cuerpo; marca la sesión activa como revocada e invalida el JWT en peticiones posteriores |
 | GET /auth/me | JWT; sin cuerpo | 200 `{"usuarioId":0,"clienteId":0,"correo":"<correo>","activo":true,"rol":"CLIENTE"}` |
-| GET /usuarios/me | JWT; sin cuerpo | 200 DTO `UsuarioResponse`; consultar declaración antes de consumir campos extra |
-| GET /clientes/me | JWT de cliente; sin cuerpo | 200 detalle propio de `ConsultasResponse`; usar DTO actual para sus objetos anidados |
-| PUT /usuarios/password | JWT y DTO `CambiarPasswordUsuarioRequest` | 204; cambio de contraseña, no endpoint de cierre de sesión |
+| GET /usuarios/me | JWT; sin cuerpo | 200 DTO `UsuarioResponse` (`usuarioId`, `clienteId`, `correo`, `activo`, `rol`, `fechaCreacion`, `fechaActualizacion`) |
+| GET /clientes/me | JWT de cliente; sin cuerpo | 200 detalle propio `DetalleCliente` de `ConsultasResponse` incluyendo `cuentas` con `cuentaId` |
+| GET /cuentas/me | JWT; sin cuerpo | 200 lista de `Cuenta`: `[{"cuentaId":0,"numeroCuenta":"<20 dígitos>","clienteId":0,"saldo":0.00,"estatus":"ACTIVA","fechaCreacion":"<fecha ISO>"}]` |
+| PUT /usuarios/password | JWT y DTO `CambiarPasswordUsuarioRequest` | 204; cambio de contraseña e invalidación de tokens previos (`version_token`) |
 
-OTP, cierre de sesión remoto, conflicto de plataforma y listado propio con ID financiero son brechas de contrato. Diseñar e implementar en backend antes de consumir; no tratar `/auth/login` actual como segundo factor ni invalidar un token solo borrándolo en UI.
+Errores específicos de M1 (además de `400 VALIDACION` / `JSON_INVALIDO` y `401 CREDENCIALES_INVALIDAS` / `NO_AUTENTICADO`):
+- `401 OTP_INVALIDO`: código OTP incorrecto, ya utilizado o desafío cancelado/inexistente.
+- `401 OTP_EXPIRADO`: desafío OTP vencido (TTL por defecto 180 s).
+- `401 OTP_BLOQUEADO`: se agotaron los 3 intentos de verificación del desafío OTP.
+- `401 CONFIRMACION_SESION_INVALIDA`: token de confirmación de reemplazo ausente, expirado o inválido.
+- `409 CONFLICTO_SESION_ACTIVA`: detectado tras verificar credenciales + OTP cuando existe una sesión activa vigente en el usuario; devuelve `datos`: `{"conflictoSesion":true,"desafioId":"<UUID>","tokenConfirmacion":"<token>","plataformaActiva":"WEB","plataformaNueva":"ANDROID","sesionActivaDesde":"<instante ISO>","expiraConfirmacionEn":"<instante ISO>"}`.
+- `429 LIMITE_REENVIOS_OTP`: se alcanzó el máximo de reenvíos permitidos para el desafío.
+- `503 SERVICIO_CORREO_NO_DISPONIBLE`: servicio SMTP no configurado o indisponible para entregar el OTP.
+
+Cada JWT emitido incluye el identificador de sesión único (`sid`) y versión de token (`ver`), validados contra `usuario_sesiones_activas` en cada petición protegida. No tratar el borrado local en cliente como cierre de sesión sin invocar `POST /auth/logout`.
 
 ## M2 · Catálogo
 
