@@ -6,7 +6,7 @@ Registro local de artefactos no sensibles, decisiones técnicas, verificaciones 
 
 - [x] **Paso 1 — Preparar proyecto y sistema Stitch** (`feat/unidad2-ecosistema-gestopago`)
 - [x] **M1 — Identidad compartida** (`feat/auth-2fa-sesion-unica`)
-- [ ] **M2 — Catálogo** (`feat/catalogo-productos`)
+- [x] **M2 — Catálogo** (`feat/catalogo-productos`)
 - [ ] **M3 — Compra** (`feat/flujo-compra`)
 - [ ] **M4 — Historial** (`feat/historial-exitosas`)
 - [ ] **M5 — Seguridad, sistema visual y Web/PWA** (`feat/ui-stitch-flutter`)
@@ -117,3 +117,36 @@ Tipografía y métricas verificadas en el sistema:
 
 - Configurar variables SMTP reales (`spring.mail.*`) en despliegue para entrega real de OTP por correo y ejecutar las 14 pruebas PostgreSQL con `POSTGRES_TEST_URL` / `DB_PASSWORD` para validar `V14` contra PostgreSQL real (actualmente verificada en H2 `MODE=PostgreSQL`).
 - En M5, implementar el receptor nativo Kotlin del `MethodChannel('mx.gpago.app/secure_session')` en Android (`EncryptedSharedPreferences`) para persistencia cifrada entre reinicios del dispositivo.
+
+---
+
+## M2 · Catálogo real
+
+- **Rama**: `feat/catalogo-productos` (integrada en `feat/unidad2-ecosistema-gestopago`)
+- **Estado**: Completado
+- **Fecha**: 2026-11-21
+
+### IDs no sensibles en Stitch (M2)
+
+| Artefacto | Identificador / Recurso | Detalle verificado |
+|---|---|---|
+| Pantalla principal de Catálogo (`generate_screen_from_text`) | `8a8b7714caa241eebb3202ffc4cbe3f8` (`projects/13257116909146166559/screens/8a8b7714caa241eebb3202ffc4cbe3f8`) | `title: "Catálogo de servicios y productos"`, `deviceType: "MOBILE"`, `agentType: "PRO_AGENT"`, `modelId: "MODEL_ID_UNSPECIFIED"`, sistema `assets/eddf451ce6d448f6b71732cacd8cb8c3`, leído con `get_screen` |
+
+### Decisiones técnicas (M2)
+
+1. **Consumo exclusivo del catálogo real (`GET /api/gestopago/productos`)**: implementado en `gpago_app/lib/services/gpago_api_client.dart` y `gpago_app/lib/models/catalog_models.dart` respetando los tipos exactos de `ProductoResponse`. No se invocan `/sincronizar`, `/forzar-sincronizacion`, `/consultar-externo` ni endpoints directos del proveedor.
+2. **Sin metadatos inventados ni imágenes ficticias**: la agrupación utiliza `idCatTipoServicio` (`Categoría #<id>` / `Sin categoría`), el detalle deriva del DTO leído, las tarjetas muestran icono genérico (`Icons.receipt_long_outlined`) y cuando `legend` es `null` o vacío se muestra explícitamente `"Sin indicaciones adicionales registradas para este producto."`.
+3. **Disponibilidad, carga, vacío y errores**: `CatalogController` (`gpago_app/lib/controllers/catalog_controller.dart`) y `CatalogView` (`gpago_app/lib/screens/catalog_screens.dart`) distinguen disponibilidad por producto (`activo == true` vs `No disponible` con botón deshabilitado), estado vacío (`Catálogo sin productos disponibles`), error de red (`GpagoBannerTone.network`), error HTTP/indisponibilidad (`GpagoBannerTone.rejected`) con reintento manual y expulsión inmediata ante `401`/`403` mediante `AuthController.manejarSesionNoAutorizada`.
+
+### Pruebas y verificaciones realizadas (M2)
+
+- **`flutter analyze`**: `No issues found!`.
+- **`flutter test`**: `6/6` pruebas aprobadas en `gpago_app/test/widget_test.dart`:
+  - 3 pruebas de M1 (Login + Pegar OTP + Ruta protegida + Logout; OTP expirado + conflicto Web/Android con confirmación explícita; restauración de sesión y expulsión ante `401`).
+  - 3 pruebas de M2 (listado real, agrupación por `idCatTipoServicio`, detalle técnico, leyenda nula, producto no disponible y verificación de no invocación de rutas de sincronización; catálogo vacío sin datos ficticios; error de red + error `503` con recuperación al reintentar).
+
+### Pendientes para M3–M5
+
+- **M3 (`feat/flujo-compra`)**: revisar e integrar el motor financiero desde `revision/revision-respuestas-gestopago` (`ffafd58`), verificar Flyway (`V10`–`V14`) en esquema descartable y conectar el botón de detalle del catálogo hacia el flujo real de prevalidación, confirmación e idempotencia.
+- **M4 (`feat/historial-exitosas`)**: endpoint paginado filtrado en servidor por propietario y estado `CAPTURED`.
+- **M5 y Web/PWA (`feat/ui-stitch-flutter`)**: endurecimiento transversal, `EncryptedSharedPreferences` nativo en Android, CORS explícito y `frontend_web/` responsive/PWA.
