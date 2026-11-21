@@ -9,7 +9,8 @@ Registro local de artefactos no sensibles, decisiones técnicas, verificaciones 
 - [x] **M2 — Catálogo** (`feat/catalogo-productos`)
 - [x] **M3 — Compra** (`feat/flujo-compra`)
 - [x] **M4 — Historial** (`feat/historial-exitosas`)
-- [ ] **M5 — Seguridad, sistema visual y Web/PWA** (`feat/ui-stitch-flutter`)
+- [x] **M5 — Seguridad y accesibilidad** (`feat/ui-stitch-flutter`)
+- [ ] **Paso 7 — Web responsive y PWA** (`feat/ui-stitch-flutter`)
 
 ---
 
@@ -232,3 +233,47 @@ Tipografía y métricas verificadas en el sistema:
 
 - **M5 y Web/PWA (`feat/ui-stitch-flutter`)**: centralización de seguridad y cabeceras HTTPS, receptor Kotlin nativo `EncryptedSharedPreferences` en Android, CORS explícito, revisión transversal de accesibilidad/teclado/escalado y creación de `frontend_web/` responsive/PWA sin créditos adicionales de Stitch.
 - Mantener pendiente la ejecución de suites PostgreSQL 17 nativas (`POSTGRES_TEST_URL`) en entorno con PostgreSQL/Docker activo.
+
+---
+
+## M5 · Seguridad y accesibilidad
+
+- **Rama**: `feat/ui-stitch-flutter` (integrada localmente en `feat/unidad2-ecosistema-gestopago`)
+- **Estado**: Completado
+- **Fecha**: 2026-11-21
+
+### IDs no sensibles en Stitch (M5)
+
+| Artefacto | Identificador / Recurso | Detalle verificado |
+|---|---|---|
+| Pantalla secundaria de sesión expirada (`generate_screen_from_text`) | `45a28c055a6f4b7c909f05f9d6fc3037` (`projects/13257116909146166559/screens/45a28c055a6f4b7c909f05f9d6fc3037`) | `title: "Sesión expirada o revocada"`, `deviceType: "MOBILE"`, `modelId: "GEMINI_3_8_FLASH"`, sistema `assets/eddf451ce6d448f6b71732cacd8cb8c3`, leído con `get_screen` (sesión `10197319233305532389`) |
+
+### Decisiones técnicas (M5)
+
+1. **Backend Spring Boot · CORS explícito y cabeceras HTTP**:
+   - En [application.properties](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/src/main/resources/application.properties) y [SecurityConfig.java](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/src/main/java/com/proyecto/servicios/config/SecurityConfig.java) se configura `corsConfigurationSource` a partir de `security.cors.allowed-origins` (`CORS_ALLOWED_ORIGINS`), rechazando en tiempo de arranque cualquier origen vacío o comodín `*` (`IllegalArgumentException`), sin credenciales cruzadas por cookie (`allowCredentials: false`) y exponiendo `Location`, `Retry-After` y `WWW-Authenticate`.
+   - Se activan cabeceras HTTP de endurecimiento: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-cache, no-store, max-age=0, must-revalidate` y `Strict-Transport-Security: max-age=31536000 ; includeSubDomains` en tráfico HTTPS.
+2. **Resguardo nativo de sesión en Android ([MainActivity.kt](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/android/app/src/main/kotlin/com/example/gpago_app/MainActivity.kt))**:
+   - Se implementó el receptor Kotlin del canal `MethodChannel('mx.gpago.app/secure_session')` (`read`, `write`, `delete`) cifrando los tokens con clave AES-256 en **`AndroidKeyStore`** (`AES/GCM/NoPadding`) antes de persistirlos en `SharedPreferences` privado (`gpago_secure_session_prefs`). Ante datos corruptos o clave invalidada elimina la entrada sin exponer tokens en logs.
+3. **Cliente Flutter (`gpago_app/lib/`) · HTTPS, cabeceras, redacción y expulsión**:
+   - [gpago_api_client.dart](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/lib/services/gpago_api_client.dart): incorpora `validateSecureBaseUri` (exige `https://` fuera de loopback local `localhost`, `127.0.0.1`, `10.0.2.2`, `::1` y rechaza credenciales en la URL), centraliza cabeceras (`Accept`, `X-Client-Platform`, `X-Requested-With`, `Cache-Control: no-store`, `Content-Type` UTF-8) y valida que el token Bearer no contenga saltos de línea.
+   - [auth_models.dart](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/lib/models/auth_models.dart): agrega `GpagoLogRedactor.redact` y redacta `GpagoApiException.toString()` para enmascarar tokens Bearer, JWTs (`eyJ...`), contraseñas, códigos OTP, teléfonos y cuentas de 10 a 20 dígitos.
+   - [auth_controller.dart](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/lib/controllers/auth_controller.dart) y [auth_screens.dart](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/lib/screens/auth_screens.dart): agregan `verificarVigenciaLocal()` antes de navegar/consumir rutas protegidas, cierre de pila de navegación (`popUntil`), limpieza de `CatalogController`, `HistoryController` y almacenamiento seguro ante expiración local o HTTP `401`/`403`, y la tarjeta `_SessionExpiredNoticeCard` traducida de la pantalla Stitch M5.
+4. **Accesibilidad, teclado, escalado y superficies táctiles**:
+   - [gpago_theme.dart](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/lib/theme/gpago_theme.dart) fija `materialTapTargetSize: MaterialTapTargetSize.padded` e `IconButtonThemeData` con tamaño mínimo `48x48`.
+   - En [auth_screens.dart](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/lib/screens/auth_screens.dart), [catalog_screens.dart](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/lib/screens/catalog_screens.dart), [purchase_screens.dart](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/lib/screens/purchase_screens.dart) y [history_screens.dart](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/lib/screens/history_screens.dart) se añadieron `Semantics(header: true)` en encabezados principales, `FocusTraversalGroup(policy: OrderedTraversalPolicy())` y `TextInputAction.done` en OTP, acción adaptativa en `AppBar` para `320px` + escalado `1.6x` y filas flexibles (`Wrap`/`Flexible`) para evitar desbordamientos.
+
+### Pruebas y verificaciones realizadas (M5)
+
+- **Backend Gradle (`CorsYSeguridadHttpTest`, `LoggingSecurityTest`, `Auth2faSesionUnicaIntegrationTest`, `HistorialPagosIntegrationTest`, `ErroresHttpContratoTest`, `ContratoValidacionesTest`, `PagoHttpYMigracionesTest`)**: **`BUILD SUCCESSFUL`** — **`36` pruebas aprobadas** (`0` fallos, `0` errores, `0` omitidas en el filtro):
+  - `CorsYSeguridadHttpTest` (`4/4`): preflight CORS para origen explícito, rechazo `403` para origen no autorizado, rechazo de comodines `*` con `IllegalArgumentException`, cabeceras `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Cache-Control`, `Strict-Transport-Security` y sobres `401`/`403`.
+  - `LoggingSecurityTest` (`4/4`), `Auth2faSesionUnicaIntegrationTest` (`4/4`), `HistorialPagosIntegrationTest` (`1/1`), `ErroresHttpContratoTest` (`17/17`), `ContratoValidacionesTest` (`2/2`), `PagoHttpYMigracionesTest` (`4/4`).
+- **Compilación nativa Android (`gpago_app/android`: `.\gradlew.bat :app:compileDebugKotlin --no-daemon`)**: **`BUILD SUCCESSFUL`** (compilación Kotlin limpia de `MainActivity.kt` contra Android SDK).
+- **Flutter (`flutter analyze` y `flutter test` en `gpago_app/`)**:
+  - `flutter analyze`: **`No issues found!`**.
+  - `flutter test`: **`13/13` pruebas aprobadas** en [widget_test.dart](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/test/widget_test.dart) (`3` M1 + `3` M2 + `2` M3 + `2` M4 + `3` M5: política HTTPS/cabeceras/redacción, canal nativo `MethodChannel('mx.gpago.app/secure_session')` + expulsión profunda desde `PurchaseFlowScreen` ante `401` y expiración local, y reflujo `320x640` con `textScaler: 1.6x` y objetivos táctiles `>= 48dp`).
+
+### Pendientes tras M5 (Paso 7 · Web responsive y PWA)
+
+- **Paso 7 (`feat/ui-stitch-flutter`)**: crear `frontend_web/` responsive/PWA consumiendo el contrato M1–M5 sin credenciales ni `localStorage` para el JWT, reutilizando `DESIGN.md` y artefactos locales sin consumo adicional de créditos Stitch, con `manifest.json`, iconos 192/512, Service Worker HTTPS para shell público y pruebas de flujo cruzado Web/Android.
+- Mantener pendiente la ejecución de suites nativas en PostgreSQL 17 cuando exista instancia local/CI con `POSTGRES_TEST_URL`.

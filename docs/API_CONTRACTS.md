@@ -76,9 +76,17 @@ Preservar tipos de `ProductoResponse`. Agrupar por `idCatTipoServicio`; derivar 
   - 200 devuelve el DTO `ComprobanteHistorial` completo anterior. Si el UUID pertenece a otro propietario, no existe o corresponde a un estado distinto de `CAPTURED`, devuelve `404 RECURSO_NO_ENCONTRADO` sin revelar su existencia.
 - Etiquetado separado: `id` es el UUID interno de operación en el servidor, `referenciaInternaUpc` es el UPC interno asignado a la operación y `folioProveedorIdTx` es el `id_tx` devuelto por el proveedor (`null` si no existe; jamás fabricado en cliente ni servidor). Nunca se exponen `payload_cifrado`, `huella` ni `idempotencia`.
 
-## M5
+## M5 · Seguridad y accesibilidad (`feat/ui-stitch-flutter`)
 
-Validar expiración, cuenta activa, rol y propiedad servidor; el cliente elimina estado local al perder sesión y no expone credenciales ni respuestas internas.
+- **CORS explícito y cabeceras HTTP de seguridad (`SecurityConfig.java`, `application.properties`)**:
+  - `security.cors.allowed-origins` (`CORS_ALLOWED_ORIGINS`): lista explícita de orígenes permitidos sin comodines `*` (`IllegalArgumentException` al configurar `*` o lista vacía). Por defecto incluye orígenes Web locales (`http://localhost:3000`, `http://127.0.0.1:3000`, `http://localhost:4173`, `http://127.0.0.1:4173`, `http://localhost:5173`, `http://127.0.0.1:5173`, `http://localhost:8081`) y productivo HTTPS (`https://ambientar-proyecto.onrender.com`).
+  - Métodos permitidos: `GET`, `POST`, `PUT`, `DELETE`, `OPTIONS`; cabeceras permitidas: `Authorization`, `Content-Type`, `Accept`, `Idempotency-Key`, `X-Client-Platform`, `X-Requested-With`, `Cache-Control`; cabeceras expuestas: `Location`, `Retry-After`, `WWW-Authenticate`; `allowCredentials: false`; preflight `maxAge: 3600s`.
+  - Cabeceras de respuesta HTTP: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-cache, no-store, max-age=0, must-revalidate` y `Strict-Transport-Security: max-age=31536000 ; includeSubDomains` en peticiones HTTPS.
+- **Cliente `gpago_app` y resguardo nativo**:
+  - `GpagoApiClient.validateSecureBaseUri`: exige `https://` para destinos remotos (permite `http://` solo en loopback local `localhost`, `127.0.0.1`, `10.0.2.2`, `::1`) y rechaza credenciales incrustadas en la URL.
+  - Todas las peticiones incluyen `Accept: application/json`, `X-Client-Platform`, `X-Requested-With: GPago-Client`, `Cache-Control: no-store` y validan ausencia de saltos de línea en el JWT.
+  - Validar expiración local (`verificarVigenciaLocal`) y revocación/expiración servidor (`401`/`403`); ante pérdida de sesión se cierran rutas apiladas (`popUntil`), se limpian memoria (`AuthController`, `CatalogController`, `HistoryController`) y almacenamiento seguro (`MethodChannel('mx.gpago.app/secure_session')` cifrado con `AndroidKeyStore` `AES/GCM/NoPadding`), mostrando estado explícito de sesión expirada/revocada.
+  - `GpagoLogRedactor.redact` y `GpagoApiException.toString()` enmascaran Bearer, JWTs, contraseñas, OTP y secuencias numéricas de 10 a 20 dígitos.
 
 ## API externa · evidencia local
 
