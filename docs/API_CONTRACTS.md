@@ -1,0 +1,68 @@
+# Contratos API para Web y Android
+
+Fuente local: `src/main/java/com/proyecto/servicios/{controller,model,config,security,integration}`, migraciones Flyway y pruebas HTTP. Los contratos financieros marcados **referencia** se leyeron de `ffafd58`; requieren integración en la rama base `a21f958`. Verificar el checkout efectivo antes de generar clientes. Los ejemplos son esquemas, nunca datos de ejecución.
+
+## Protocolo
+
+Solicitar `Accept: application/json`, enviar `Content-Type: application/json` cuando haya cuerpo y `Authorization: Bearer <JWT_USUARIO>` en toda ruta protegida. Base HTTPS configurable. El JWT del backend y el token del proveedor tienen ámbitos distintos. Respuestas 2xx con cuerpo:
+
+```json
+{"timestamp":"<fecha ISO>","status":200,"codigo":"EXITO","mensaje":"<mensaje>","path":"<ruta>","datos":{},"errores":[]}
+```
+
+`datos` cambia de tipo según el DTO. 204 no trae cuerpo. Manejar errores por HTTP y código estable cuando exista; validar el esquema por ruta tomando como autoridad `GlobalExceptionHandler`, `SecurityErrorHandler` y las pruebas HTTP. 400 para entradas inválidas, 401 para autenticación inválida, 403 para acceso prohibido, 404 para recurso ausente/inaccesible, 409 para conflictos donde el servidor los declare, 422 para reglas de pago inválidas y 5xx para fallos del servidor/proveedor. Una respuesta no JSON o ausencia de respuesta es error de comunicación; nunca asumir rechazo.
+
+## M1 · Identidad
+
+| Método y ruta | Entrada | Éxito en datos |
+|---|---|---|
+| POST /auth/login | Público. JSON `{"correo":"<correo>","password":"<contraseña>"}`. Correo válido ≤100 caracteres; contraseña obligatoria ≤72 bytes UTF-8 | 200 `{"accessToken":"<JWT>","tokenType":"Bearer","expiresIn":300,"expiresAt":"<instante ISO>"}`; el número es ilustrativo, usar el real |
+| GET /auth/me | JWT; sin cuerpo | 200 `{"usuarioId":0,"clienteId":0,"correo":"<correo>","activo":true,"rol":"CLIENTE"}` |
+| GET /usuarios/me | JWT; sin cuerpo | 200 DTO `UsuarioResponse`; consultar declaración antes de consumir campos extra |
+| GET /clientes/me | JWT de cliente; sin cuerpo | 200 detalle propio de `ConsultasResponse`; usar DTO actual para sus objetos anidados |
+| PUT /usuarios/password | JWT y DTO `CambiarPasswordUsuarioRequest` | 204; cambio de contraseña, no endpoint de cierre de sesión |
+
+OTP, cierre de sesión remoto, conflicto de plataforma y listado propio con ID financiero son brechas de contrato. Diseñar e implementar en backend antes de consumir; no tratar `/auth/login` actual como segundo factor ni invalidar un token solo borrándolo en UI.
+
+## M2 · Catálogo
+
+`GET /api/gestopago/productos` con JWT y sin parámetros devuelve 200 con `datos` array. Es catálogo real ya sincronizado, no requiere tráfico directo al proveedor desde los clientes.
+
+```json
+{"id":0,"idProducto":0,"idServicio":0,"servicio":"<servicio>","producto":"<nombre>","idCatTipoServicio":0,"tipoFront":"<valor>","hasDigitoVerificador":false,"precio":0.00,"showAyuda":false,"tipoReferencia":null,"legend":null,"fechaCreacion":"<fecha ISO>","fechaActualizacion":"<fecha ISO>","activo":true}
+```
+
+Preservar tipos de `ProductoResponse`. Agrupar por `idCatTipoServicio`; derivar detalle del registro leído. `legend` es ayuda, no descripción comercial garantizada. No hay campo imagen, descripción comercial, nombre de categoría ni endpoint dedicado de detalle; ampliar contrato con fuentes reales cuando estén disponibles. Mostrar vacío, indisponibilidad o icono genérico según corresponda. Excluir de UI `POST /api/gestopago/productos/sincronizar`, `POST /api/gestopago/productos/forzar-sincronizacion` y `GET /api/gestopago/productos/consultar-externo`, que son rutas operativas sujetas a cuota en la referencia.
+
+## M3 · Compra (referencia)
+
+- `POST /api/gestopago/pagos/validar`, JWT y JSON `{"idServicio":0,"idProducto":0,"montoPago":0.00,"telefono":null,"referencia":null}`. 200 devuelve `{"contratoLocalValido":true,"idServicio":0,"idProducto":0,"montoPago":0.00,"requiereVerificacionReferencia":false,"pagoEnviado":false}`. Prevalidación local, sin cargo.
+- `POST /api/gestopago/pagos`, JWT, cabecera obligatoria `Idempotency-Key`, JSON `{"cuentaId":0,"pago":{"idServicio":0,"idProducto":0,"montoPago":0.00,"telefono":null,"referencia":null}}`. Usar IDs positivos reales, monto ≥0.01 con ≤12 enteros y ≤2 decimales, teléfono ≤20 y referencia ≤100; aplicar obligatoriedad según contrato real del producto validado por servidor. Generar una clave por intención confirmada y mantener cuerpo y clave estables. 202 y `Location: /api/gestopago/pagos/{id}`; nunca contar como captura por HTTP 202. Reusar clave con datos distintos produce conflicto.
+- `GET /api/gestopago/pagos/{id}`, JWT, UUID propio, sin cuerpo. 200 devuelve el mismo DTO que el 202, en `datos`: `{"id":"<UUID>","cuentaId":0,"monto":0.00,"estado":"<estado>","revisionManual":false}`.
+- `GET /api/gestopago/cuentas/{cuentaId}/saldo`, JWT, ID propio, sin cuerpo. 200 `{"cuentaId":0,"contabilizado":0.00,"reservado":0.00,"disponible":0.00}` en `datos`. No calcular saldo por diferencia de compras mostradas.
+- `POST /api/gestopago/pagos/{id}/conciliar`, JWT, UUID propio, sin cuerpo. 200 DTO pago. Para UNKNOWN. El backend consulta confirmTx desde 62 segundos y antes de 24 h; nunca reenvía sendTx. Fuera de ventana conserva reserva y requiere revisión manual. La UI usa consulta de estado y respeta políticas de conciliación del backend.
+- Las cuatro rutas financieras requieren `(live | prod) & !simulacion` y configuración validada. No apuntar a `/api/simulacion` como sustituto.
+
+| UI | Evidencia | Conducta |
+|---|---|---|
+| Exitosa | CAPTURED | Comprobante con datos confirmados; única que cuenta |
+| Rechazada | FAILED | Mostrar resultado final sin reenvío automático |
+| Pendiente | RESERVED, PROCESSING, UNKNOWN | Consultar estado de forma acotada y mostrar revisión manual si se indica |
+| Error de comunicación | Timeout, desconexión o respuesta ilegible | Resultado incierto; conservar intención/UUID y consultar. No crear otra compra ni interpretar el error como FAILED |
+
+## M4 y M5
+
+No existe colección de historial financiero ni DTO con fecha, nombre y folio de proveedor en la referencia. La consulta individual devuelve únicamente el DTO anterior. Antes de implementar M4, publicar un contrato autenticado que filtre por usuario y CAPTURED en servidor, ordene por fecha, pagine y devuelva solo campos trazables. UUID interno y folio externo deben etiquetarse por separado. Validar expiración, cuenta activa, rol y propiedad servidor; el cliente elimina estado local al perder sesión y no expone credenciales ni respuestas internas.
+
+## API externa · evidencia local
+
+[Referencia Postman de GestoPago](https://documenter.getpostman.com/view/19876210/Uz5MFtdn#5eb05db8-9056-4006-ae99-37a9bafde394). Trabajo local: se usaron el extracto de seguridad aportado y el código/adaptadores y notas locales; la página externa no se consultó. Los formatos del proveedor se contrastan con pruebas de parsers antes de habilitar un perfil financiero, no se deducen de DTO públicos.
+
+| Llamada backend → proveedor | Contrato observado |
+|---|---|
+| POST /sistema/app/jwt-gp/authenticate/ | Formulario y Authorization de proveedor según `GestoPagoAuthClient` y servicio de token; respuesta parseada por `GestoPagoAuthResponse`; JWT de proveedor con vigencia de 24 h según extracto |
+| GET /sistema/service/getProductList.do | Bearer de proveedor; catálogo XML adaptado por `GestoPagoProductResponse` y mapper |
+| POST /sistema/service/verifyReference.do | Bearer de proveedor y formulario cifrado según `GestoPagoReferenceClient`; normalización por `GestoPagoReferenceParser` |
+| POST /sistema/service/sendTx.do y /sistema/service/confirmTx.do | Bearer de proveedor, X-API-Key si configurada, formulario `random` y `signed`; payload interno cifrado por `GestoPagoPayloadCipher`; respuesta interpretada por los parsers de pago y confirmación. HTTP 403 de expiración reconocido invalida token sin reenviar pago. HTTP 200 por sí solo no acredita captura. |
+
+El cifrado AES256 y las claves/IV del proveedor se administran en backend; jamás copiar valores a Flutter, Web o Stitch. Usar los parsers como autoridad para la evidencia de negocio; los formatos externos quedan fuera del contrato público.
