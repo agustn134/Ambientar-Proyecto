@@ -10,7 +10,7 @@ Registro local de artefactos no sensibles, decisiones técnicas, verificaciones 
 - [x] **M3 — Compra** (`feat/flujo-compra`)
 - [x] **M4 — Historial** (`feat/historial-exitosas`)
 - [x] **M5 — Seguridad y accesibilidad** (`feat/ui-stitch-flutter`)
-- [ ] **Paso 7 — Web responsive y PWA** (`feat/ui-stitch-flutter`)
+- [x] **Paso 7 — Web responsive y PWA** (`feat/ui-stitch-flutter`)
 
 ---
 
@@ -277,3 +277,43 @@ Tipografía y métricas verificadas en el sistema:
 
 - **Paso 7 (`feat/ui-stitch-flutter`)**: crear `frontend_web/` responsive/PWA consumiendo el contrato M1–M5 sin credenciales ni `localStorage` para el JWT, reutilizando `DESIGN.md` y artefactos locales sin consumo adicional de créditos Stitch, con `manifest.json`, iconos 192/512, Service Worker HTTPS para shell público y pruebas de flujo cruzado Web/Android.
 - Mantener pendiente la ejecución de suites nativas en PostgreSQL 17 cuando exista instancia local/CI con `POSTGRES_TEST_URL`.
+
+---
+
+## Paso 7 · Web responsive y PWA
+
+- **Rama**: `feat/ui-stitch-flutter` (integrada localmente en `feat/unidad2-ecosistema-gestopago`)
+- **Estado**: Completado
+- **Fecha**: 2026-11-21
+
+### Uso de Stitch
+
+- **Cero créditos consumidos**: no se invocó ninguna herramienta de generación de Stitch. Toda la interfaz Web/PWA replica los tokens, tipografías, cuadrícula y reglas de [DESIGN.md](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/DESIGN.md).
+
+### Artefactos y decisiones técnicas (`frontend_web/`)
+
+1. **Shell Web accesible y sistema visual (`DESIGN.md`)**:
+   - [index.html](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/frontend_web/index.html) y [styles.css](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/frontend_web/styles.css): landmarks HTML5 (`header`, `nav`, `main`, `footer`, enlace `"Saltar al contenido principal"`, regiones `aria-live="polite"`), `:focus-visible`, objetivos interactivos `>= 48px`, formularios hasta `480px`, contenedor hasta `1200px` y cuadrícula responsive de 4 columnas (móvil desde `320px`), 8 columnas (tableta `>= 600px`) y 12 columnas (escritorio `>= 1024px`).
+2. **Estrategia de sesión segura en navegador ([session-store.mjs](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/frontend_web/session-store.mjs))**:
+   - Dado que el backend actual emite JWT Bearer de corta duración (`300s`) ligado a la sesión única (`sid`/`ver`) sin cookies `HttpOnly`, `WebSecureSessionStore` conserva el JWT exclusivamente en memoria volátil del contexto activo y purga cualquier clave previa sensible (`gpago_*`, `jwt`, `token`, `session`) en `localStorage` y `sessionStorage`, evitando persistir tokens en `localStorage`.
+3. **Cliente REST y flujos M1–M5 ([api-client.mjs](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/frontend_web/api-client.mjs) y [app.mjs](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/frontend_web/app.mjs))**:
+   - Exige HTTPS fuera de loopback local (`validateSecureBaseUri`), envía `X-Client-Platform: WEB`, `X-Requested-With: GPago-Web-PWA`, `Cache-Control: no-store`, `credentials: 'omit'` y redacta trazas/excepciones mediante `GpagoLogRedactor`.
+   - Implementa M1 (Login, OTP, conflicto cruzado Android ↔ Web con confirmación explícita `"Cerrar sesión anterior y continuar"`, perfil y cuentas propias), M2 (catálogo agrupado por `idCatTipoServicio` sin rutas de cuota), M3 (compra idempotente con `Idempotency-Key`, bloqueo anti-doble-clic, bloqueo cuando `offline`, 4 estados y conciliación de `UNKNOWN`), M4 (historial paginado `CAPTURED` y detalle sin fabricar folios) y M5 (expulsión inmediata ante expiración o `401`/`403`).
+4. **PWA, instalación y aislamiento de caché ([manifest.json](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/frontend_web/manifest.json), [sw.js](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/frontend_web/sw.js), [offline.html](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/frontend_web/offline.html), [generate-icons.mjs](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/frontend_web/icons/generate-icons.mjs), [server.mjs](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/frontend_web/server.mjs))**:
+   - Manifest `standalone` con `start_url: "/"`, `scope: "/"`, colores `#F4F7FB` / `#17449E` e iconos PNG propios [icon-192.png](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/frontend_web/icons/icon-192.png) e [icon-512.png](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/frontend_web/icons/icon-512.png).
+   - `sw.js` (`gpago-shell-v1`) cachea exclusivamente recursos del shell público versionado y nunca respuestas de `/auth/*`, `/usuarios/*`, `/clientes/*`, `/cuentas/*`, `/api/*`, `POST` o peticiones con `Authorization`; en navegaciones sin red sirve `offline.html` y el controlador bloquea cualquier acción financiera offline.
+
+### Pruebas y verificaciones realizadas (Paso 7)
+
+- **Suite Web/PWA (`node --test frontend_web/tests/pwa_and_flows.test.mjs`)**: **`5/5` pruebas aprobadas** (`0` fallos, `0` omitidas):
+  1. Verificación binaria `IHDR` de `icon-192.png` (`192x192`) e `icon-512.png` (`512x512`), `manifest.json` (`standalone`) y presencia completa de tokens/landmarks/breakpoints responsive.
+  2. Política estricta de `sw.js` (`isCacheableShellRequest`): permite shell público y bloquea auth/datos/pagos/cabecera `Authorization`.
+  3. Auditoría de `WebSecureSessionStore` (cero escritura de JWT en `localStorage`/`sessionStorage`), política HTTPS y redacción de logs/secretos sin secretos en el bundle.
+  4. Simulación integral de flujo cruzado Android ↔ Web (`409 CONFLICTO_SESION_ACTIVA` + reemplazo explícito + expulsión por `401` posterior), M2 catálogo, M3 bloqueo offline + incertidumbre conservando `Idempotency-Key` + `CAPTURED`, M4 historial paginado filtrando `FAILED` sin fabricar folios y M5 expiración local.
+  5. Entrega HTTP del servidor estático [server.mjs](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/frontend_web/server.mjs) (`manifest.json`, `sw.js` con `Service-Worker-Allowed: /`, `offline.html`, `icon-512.png`, `404` sobre `tests/`).
+- **Backend Gradle (`CorsYSeguridadHttpTest` + `Auth2faSesionUnicaIntegrationTest`)**: **`BUILD SUCCESSFUL`** — **`8/8` pruebas aprobadas** (`4/4` CORS/cabeceras para orígenes Web y `4/4` arbitraje OTP/sesión única Web↔Android en H2 `MODE=PostgreSQL`).
+
+### Pendientes de entorno para entrega productiva
+
+- Desplegar `frontend_web/` tras origen HTTPS con certificado válido para comprobar el prompt nativo de instalación PWA en Chrome/Edge de escritorio y móvil (los navegadores bloquean `beforeinstallprompt` fuera de `https://` o `localhost`).
+- Ejecutar las suites Gradle dependientes de PostgreSQL 17 real (`POSTGRES_TEST_URL`) y probar el flujo financiero live únicamente en ambiente autorizado sin cargo (`GestoPagoLiveGuard`).
