@@ -5,7 +5,7 @@ Registro local de artefactos no sensibles, decisiones técnicas, verificaciones 
 ## Checklist de tareas (Unidad II)
 
 - [x] **Paso 1 — Preparar proyecto y sistema Stitch** (`feat/unidad2-ecosistema-gestopago`)
-- [ ] **M1 — Identidad compartida** (`feat/auth-2fa-sesion-unica`)
+- [x] **M1 — Identidad compartida** (`feat/auth-2fa-sesion-unica`)
 - [ ] **M2 — Catálogo** (`feat/catalogo-productos`)
 - [ ] **M3 — Compra** (`feat/flujo-compra`)
 - [ ] **M4 — Historial** (`feat/historial-exitosas`)
@@ -73,8 +73,47 @@ Tipografía y métricas verificadas en el sistema:
 
 ### Pendientes para los siguientes pasos
 
-- **M1 (`feat/auth-2fa-sesion-unica`)**: incorporar base Flutter `gpago_app/` excluyendo `.env` y compilados; diseñar e implementar en Spring OTP por correo, bloqueo transaccional y sesión única Web/Android con revocación efectiva de JWT e inventario de cuentas propias; integrar login/OTP/conflicto/cierre en `gpago_app/lib/`.
 - **M2 (`feat/catalogo-productos`)**: listado, agrupación por `idCatTipoServicio`, detalle y disponibilidad con `GET /api/gestopago/productos` sin invocar endpoints de sincronización con cuota.
 - **M3 (`feat/flujo-compra`)**: revisar e integrar motor financiero desde `revision/revision-respuestas-gestopago` (`ffafd58`), validar Flyway en base descartable e implementar compra idempotente con los 4 estados.
 - **M4 (`feat/historial-exitosas`)**: endpoint paginado filtrado en servidor por propietario y estado `CAPTURED`, actualización de `docs/API_CONTRACTS.md` y vistas en `gpago_app/lib/`.
 - **M5 y Web/PWA (`feat/ui-stitch-flutter`)**: endurecimiento transversal, CORS explícito, almacenamiento seguro de JWT, accesibilidad y creación de `frontend_web/` responsive/PWA sin gastar créditos extra de Stitch.
+
+---
+
+## M1 · Autenticación, OTP y sesión única
+
+- **Rama**: `feat/auth-2fa-sesion-unica` (integrada en `feat/unidad2-ecosistema-gestopago`)
+- **Estado**: Completado
+- **Fecha**: 2026-11-21
+
+### IDs no sensibles en Stitch (M1)
+
+| Artefacto | Identificador / Recurso | Detalle verificado |
+|---|---|---|
+| Pantalla secundaria representativa (`generate_screen_from_text`) | `8a6c751244c2493b9c5e16ab2b35077d` (`projects/13257116909146166559/screens/8a6c751244c2493b9c5e16ab2b35077d`) | `title: "Verificación en dos pasos"`, `deviceType: "MOBILE"`, `modelId: "GEMINI_3_8_FLASH"`, sistema `assets/eddf451ce6d448f6b71732cacd8cb8c3`, leído con `get_screen` |
+
+### Decisiones técnicas (M1)
+
+1. **Base `gpago_app` incorporada sin secretos ni compilados**: confirmada en `feat/auth-2fa-sesion-unica` manteniendo `gpago_app/.env`, `.dart_tool/` y `build/` ignorados.
+2. **Desafío OTP de servidor (`V14__auth_otp_y_sesion_unica.sql`)**: `POST /auth/login` valida contraseña y genera un desafío efímero (TTL 180 s por defecto) con código numérico de 6 dígitos cifrado con BCrypt y enviado por `OtpCorreoService` (`JavaMailSender` cuando `spring.mail.host` está configurado, o buzón local únicamente en pruebas con `auth.otp.buzon-local-pruebas=true`; sin configuración SMTP devuelve `503 SERVICIO_CORREO_NO_DISPONIBLE`). Límite de 3 intentos de verificación y 3 reenvíos (`429 LIMITE_REENVIOS_OTP`).
+3. **Sesión única transaccional Web/Android y revocación efectiva**: tabla `usuario_sesiones_activas` (`usuario_id` PK) con bloqueo pesimista (`Usuario` -> `UsuarioDesafioOtp` -> `UsuarioSesionActiva`). Al verificar el OTP, si existe sesión vigente, devuelve `409 CONFLICTO_SESION_ACTIVA` con `tokenConfirmacion` efímero sin cerrar la sesión previa hasta recibir `POST /auth/sesion/reemplazar` con `confirmarCierre: true`. Cada JWT incluye `sid` y `ver`, validados en cada petición por `UsuarioJwtValidator`; `POST /auth/logout` desactiva la sesión y revoca el token de inmediato.
+4. **Compatibilidad Flyway e inventario de cuentas propias**: se usó `V14` y `outOfOrder(true)` en `FlywayConfig` para permitir integrar `V10`–`V13` en M3 sin colisiones. Se publicó `GET /cuentas/me` y se agregó `cuentaId` en `ConsultasResponse.Cuenta`.
+5. **Cliente Flutter (`gpago_app/lib/`)**: tema con tokens de `DESIGN.md` (`gpago_theme.dart`), modelos DTO (`auth_models.dart`), almacenamiento seguro por canal nativo con respaldo únicamente en memoria volátil (`session_storage.dart`), cliente REST (`gpago_api_client.dart`), máquina de estados (`auth_controller.dart`) y vistas nativas accesibles de login, OTP con pegado y cuenta regresiva, conflicto Web/Android y ruta protegida (`auth_screens.dart`).
+
+### Pruebas y verificaciones realizadas (M1)
+
+- **Backend (`.\gradlew.bat test`)**: **BUILD SUCCESSFUL** — 83 pruebas activas aprobadas (0 fallos, 0 errores):
+  - `Auth2faSesionUnicaIntegrationTest`: 4/4 aprobadas (OTP de un solo uso y hash BCrypt, expirado/bloqueo/límite de reenvíos, conflicto Web/Android con confirmación explícita + revocación de JWT + logout, e inicios concurrentes paralelos con `LOCK_TIMEOUT=15000` en H2).
+  - `RegistroClienteIntegrationTest`: 46/46 aprobadas.
+  - `ErroresHttpContratoTest`: 15/15 aprobadas.
+  - `ContratoValidacionesTest`: 2/2 aprobadas.
+  - `LoggingSecurityTest`: 4/4 aprobadas.
+  - `GestoPagoCatalogoServiceTest`: 3/3 aprobadas.
+  - `GestoPagoProductServiceTest`: 9/9 aprobadas.
+  - Omitidas (`14` pruebas): `CatalogosPostgresTest` (4), `GestoPagoCatalogoPostgresTest` (3), `RolesPostgresTest` (3) y `ValidacionesPostgresTest` (4) por requerir `POSTGRES_TEST_URL` en el entorno.
+- **Flutter (`flutter analyze` y `flutter test`)**: `No issues found!` y `3/3` pruebas aprobadas en `gpago_app/test/widget_test.dart` (flujo Login -> Pegar OTP -> Ruta protegida y Logout; rechazo de OTP expirado + conflicto Web/Android con confirmación explícita; restauración de sesión y expulsión ante `401` por token revocado).
+
+### Pendientes detectados en M1
+
+- Configurar variables SMTP reales (`spring.mail.*`) en despliegue para entrega real de OTP por correo y ejecutar las 14 pruebas PostgreSQL con `POSTGRES_TEST_URL` / `DB_PASSWORD` para validar `V14` contra PostgreSQL real (actualmente verificada en H2 `MODE=PostgreSQL`).
+- En M5, implementar el receptor nativo Kotlin del `MethodChannel('mx.gpago.app/secure_session')` en Android (`EncryptedSharedPreferences`) para persistencia cifrada entre reinicios del dispositivo.
