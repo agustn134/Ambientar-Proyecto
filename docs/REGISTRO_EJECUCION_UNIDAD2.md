@@ -7,7 +7,7 @@ Registro local de artefactos no sensibles, decisiones técnicas, verificaciones 
 - [x] **Paso 1 — Preparar proyecto y sistema Stitch** (`feat/unidad2-ecosistema-gestopago`)
 - [x] **M1 — Identidad compartida** (`feat/auth-2fa-sesion-unica`)
 - [x] **M2 — Catálogo** (`feat/catalogo-productos`)
-- [ ] **M3 — Compra** (`feat/flujo-compra`)
+- [x] **M3 — Compra** (`feat/flujo-compra`)
 - [ ] **M4 — Historial** (`feat/historial-exitosas`)
 - [ ] **M5 — Seguridad, sistema visual y Web/PWA** (`feat/ui-stitch-flutter`)
 
@@ -150,3 +150,46 @@ Tipografía y métricas verificadas en el sistema:
 - **M3 (`feat/flujo-compra`)**: revisar e integrar el motor financiero desde `revision/revision-respuestas-gestopago` (`ffafd58`), verificar Flyway (`V10`–`V14`) en esquema descartable y conectar el botón de detalle del catálogo hacia el flujo real de prevalidación, confirmación e idempotencia.
 - **M4 (`feat/historial-exitosas`)**: endpoint paginado filtrado en servidor por propietario y estado `CAPTURED`.
 - **M5 y Web/PWA (`feat/ui-stitch-flutter`)**: endurecimiento transversal, `EncryptedSharedPreferences` nativo en Android, CORS explícito y `frontend_web/` responsive/PWA.
+
+---
+
+## M3 · Compra y comprobante
+
+- **Rama**: `feat/flujo-compra` (integrada en `feat/unidad2-ecosistema-gestopago`)
+- **Estado**: Completado en alcance verificable localmente (con bloqueo ambiental documentado para pruebas PostgreSQL/Live)
+- **Fecha**: 2026-11-21
+
+### IDs no sensibles en Stitch (M3)
+
+| Artefacto | Identificador / Recurso | Detalle verificado |
+|---|---|---|
+| Pantalla principal Compra y Comprobante (`generate_screen_from_text`) | `fca4610b44e34626b29f2838419a36d9` (`projects/13257116909146166559/screens/fca4610b44e34626b29f2838419a36d9`) | `title: "Confirmar y pagar servicio"`, `deviceType: "MOBILE"`, `agentType: "PRO_AGENT"`, `modelId: "MODEL_ID_UNSPECIFIED"`, sistema `assets/eddf451ce6d448f6b71732cacd8cb8c3`, leído con `get_screen` (sesión `6528154283818071033`) |
+
+### Decisiones técnicas (M3)
+
+1. **Integración del motor financiero de `revision/revision-respuestas-gestopago` (`ffafd58`)**: se fusionaron las migraciones `V10`–`V13`, `PagoController`, `GestoPagoValidacionController`, `PagoService`, `PagoReconciliator`, `PagoWorker`, `PagoRepository`, parsers XML/AES y pruebas asociadas. Se resolvieron tres puntos de traslape sin pérdida de funcionalidad de M1:
+   - [OpenApi.java](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/src/main/java/com/proyecto/servicios/config/OpenApi.java): conserva las rutas públicas/autenticadas de M1 (`/auth/otp/*`, `/auth/sesion/reemplazar`, `/auth/logout`, `/cuentas/me`) junto con las reglas Swagger de validación local (`/api/gestopago/pagos/validar`), endpoints financieros (`202`, `409 IDEMPOTENCIA_CONFLICTO`, `422 REGLA_FINANCIERA`, `503 REFERENCIA_NO_CONCLUYENTE`), simulación y cuota externa (`429`).
+   - [RegistroClienteExceptionHandler.java](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/src/main/java/com/proyecto/servicios/config/RegistroClienteExceptionHandler.java): conserva `OtpException` y `ConflictoSesionActivaException` e incorpora `MissingRequestHeaderException` (`400 ENCABEZADO_REQUERIDO`).
+   - [ValidacionesPostgresTest.java](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/src/test/java/com/proyecto/servicios/service/ValidacionesPostgresTest.java): conserva `.outOfOrder(true)` en `Flyway.configure()` para coexistencia entre `V10`–`V13` y `V14`.
+2. **Revisión estricta de folio y fecha contra DTO real (`PagoDtos.Pago`)**: el DTO real del backend entrega exclusivamente `id` (UUID), `cuentaId`, `monto`, `estado` y `revisionManual`, sin folio de proveedor externo ni campo de fecha propio en `datos`. En `gpago_app/lib/`, `OperacionPagoDto` mapea exactamente esos campos y extrae la fecha únicamente del sobre HTTP `timestamp` (`_ApiEnvelopeResult`) cuando está presente (`No incluida en el DTO actual` si falta), etiquetando explícitamente el UUID del servidor sin inventar folios externos ni fechas locales de cliente.
+3. **Flujo Flutter de compra idempotente (`gpago_app/lib/`)**:
+   - [purchase_models.dart](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/lib/models/purchase_models.dart), [purchase_controller.dart](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/lib/controllers/purchase_controller.dart) y [purchase_screens.dart](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/lib/screens/purchase_screens.dart), conectados desde [catalog_screens.dart](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/lib/screens/catalog_screens.dart) y [auth_screens.dart](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/lib/screens/auth_screens.dart) (`GpagoTokens.formatMxn` y `formatServerTimestamp` centralizados en [gpago_theme.dart](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/lib/theme/gpago_theme.dart)).
+   - Selección obligatoria de `cuentaId` real proveniente de `GET /cuentas/me` y consulta en servidor `GET /api/gestopago/cuentas/{cuentaId}/saldo` (sin calcular saldos localmente ni invocar `/api/simulacion`). Si no existe cuenta activa con `cuentaId > 0`, el botón de compra en detalle permanece deshabilitado.
+   - Prevalidación previa (`POST /api/gestopago/pagos/validar`) antes de pasar a la vista de revisión de importe y confirmación expresa; generación de una única clave `Idempotency-Key` (UUID v4) por intención confirmada y bloqueo inmediato (`_isSubmittingPayment`) contra doble toque antes de la petición HTTP.
+   - Manejo diferenciado de los **cuatro estados operativos** de `DESIGN.md`: `CAPTURED` (`successInk`/`successBg`, único estado que presenta comprobante de éxito con UUID seleccionable, copia al portapapeles y actualización de saldo vía servidor); `FAILED` (`rejectedInk`/`rejectedBg`, resultado final sin reintento automático); `RESERVED`/`PROCESSING`/`UNKNOWN` (`pendingInk`/`pendingBg`, consulta acotada `GET /api/gestopago/pagos/{id}`, conciliación `POST /api/gestopago/pagos/{id}/conciliar` en `UNKNOWN` e insignia explícita cuando `revisionManual == true`); y **Comunicación incierta** (`networkInk`/`networkBg`, ante timeout, error de red, respuesta no legible o `5xx` distinto de `503 REFERENCIA_NO_CONCLUYENTE`, conservando intactos `Idempotency-Key`, cuerpo exacto y UUID si existe para consultar/recuperar sin generar una segunda compra).
+
+### Pruebas y verificaciones realizadas (M3)
+
+- **Backend completo tras resolver conflictos de fusión (`.\gradlew.bat test`)**: **BUILD SUCCESSFUL** — `141` pruebas activas aprobadas (`0` fallos, `0` errores) repartidas en `21` suites (`Auth2faSesionUnicaIntegrationTest` 4, `LoggingSecurityTest` 4, `ContratoValidacionesTest` 2, `ErroresHttpContratoTest` 17, `GestoPagoValidacionHttpTest` 4, `GestoPagoConfirmationParserTest` 4, `GestoPagoLiveGuardTest` 4, `GestoPagoOutcomeParserTest` 5, `GestoPagoPaymentClientTest` 2, `GestoPagoReferenceClientTest` 8, `GestoPagoTransportTest` 3, `TokenCacheCipherTest` 2, `ProveedorSimuladoTest` 3, `SimulacionAislamientoTest` 3, `PagoSimuladoHttpTest` 4, `RegistroClienteIntegrationTest` 46, `GestoPagoCatalogoServiceTest` 3, `GestoPagoContratoServiceTest` 6, `GestoPagoPayloadCipherTest` 2, `GestoPagoProductServiceTest` 11, `GestoPagoTokenManagerTest` 4).
+- **Suite HTTP y migraciones M3 (`.\gradlew.bat test --tests com.proyecto.servicios.PagoHttpYMigracionesTest --tests com.proyecto.servicios.Auth2faSesionUnicaIntegrationTest`)**: **BUILD SUCCESSFUL** — `8/8` aprobadas (`PagoHttpYMigracionesTest` 4/4 y `Auth2faSesionUnicaIntegrationTest` 4/4):
+  - Valida `@WebMvcTest(PagoController.class)` con perfil `live`: `401` sin JWT, `400 ENCABEZADO_REQUERIDO` sin `Idempotency-Key`, `202 Accepted` con `Location` y `RESERVED` sin exponer teléfono, `409 IDEMPOTENCIA_CONFLICTO`, `422 SALDO_INSUFICIENTE`, `GET /pagos/{id}` (`UNKNOWN` + `revisionManual`), `POST /pagos/{id}/conciliar` (`CAPTURED`) y `GET /cuentas/{cuentaId}/saldo`.
+  - Valida catálogo `Flyway.info().all()` confirmando las `14` versiones `V1`..`V14` intactas sin colisiones, y ejecuta en esquema descartable H2 `MODE=PostgreSQL` la coexistencia DDL de `V1`–`V3`, `V5`–`V8`, `V10`–`V13` (adaptando en memoria únicamente el token `TIMESTAMPTZ` -> `TIMESTAMP WITH TIME ZONE` + alias `clock_timestamp` sin alterar los `.sql` reales) y `V14`.
+- **Flutter (`flutter analyze` y `flutter test` en `gpago_app/`)**:
+  - `flutter analyze`: **`No issues found!`**.
+  - `flutter test`: **`8/8` pruebas aprobadas** en [widget_test.dart](file:///z:/DOCUMENTOS/PROYECTO%20HASANI/prueba/gpago_app/test/widget_test.dart) (`3` de M1 + `3` de M2 + `2` integrales de M3 cubriendo prevalidación, confirmación expresa con `cuentaId` real, protección anti-doble-toque, transición `202 RESERVED` sin comprobante -> `CAPTURED` con comprobante y actualización de saldo, timeout/incertidumbre conservando exactamente la misma `Idempotency-Key`, `UNKNOWN` -> conciliación `FAILED` sin comprobante, y rechazo `409 IDEMPOTENCIA_CONFLICTO`).
+- **Higiene Git verificada (`git status --ignored -s`)**: `gpago_app/.env`, `.dart_tool/`, `gpago_app/build/` y `build/` permanecen excluidos; sin cambios en `main` ni `origin`.
+
+### Bloqueos y pendientes documentados (M3 -> M4/M5)
+
+- **Ejecución PostgreSQL 17 real (`68` pruebas omitidas en Gradle)**: en este equipo Windows no hay servicio PostgreSQL local, CLI `psql` ni demonio de Docker Desktop activo, y `POSTGRES_TEST_URL` no está definido, por lo que las suites anotadas con `@EnabledIfEnvironmentVariable` (`PagoRealAplicacionTest` 25, `PagoSimuladoPostgresTest` 18, `ValidacionesPostgresTest` 4, `GestoPagoCatalogoQuotaPostgresTest` 4, `CatalogosPostgresTest` 4, `GestoPagoCatalogoPostgresTest` 3, `RolesPostgresTest` 3, `GestoPagoTokenCachePostgresTest` 1, `PagoSimuladoAplicacionTest` 1, más sondas externas `GestoPagoLiveConnectionTest` 3 y `GestoPagoExternalReferenceProbeTest` 2) fueron omitidas por JUnit. Su ejecución nativa queda pendiente para el entorno CI o máquina con PostgreSQL 17 configurado (`V4` funcional `LOWER(...)`, `V9` triggers PL/pgSQL y `V10`–`V13` nativos), y las operaciones reales contra el proveedor requieren credenciales y entorno autorizado sin cargo (`GestoPagoLiveGuard`).
+- **M4 (`feat/historial-exitosas`)**: pendiente publicar endpoint paginado de historial filtrado en servidor por propietario y estado `CAPTURED` con folio/fecha/producto trazables antes de construir la vista en `gpago_app/lib/`.
