@@ -64,9 +64,21 @@ Preservar tipos de `ProductoResponse`. Agrupar por `idCatTipoServicio`; derivar 
 | Pendiente | RESERVED, PROCESSING, UNKNOWN | Consultar estado de forma acotada y mostrar revisión manual si se indica |
 | Error de comunicación | Timeout, desconexión o respuesta ilegible | Resultado incierto; conservar intención/UUID y consultar. No crear otra compra ni interpretar el error como FAILED |
 
-## M4 y M5
+## M4 · Historial de compras exitosas (`feat/historial-exitosas`)
 
-No existe colección de historial financiero ni DTO con fecha, nombre y folio de proveedor en la referencia. La consulta individual devuelve únicamente el DTO anterior. Antes de implementar M4, publicar un contrato autenticado que filtre por usuario y CAPTURED en servidor, ordene por fecha, pagine y devuelva solo campos trazables. UUID interno y folio externo deben etiquetarse por separado. Validar expiración, cuenta activa, rol y propiedad servidor; el cliente elimina estado local al perder sesión y no expone credenciales ni respuestas internas.
+- `GET /api/gestopago/pagos/historial?page=0&size=10`, JWT, sin cuerpo. Parámetros validados en servidor (`page >= 0`, `1 <= size <= 50`; fuera de rango devuelve `400 VALIDACION`).
+  - Filtra **exclusivamente en servidor** por propietario autenticado (`u.id`, `po.cliente_id = c.cliente_id`, usuario y cliente activos) y `estado = 'CAPTURED'`, ordenado por `actualizado_en DESC, id DESC`. Jamás devuelve operaciones de terceros ni estados `FAILED`, `RESERVED`, `PROCESSING` o `UNKNOWN`.
+  - 200 devuelve `ConsultasResponse.Pagina<ComprobanteHistorial>` en `datos`:
+```json
+{"contenido":[{"id":"<UUID>","cuentaId":0,"idServicio":0,"servicio":"<servicio o null>","idProducto":0,"producto":"<producto o null>","monto":0.00,"estado":"CAPTURED","referenciaInternaUpc":"<15 dígitos>","folioProveedorIdTx":"<id_tx o null>","creadoEn":"<fecha ISO>","capturadoEn":"<fecha ISO>"}],"page":0,"size":10,"totalElementos":0,"totalPaginas":0}
+```
+- `GET /api/gestopago/pagos/historial/{id}`, JWT, UUID propio, sin cuerpo.
+  - 200 devuelve el DTO `ComprobanteHistorial` completo anterior. Si el UUID pertenece a otro propietario, no existe o corresponde a un estado distinto de `CAPTURED`, devuelve `404 RECURSO_NO_ENCONTRADO` sin revelar su existencia.
+- Etiquetado separado: `id` es el UUID interno de operación en el servidor, `referenciaInternaUpc` es el UPC interno asignado a la operación y `folioProveedorIdTx` es el `id_tx` devuelto por el proveedor (`null` si no existe; jamás fabricado en cliente ni servidor). Nunca se exponen `payload_cifrado`, `huella` ni `idempotencia`.
+
+## M5
+
+Validar expiración, cuenta activa, rol y propiedad servidor; el cliente elimina estado local al perder sesión y no expone credenciales ni respuestas internas.
 
 ## API externa · evidencia local
 
