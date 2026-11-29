@@ -7,6 +7,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.MimeMessageHelper;
+import jakarta.mail.MessagingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
 import java.util.Locale;
 import java.util.Map;
@@ -19,17 +22,24 @@ public class OtpCorreoService {
     private final String mailHost;
     private final String remitente;
     private final boolean buzonLocalPruebas;
+    private final long templateId;
+    private final ObjectMapper mapper;
     private final Map<String, String> ultimoCodigoPorCorreo = new ConcurrentHashMap<>();
 
     public OtpCorreoService(
             ObjectProvider<JavaMailSender> mailSenderProvider,
             @Value("${spring.mail.host:}") String mailHost,
-            @Value("${spring.mail.username:no-reply@gpago.local}") String remitente,
-            @Value("${auth.otp.buzon-local-pruebas:false}") boolean buzonLocalPruebas) {
+            @Value("${gpago.mail.from:${spring.mail.username:no-reply@gpago.local}}") String remitente,
+            @Value("${auth.otp.buzon-local-pruebas:false}") boolean buzonLocalPruebas,
+            @Value("${gpago.mail.template-id:0}") long templateId,
+            ObjectMapper mapper) {
         this.mailSenderProvider = mailSenderProvider;
         this.mailHost = mailHost == null ? "" : mailHost.trim();
         this.remitente = remitente;
         this.buzonLocalPruebas = buzonLocalPruebas;
+        if (templateId < 0) throw new IllegalArgumentException("ID de plantilla inválido");
+        this.templateId = templateId;
+        this.mapper = mapper;
     }
 
     public void enviarOtp(String correo, String codigoOtp, long ttlSeconds, String plataforma) {
@@ -47,13 +57,31 @@ public class OtpCorreoService {
                 mensaje.setText("Tu código de verificación de un solo uso es: " + codigoOtp
                     + "\n\nVálido durante " + minutos + " minutos para iniciar sesión en " + plataforma
                     + ".\nSi no reconoces este intento, no compartas este código y cambia tu contraseña.");
-                sender.send(mensaje);
+                if (templateId > 0) {
+                    var mime = sender.createMimeMessage();
+                    var helper = new MimeMessageHelper(mime, "UTF-8");
+                    helper.setFrom(remitente, "GPago");
+                    helper.setTo(normalizado);
+                    helper.setSubject(mensaje.getSubject());
+                    helper.setText(mensaje.getText());
+                    mime.setHeader("X-MJ-TemplateID", Long.toString(templateId));
+                    mime.setHeader("X-MJ-TemplateLanguage", "true");
+                    mime.setHeader("X-MJ-TemplateErrorDeliver", "0");
+                    mime.setHeader("X-Mailjet-TrackOpen", "0");
+                    mime.setHeader("X-Mailjet-TrackClick", "0");
+                    mime.setHeader("X-MJ-Vars", mapper.writeValueAsString(Map.of(
+                        "codigoOtp", codigoOtp, "minutos", minutos,
+                        "ttlSeconds", ttlSeconds, "plataforma", plataforma)));
+                    sender.send(mime);
+                } else {
+                    sender.send(mensaje);
+                }
                 log.info("Código OTP enviado por correo para inicio en plataforma={}", plataforma);
                 if (buzonLocalPruebas) {
                     ultimoCodigoPorCorreo.put(normalizado, codigoOtp);
                 }
                 return;
-            } catch (MailException ex) {
+            } catch (MailException | MessagingException | java.io.IOException ex) {
                 log.error("Fallo al enviar OTP por correo; tipo={}", ex.getClass().getSimpleName());
                 throw new OtpException(503, "SERVICIO_CORREO_NO_DISPONIBLE",
                     "No fue posible entregar el código de verificación por correo; intenta más tarde");
