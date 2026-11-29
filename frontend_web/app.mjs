@@ -1168,10 +1168,10 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
         <div class="card stack-md">
           <h1 id="conflict-heading">Sesión activa en otra plataforma</h1>
           ${renderBanner({
-            tone: 'pending',
-            title: `Sesión vigente detectada en ${activaLabel}`,
-            description: `Tu usuario mantiene una sesión única activa desde ${formatServerTimestamp(c.sesionActivaDesde) || c.sesionActivaDesde}.`,
-          })}
+      tone: 'pending',
+      title: `Sesión vigente detectada en ${activaLabel}`,
+      description: `Tu usuario mantiene una sesión única activa desde ${formatServerTimestamp(c.sesionActivaDesde) || c.sesionActivaDesde}.`,
+    })}
           ${renderBanner(controller.feedback)}
           <p>
             Si confirmas explícitamente, se revocará de inmediato la sesión en <strong>${escapeHtml(activaLabel)}</strong>
@@ -1202,8 +1202,8 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
       .join(' ');
     const cuentasHtml = controller.cuentas.length
       ? controller.cuentas
-          .map(
-            (c) => `
+        .map(
+          (c) => `
           <div class="summary-box stack-sm">
             <div class="actions-wrap" style="justify-content: space-between;">
               <strong>Cuenta ID #${escapeHtml(c.cuentaId)}</strong>
@@ -1213,8 +1213,8 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
             <div class="amount">${escapeHtml(formatMxn(c.saldo))}</div>
           </div>
         `,
-          )
-          .join('')
+        )
+        .join('')
       : '<p class="help-text">No hay cuentas propias asociadas registradas.</p>';
 
     appEl.innerHTML = `
@@ -1290,8 +1290,8 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
       bodyHtml = `
         <div class="grid-cards">
           ${list
-            .map(
-              (p) => `
+          .map(
+            (p) => `
             <article class="card stack-sm">
               <div class="actions-wrap" style="justify-content: space-between;">
                 <span class="badge badge-neutral">Cat #${escapeHtml(p.idCatTipoServicio ?? '-')}</span>
@@ -1307,8 +1307,8 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
               </button>
             </article>
           `,
-            )
-            .join('')}
+          )
+          .join('')}
         </div>
       `;
     }
@@ -1524,8 +1524,8 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
       bodyHtml = `
         <div class="grid-cards">
           ${hs.items
-            .map(
-              (item) => `
+          .map(
+            (item) => `
             <article class="card stack-sm">
               <div class="actions-wrap" style="justify-content: space-between;">
                 <span class="badge badge-success">✓ Capturada</span>
@@ -1544,8 +1544,8 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
               </button>
             </article>
           `,
-            )
-            .join('')}
+          )
+          .join('')}
         </div>
         <div class="card actions-wrap" style="justify-content: space-between;">
           <button type="button" id="history-prev-btn" class="btn btn-secondary" ${hs.page <= 0 ? 'disabled' : ''}>Anterior</button>

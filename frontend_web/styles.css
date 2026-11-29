@@ -173,16 +173,16 @@ body {
   padding: var(--space-lg);
 }
 
-.card + .card,
-.stack-lg > * + * {
+.card+.card,
+.stack-lg>*+* {
   margin-top: var(--space-lg);
 }
 
-.stack-md > * + * {
+.stack-md>*+* {
   margin-top: var(--space-md);
 }
 
-.stack-sm > * + * {
+.stack-sm>*+* {
   margin-top: var(--space-sm);
 }
 
@@ -381,7 +381,7 @@ select.input-control {
   gap: var(--space-lg);
 }
 
-.grid-cards > * {
+.grid-cards>* {
   grid-column: span 4;
 }
 
@@ -389,7 +389,8 @@ select.input-control {
   .grid-cards {
     grid-template-columns: repeat(8, minmax(0, 1fr));
   }
-  .grid-cards > * {
+
+  .grid-cards>* {
     grid-column: span 4;
   }
 }
@@ -398,7 +399,8 @@ select.input-control {
   .grid-cards {
     grid-template-columns: repeat(12, minmax(0, 1fr));
   }
-  .grid-cards > * {
+
+  .grid-cards>* {
     grid-column: span 4;
   }
 }
