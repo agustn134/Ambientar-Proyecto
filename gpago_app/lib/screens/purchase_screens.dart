@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../widgets/gpago_motion.dart';
 import '../controllers/purchase_controller.dart';
 import '../models/auth_models.dart';
 import '../models/catalog_models.dart';
+import '../models/gpago_money.dart';
 import '../models/purchase_models.dart';
 import '../services/gpago_api_client.dart';
 import '../theme/gpago_theme.dart';
@@ -20,6 +22,7 @@ class PurchaseFlowScreen extends StatefulWidget {
     required this.onUnauthorized,
     this.onBalanceUpdated,
     this.controller,
+    this.onGoHome,
   });
 
   final GpagoApiClient apiClient;
@@ -30,6 +33,9 @@ class PurchaseFlowScreen extends StatefulWidget {
   final void Function(int cuentaId, double saldoContabilizado)? onBalanceUpdated;
   final PurchaseController? controller;
 
+  /// Se invoca después de cerrar el flujo cuando la persona elige "Ir a Inicio".
+  final VoidCallback? onGoHome;
+
   @override
   State<PurchaseFlowScreen> createState() => _PurchaseFlowScreenState();
 }
@@ -39,6 +45,8 @@ class _PurchaseFlowScreenState extends State<PurchaseFlowScreen> {
   late final bool _ownsController;
   late final TextEditingController _montoController;
   final TextEditingController _destinoController = TextEditingController();
+  final FocusNode _destinoFocus = FocusNode();
+  final FocusNode _montoFocus = FocusNode();
 
   @override
   void initState() {
@@ -56,7 +64,9 @@ class _PurchaseFlowScreenState extends State<PurchaseFlowScreen> {
         );
     final precio = widget.producto.precio;
     _montoController = TextEditingController(
-      text: (precio != null && precio > 0) ? precio.toStringAsFixed(2) : '',
+      text: (precio != null && GpagoMoney.fromServerNumber(precio).esPositivo)
+          ? GpagoMoney.fromServerNumber(precio).plano
+          : '',
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -69,6 +79,8 @@ class _PurchaseFlowScreenState extends State<PurchaseFlowScreen> {
   void dispose() {
     _montoController.dispose();
     _destinoController.dispose();
+    _destinoFocus.dispose();
+    _montoFocus.dispose();
     if (_ownsController) {
       _controller.dispose();
     }
@@ -87,14 +99,69 @@ class _PurchaseFlowScreenState extends State<PurchaseFlowScreen> {
     );
   }
 
+  void _cerrar() => Navigator.of(context).pop();
+
+  void _irAInicio() {
+    Navigator.of(context).pop();
+    widget.onGoHome?.call();
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, _) {
         final ctrl = _controller;
-        return Scaffold(
+        final bloqueado = ctrl.isSubmittingPayment || ctrl.isBusy;
+        return PopScope(
+          canPop: !bloqueado && ctrl.stage != PurchaseFlowStage.review,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            if (bloqueado) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Espera a que termine la operación en curso.',
+                  ),
+                ),
+              );
+              return;
+            }
+            if (ctrl.stage == PurchaseFlowStage.review) {
+              ctrl.volverACaptura();
+            }
+          },
+          child: Scaffold(
           appBar: AppBar(
+            automaticallyImplyLeading: false,
+            leading: switch (ctrl.stage) {
+              PurchaseFlowStage.review => IconButton(
+                key: const Key('purchase_appbar_back'),
+                tooltip: 'Volver a modificar datos',
+                onPressed: bloqueado ? null : () => ctrl.volverACaptura(),
+                icon: const Icon(Icons.arrow_back_rounded),
+              ),
+              PurchaseFlowStage.capture => IconButton(
+                key: const Key('purchase_appbar_close'),
+                tooltip: 'Cancelar pago',
+                onPressed: bloqueado ? null : _cerrar,
+                icon: const Icon(Icons.close_rounded),
+              ),
+              PurchaseFlowStage.result => IconButton(
+                key: const Key('purchase_appbar_close'),
+                tooltip: 'Cerrar',
+                onPressed: bloqueado ? null : _cerrar,
+                icon: const Icon(Icons.close_rounded),
+              ),
+            },
+            actions: [
+              IconButton(
+                key: const Key('purchase_appbar_home'),
+                tooltip: 'Ir a Inicio',
+                onPressed: bloqueado ? null : _irAInicio,
+                icon: const Icon(Icons.home_rounded),
+              ),
+            ],
             title: Text(switch (ctrl.stage) {
               PurchaseFlowStage.capture => 'Preparar pago',
               PurchaseFlowStage.review => 'Revisión de compra',
@@ -109,29 +176,57 @@ class _PurchaseFlowScreenState extends State<PurchaseFlowScreen> {
                   constraints: const BoxConstraints(
                     maxWidth: GpagoTokens.maxFormWidth,
                   ),
-                  child: switch (ctrl.stage) {
-                    PurchaseFlowStage.capture => _CaptureStep(
-                      controller: ctrl,
-                      montoController: _montoController,
-                      destinoController: _destinoController,
-                    ),
-                    PurchaseFlowStage.review => _ReviewStep(
-                      controller: ctrl,
-                      onCopyKey: (k) =>
-                          _copiarTexto(context, k, 'Clave de idempotencia'),
-                    ),
-                    PurchaseFlowStage.result => _ResultStep(
-                      controller: ctrl,
-                      onCopyUuid: (id) =>
-                          _copiarTexto(context, id, 'UUID de operación'),
-                      onCopyIdempotency: (k) =>
-                          _copiarTexto(context, k, 'Clave de idempotencia'),
-                      onClose: () => Navigator.of(context).pop(),
-                    ),
-                  },
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _PurchaseStepIndicator(stage: ctrl.stage),
+                      const SizedBox(height: 16),
+                      GpagoFadeSlide(
+                        key: ValueKey(ctrl.stage),
+                        child: switch (ctrl.stage) {
+                        PurchaseFlowStage.capture => _CaptureStep(
+                          controller: ctrl,
+                          montoController: _montoController,
+                          destinoController: _destinoController,
+                          destinoFocus: _destinoFocus,
+                          montoFocus: _montoFocus,
+                        ),
+                        PurchaseFlowStage.review => _ReviewStep(
+                          controller: ctrl,
+                          onCopyKey: (k) =>
+                              _copiarTexto(context, k, 'Clave de idempotencia'),
+                        ),
+                        PurchaseFlowStage.result => _ResultStep(
+                          controller: ctrl,
+                          onCopyUuid: (id) =>
+                              _copiarTexto(context, id, 'UUID de operación'),
+                          onCopyIdempotency: (k) =>
+                              _copiarTexto(context, k, 'Clave de idempotencia'),
+                          onClose: () => Navigator.of(context).pop(),
+                        ),
+                      },
+                      ),
+                      const SizedBox(height: 12),
+                      if (ctrl.stage == PurchaseFlowStage.result)
+                        OutlinedButton.icon(
+                          key: const Key('purchase_go_home_button'),
+                          onPressed: bloqueado ? null : _irAInicio,
+                          icon: const Icon(Icons.home_rounded),
+                          label: const Text('Ir a Inicio'),
+                        )
+                      else
+                        TextButton.icon(
+                          key: const Key('purchase_cancel_button'),
+                          onPressed: bloqueado ? null : _cerrar,
+                          icon: const Icon(Icons.close_rounded),
+                          label: const Text('Cancelar pago'),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
+          ),
           ),
         );
       },
@@ -144,11 +239,32 @@ class _CaptureStep extends StatelessWidget {
     required this.controller,
     required this.montoController,
     required this.destinoController,
+    required this.destinoFocus,
+    required this.montoFocus,
   });
 
   final PurchaseController controller;
   final TextEditingController montoController;
   final TextEditingController destinoController;
+  final FocusNode destinoFocus;
+  final FocusNode montoFocus;
+
+  /// Prevalida y, si hay errores de campo, lleva el foco al primero.
+  Future<void> _enviar() async {
+    if (controller.isBusy) return;
+    await controller.prevalidarYRevisar(
+      montoRaw: montoController.text,
+      destinoRaw: destinoController.text,
+    );
+    switch (controller.primerCampoInvalido) {
+      case PurchaseField.destino:
+        destinoFocus.requestFocus();
+      case PurchaseField.monto:
+        montoFocus.requestFocus();
+      case null:
+        break;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -307,11 +423,17 @@ class _CaptureStep extends StatelessWidget {
                   TextFormField(
                     key: const Key('purchase_phone_field'),
                     controller: destinoController,
+                    focusNode: destinoFocus,
+                    textInputAction: TextInputAction.next,
+                    onChanged: (_) =>
+                        controller.limpiarErrorDe(PurchaseField.destino),
+                    onFieldSubmitted: (_) => montoFocus.requestFocus(),
                     enabled: !controller.isBusy,
                     keyboardType: TextInputType.number,
                     maxLength: 10,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
+                      errorText: controller.errorDe(PurchaseField.destino),
                       labelText: 'Número telefónico de destino',
                       hintText: '10 dígitos sin espacios',
                       helperText: 'Validado por el servidor antes de cobrar',
@@ -322,9 +444,15 @@ class _CaptureStep extends StatelessWidget {
                   TextFormField(
                     key: const Key('purchase_reference_field'),
                     controller: destinoController,
+                    focusNode: destinoFocus,
+                    textInputAction: TextInputAction.next,
+                    onChanged: (_) =>
+                        controller.limpiarErrorDe(PurchaseField.destino),
+                    onFieldSubmitted: (_) => montoFocus.requestFocus(),
                     enabled: !controller.isBusy,
                     maxLength: 100,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
+                      errorText: controller.errorDe(PurchaseField.destino),
                       labelText: 'Referencia de servicio',
                       hintText: 'Alfanumérica sin espacios',
                       helperText:
@@ -348,12 +476,18 @@ class _CaptureStep extends StatelessWidget {
                 TextFormField(
                   key: const Key('purchase_amount_field'),
                   controller: montoController,
+                  focusNode: montoFocus,
+                  textInputAction: TextInputAction.done,
+                  onChanged: (_) =>
+                      controller.limpiarErrorDe(PurchaseField.monto),
+                  onFieldSubmitted: (_) => _enviar(),
                   readOnly: controller.esMontoFijoCatalogo,
                   enabled: !controller.isBusy,
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
                   decoration: InputDecoration(
+                    errorText: controller.errorDe(PurchaseField.monto),
                     labelText: 'Importe (MXN)',
                     prefixText: '\$ ',
                     helperText: controller.esMontoFijoCatalogo
@@ -367,10 +501,7 @@ class _CaptureStep extends StatelessWidget {
                   onPressed:
                       (controller.isBusy || !controller.tieneCuentaSeleccionable)
                       ? null
-                      : () => controller.prevalidarYRevisar(
-                          montoRaw: montoController.text,
-                          destinoRaw: destinoController.text,
-                        ),
+                      : _enviar,
                   child: controller.isBusy
                       ? const SizedBox(
                           height: 20,
@@ -388,6 +519,83 @@ class _CaptureStep extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _PurchaseStepIndicator extends StatelessWidget {
+  const _PurchaseStepIndicator({required this.stage});
+
+  final PurchaseFlowStage stage;
+
+  @override
+  Widget build(BuildContext context) {
+    const labels = ['Datos', 'Revisión', 'Resultado'];
+    final current = stage.index;
+    return Semantics(
+      container: true,
+      label: 'Paso ${current + 1} de 3: ${labels[current]}',
+      excludeSemantics: true,
+      child: Row(
+        children: [
+          for (var i = 0; i < labels.length; i++) ...[
+            if (i > 0)
+              Expanded(
+                child: Container(
+                  height: 2,
+                  margin: const EdgeInsets.symmetric(horizontal: 6),
+                  color: i <= current
+                      ? GpagoTokens.primary
+                      : GpagoTokens.hairline,
+                ),
+              ),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 28,
+                  height: 28,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: i <= current
+                        ? GpagoTokens.primary
+                        : GpagoTokens.surface,
+                    border: Border.all(
+                      color: i <= current
+                          ? GpagoTokens.primary
+                          : GpagoTokens.outline,
+                    ),
+                  ),
+                  child: i < current
+                      ? const Icon(Icons.check, size: 16, color: Colors.white)
+                      : Text(
+                          '${i + 1}',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: i == current
+                                ? Colors.white
+                                : GpagoTokens.muted,
+                          ),
+                        ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  labels[i],
+                  style: GpagoTokens.helpStyle.copyWith(
+                    fontSize: 12,
+                    color: i == current ? GpagoTokens.ink : GpagoTokens.muted,
+                    fontWeight: i == current
+                        ? FontWeight.w700
+                        : FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -411,9 +619,9 @@ class _AccountBalanceBox extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: GpagoTokens.canvas,
+        color: GpagoTokens.primarySoft,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFD7E0EC)),
+        border: Border.all(color: GpagoTokens.hairline),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -581,7 +789,7 @@ class _ReviewStep extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: GpagoTokens.canvas,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFD7E0EC)),
+                    border: Border.all(color: GpagoTokens.hairline),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -604,7 +812,7 @@ class _ReviewStep extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: GpagoTokens.surface,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFD7E0EC)),
+                    border: Border.all(color: GpagoTokens.hairline),
                   ),
                   child: Row(
                     children: [
@@ -1056,6 +1264,11 @@ class _PendingOutcomeCard extends StatelessWidget {
               icon: const Icon(Icons.sync),
               label: const Text('Conciliar operación UNKNOWN'),
             ),
+            const SizedBox(height: 6),
+            const Text(
+              'La conciliación solo consulta la confirmación con el proveedor, no reenvía el pago. El servidor la acepta desde unos 62 segundos y hasta 24 horas después; antes de eso o después, el resultado sigue pendiente.',
+              style: GpagoTokens.helpStyle,
+            ),
           ],
           const SizedBox(height: 10),
           OutlinedButton(
@@ -1270,6 +1483,14 @@ class _UncertainOutcomeCard extends StatelessWidget {
                   'Se conserva la misma clave de idempotencia y el cuerpo exacto de tu solicitud para evitar cobros duplicados.',
                   style: GpagoTokens.helpStyle,
                 ),
+                if (operacion == null) ...[
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Aún no tenemos el identificador de la operación. El servidor no ofrece una consulta por clave: la recuperación repite la misma solicitud con la misma clave. Si la original sí llegó, devuelve esa operación; si nunca llegó, se registra ahora por primera vez.',
+                    key: Key('purchase_recover_explanation'),
+                    style: GpagoTokens.helpStyle,
+                  ),
+                ],
                 if (idempotencyKey != null) ...[
                   const SizedBox(height: 12),
                   Row(
@@ -1319,7 +1540,7 @@ class _UncertainOutcomeCard extends StatelessWidget {
             label: Text(
               operacion != null
                   ? 'Consultar estado por UUID'
-                  : 'Verificar estado con misma clave',
+                  : 'Recuperar con la misma clave',
             ),
           ),
           const SizedBox(height: 10),

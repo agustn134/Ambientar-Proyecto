@@ -20,6 +20,7 @@ class HistoryController extends ChangeNotifier {
   ComprobanteHistorialDto? _selectedDetail;
   GpagoApiException? _error;
   GpagoApiException? _detailError;
+  String _searchQuery = '';
 
   bool get isLoading => _isLoading;
   bool get hasLoadedOnce => _hasLoadedOnce;
@@ -31,6 +32,26 @@ class HistoryController extends ChangeNotifier {
   ComprobanteHistorialDto? get selectedDetail => _selectedDetail;
   GpagoApiException? get error => _error;
   GpagoApiException? get detailError => _detailError;
+
+  String get searchQuery => _searchQuery;
+
+  /// Filtro local sobre la página cargada (producto, servicio, folio o monto).
+  List<ComprobanteHistorialDto> get itemsFiltrados {
+    final q = _searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return _items;
+    return _items.where((c) {
+      return c.nombreProductoVisible.toLowerCase().contains(q) ||
+          c.nombreServicioVisible.toLowerCase().contains(q) ||
+          (c.folioExternoDisponible ?? '').toLowerCase().contains(q) ||
+          c.monto.toStringAsFixed(2).contains(q);
+    }).toList();
+  }
+
+  void actualizarBusqueda(String query) {
+    if (_searchQuery == query) return;
+    _searchQuery = query;
+    notifyListeners();
+  }
 
   bool get hasPreviousPage => _currentPage > 0;
   bool get hasNextPage =>
@@ -57,7 +78,7 @@ class HistoryController extends ChangeNotifier {
       _totalPaginas = result.totalPaginas;
       _hasLoadedOnce = true;
     } on GpagoApiException catch (ex) {
-      if (ex.esNoAutenticado || ex.statusCode == 403) {
+      if (ex.esNoAutenticado) {
         limpiar();
         await onUnauthorized(ex);
         return;
@@ -86,7 +107,7 @@ class HistoryController extends ChangeNotifier {
       );
       _selectedDetail = detalle;
     } on GpagoApiException catch (ex) {
-      if (ex.esNoAutenticado || ex.statusCode == 403) {
+      if (ex.esNoAutenticado) {
         limpiar();
         await onUnauthorized(ex);
         return;
@@ -109,6 +130,7 @@ class HistoryController extends ChangeNotifier {
     _selectedDetail = null;
     _error = null;
     _detailError = null;
+    _searchQuery = '';
     notifyListeners();
   }
 }

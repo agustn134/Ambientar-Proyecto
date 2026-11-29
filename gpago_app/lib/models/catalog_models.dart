@@ -1,3 +1,5 @@
+import 'catalog_categories.dart';
+
 class ProductoCatalogoDto {
   const ProductoCatalogoDto({
     required this.id,
@@ -41,9 +43,7 @@ class ProductoCatalogoDto {
   String get nombreServicio =>
       servicio.trim().isNotEmpty ? servicio.trim() : 'Servicio sin nombre';
 
-  String get etiquetaCategoria => idCatTipoServicio != null
-      ? 'Categoría #$idCatTipoServicio'
-      : 'Sin categoría';
+  String get etiquetaCategoria => GpagoCategorias.nombre(idCatTipoServicio);
 
   String? get textoAyuda =>
       (legend != null && legend!.trim().isNotEmpty) ? legend!.trim() : null;

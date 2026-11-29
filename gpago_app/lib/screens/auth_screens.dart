@@ -7,19 +7,24 @@ import '../controllers/history_controller.dart';
 import '../models/auth_models.dart';
 import '../models/catalog_models.dart';
 import '../models/history_models.dart';
+import '../validation/gpago_validators.dart';
 import '../theme/gpago_theme.dart';
+import '../widgets/gpago_motion.dart';
+import '../widgets/gpago_widgets.dart';
 import 'catalog_screens.dart';
 import 'history_screens.dart';
+import 'home_screens.dart';
+import 'profile_screens.dart';
 import 'purchase_screens.dart';
 
 class _CenteredFormShell extends StatelessWidget {
   const _CenteredFormShell({
     required this.child,
-    this.maxWidth = GpagoTokens.maxFormWidth,
+    this.showBrand = false,
   });
 
   final Widget child;
-  final double maxWidth;
+  final bool showBrand;
 
   @override
   Widget build(BuildContext context) {
@@ -28,11 +33,46 @@ class _CenteredFormShell extends StatelessWidget {
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
           child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxWidth),
-            child: child,
+            constraints: const BoxConstraints(maxWidth: GpagoTokens.maxFormWidth),
+            child: showBrand
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const _BrandHeader(),
+                      const SizedBox(height: 24),
+                      child,
+                    ],
+                  )
+                : child,
           ),
         ),
       ),
+    );
+  }
+}
+
+class _BrandHeader extends StatelessWidget {
+  const _BrandHeader();
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        const GpagoBrandMark(size: 64),
+        const SizedBox(height: 12),
+        Text(
+          'GPago',
+          style: GpagoTokens.titleStyle.copyWith(
+            fontWeight: FontWeight.w800,
+            color: GpagoTokens.primaryDeep,
+          ),
+        ),
+        const Text(
+          'Paga tus servicios de forma segura',
+          style: GpagoTokens.helpStyle,
+          textAlign: TextAlign.center,
+        ),
+      ],
     );
   }
 }
@@ -50,19 +90,44 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _correoController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _correoFocus = FocusNode();
+  final _passwordFocus = FocusNode();
   bool _obscurePassword = true;
+
+  @override
+  void initState() {
+    super.initState();
+    // Fuera de la fase de construcción: la comprobación notifica al controlador.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.controller.comprobarDisponibilidad();
+    });
+  }
 
   @override
   void dispose() {
     _correoController.dispose();
     _passwordController.dispose();
+    _correoFocus.dispose();
+    _passwordFocus.dispose();
     super.dispose();
   }
 
   Future<void> _submit() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (widget.controller.isBusy ||
+        widget.controller.availability == ApiAvailability.checking) {
+      return;
+    }
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      // Lleva el foco al primer campo con error (también para teclado/lector).
+      if (GpagoValidators.correo(_correoController.text) != null) {
+        _correoFocus.requestFocus();
+      } else {
+        _passwordFocus.requestFocus();
+      }
+      return;
+    }
     await widget.controller.iniciarLogin(
-      correo: _correoController.text,
+      correo: _correoController.text.trim(),
       password: _passwordController.text,
     );
   }
@@ -73,8 +138,8 @@ class _LoginScreenState extends State<LoginScreen> {
     final feedback = ctrl.feedback;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('GPago')),
       body: _CenteredFormShell(
+        showBrand: true,
         child: Card(
           child: Padding(
             padding: const EdgeInsets.all(20),
@@ -105,6 +170,28 @@ class _LoginScreenState extends State<LoginScreen> {
                         description: feedback.description,
                       ),
                     ],
+                    if (ctrl.availability == ApiAvailability.checking) ...[
+                      const SizedBox(height: 16),
+                      const _ConnectingBanner(),
+                    ] else if (ctrl.availability ==
+                        ApiAvailability.unavailable) ...[
+                      const SizedBox(height: 16),
+                      GpagoStatusBanner(
+                        tone: GpagoBannerTone.network,
+                        title:
+                            ctrl.availabilityError?.titulo ??
+                            'Sin conexión con GPago',
+                        description:
+                            ctrl.availabilityError?.mensaje ??
+                            'No se pudo comprobar la conexión con GPago.',
+                        action: OutlinedButton.icon(
+                          key: const Key('login_availability_retry_button'),
+                          onPressed: ctrl.comprobarDisponibilidad,
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Reintentar conexión'),
+                        ),
+                      ),
+                    ],
                     if (ctrl.hasSessionExpiredNotice) ...[
                       const SizedBox(height: 16),
                       _SessionExpiredNoticeCard(
@@ -115,6 +202,9 @@ class _LoginScreenState extends State<LoginScreen> {
                   TextFormField(
                     key: const Key('login_correo_field'),
                     controller: _correoController,
+                    focusNode: _correoFocus,
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                    onFieldSubmitted: (_) => _passwordFocus.requestFocus(),
                     enabled: !ctrl.isBusy,
                     keyboardType: TextInputType.emailAddress,
                     textInputAction: TextInputAction.next,
@@ -124,21 +214,13 @@ class _LoginScreenState extends State<LoginScreen> {
                       hintText: 'usuario@dominio.com',
                       helperText: 'Máximo 100 caracteres',
                     ),
-                    validator: (value) {
-                      final trimmed = value?.trim() ?? '';
-                      if (trimmed.isEmpty) {
-                        return 'El correo electrónico es obligatorio';
-                      }
-                      if (trimmed.length > 100 || !trimmed.contains('@')) {
-                        return 'Ingresa un correo electrónico válido';
-                      }
-                      return null;
-                    },
+                    validator: GpagoValidators.correo,
                   ),
                   const SizedBox(height: 16),
                   TextFormField(
                     key: const Key('login_password_field'),
                     controller: _passwordController,
+                    focusNode: _passwordFocus,
                     enabled: !ctrl.isBusy,
                     obscureText: _obscurePassword,
                     textInputAction: TextInputAction.done,
@@ -160,17 +242,16 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                     ),
-                    validator: (value) {
-                      if (value == null || value.isEmpty) {
-                        return 'La contraseña es obligatoria';
-                      }
-                      return null;
-                    },
+                    validator: GpagoValidators.password,
                   ),
                   const SizedBox(height: 24),
                   ElevatedButton(
                     key: const Key('login_submit_button'),
-                    onPressed: ctrl.isBusy ? null : _submit,
+                    onPressed:
+                        (ctrl.isBusy ||
+                            ctrl.availability == ApiAvailability.checking)
+                        ? null
+                        : _submit,
                     child: ctrl.isBusy
                         ? const SizedBox(
                             height: 20,
@@ -194,6 +275,45 @@ class _LoginScreenState extends State<LoginScreen> {
 }
 
 /// Traducción nativa de la pantalla Stitch "Sesión expirada o revocada" (`45a28c055a6f4b7c909f05f9d6fc3037`).
+class _ConnectingBanner extends StatelessWidget {
+  const _ConnectingBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('login_connecting_banner'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: GpagoTokens.networkBg,
+        borderRadius: BorderRadius.circular(GpagoTokens.radiusCard),
+        border: Border.all(color: GpagoTokens.networkInk.withValues(alpha: 0.35)),
+      ),
+      child: Semantics(
+        liveRegion: true,
+        child: const Row(
+          children: [
+            SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Conectando con GPago. El primer acceso puede tardar un poco',
+                style: TextStyle(
+                  color: GpagoTokens.networkInk,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _SessionExpiredNoticeCard extends StatelessWidget {
   const _SessionExpiredNoticeCard({required this.onAcknowledge});
 
@@ -274,6 +394,7 @@ class OtpVerificationScreen extends StatefulWidget {
 class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
   final _formKey = GlobalKey<FormState>();
   final _otpController = TextEditingController();
+  final _otpFocus = FocusNode();
   Timer? _timer;
   Duration _remaining = Duration.zero;
 
@@ -297,6 +418,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
   void dispose() {
     _timer?.cancel();
     _otpController.dispose();
+    _otpFocus.dispose();
     super.dispose();
   }
 
@@ -324,7 +446,11 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
   }
 
   Future<void> _submit() async {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (widget.controller.isBusy) return;
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      _otpFocus.requestFocus();
+      return;
+    }
     await widget.controller.verificarOtp(_otpController.text);
   }
 
@@ -390,6 +516,8 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                         TextFormField(
                           key: const Key('otp_code_field'),
                           controller: _otpController,
+                          focusNode: _otpFocus,
+                          autofillHints: const [AutofillHints.oneTimeCode],
                           enabled: !ctrl.isBusy,
                           keyboardType: TextInputType.number,
                           textInputAction: TextInputAction.done,
@@ -420,13 +548,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                               label: const Text('Pegar código'),
                             ),
                           ),
-                          validator: (value) {
-                            final trimmed = value?.trim() ?? '';
-                            if (!RegExp(r'^[0-9]{6}$').hasMatch(trimmed)) {
-                              return 'Ingresa los 6 dígitos numéricos del código';
-                            }
-                            return null;
-                          },
+                          validator: GpagoValidators.otp,
                         ),
                       const SizedBox(height: 12),
                       Wrap(
@@ -756,6 +878,9 @@ class _ProtectedHomeScreenState extends State<ProtectedHomeScreen> {
           readAccessToken: () => widget.controller.tokens?.accessToken ?? '',
           onUnauthorized: _expulsarPorSesionInvalida,
           onBalanceUpdated: widget.controller.actualizarSaldoCuenta,
+          onGoHome: () {
+            if (mounted) setState(() => _selectedIndex = 0);
+          },
         ),
       ),
     );
@@ -764,168 +889,10 @@ class _ProtectedHomeScreenState extends State<ProtectedHomeScreen> {
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
-    final perfil = controller.perfil;
-    final cliente = controller.cliente;
-    final tokens = controller.tokens;
-    final feedback = controller.feedback;
 
-    if (perfil == null || tokens == null) {
+    if (controller.perfil == null || controller.tokens == null) {
       return const SizedBox.shrink();
     }
-
-    final profileBody = _CenteredFormShell(
-      maxWidth: GpagoTokens.maxContentWidth,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            header: true,
-            child: const Text('Cuenta verificada', style: GpagoTokens.titleStyle),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Sesión única activa en ${tokens.plataforma.etiqueta}.',
-            style: GpagoTokens.helpStyle,
-          ),
-          if (feedback != null) ...[
-            const SizedBox(height: 16),
-            GpagoStatusBanner(
-              tone: feedback.tone,
-              title: feedback.title,
-              description: feedback.description,
-            ),
-          ],
-          const SizedBox(height: 16),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Perfil', style: GpagoTokens.subtitleStyle),
-                  const SizedBox(height: 12),
-                  Text(
-                    cliente?.nombreCompleto.isNotEmpty == true
-                        ? cliente!.nombreCompleto
-                        : perfil.correo,
-                    style: GpagoTokens.bodyStyle.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(perfil.correo, style: GpagoTokens.helpStyle),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    children: [
-                      Chip(label: Text('Rol: ${perfil.rol}')),
-                      Chip(
-                        label: Text(
-                          'Estatus: ${cliente?.estatus ?? (perfil.activo ? 'ACTIVO' : 'INACTIVO')}',
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 8,
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      const Text(
-                        'Cuentas propias',
-                        style: GpagoTokens.subtitleStyle,
-                      ),
-                      OutlinedButton.icon(
-                        key: const Key('refresh_session_button'),
-                        onPressed: controller.isBusy
-                            ? null
-                            : controller.refrescarSesionProtegida,
-                        icon: const Icon(Icons.refresh, size: 18),
-                        label: const Text('Verificar sesión'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  if (controller.cuentas.isEmpty)
-                    const Text(
-                      'No se encontraron cuentas asociadas a este cliente.',
-                      style: GpagoTokens.helpStyle,
-                    )
-                  else
-                    ...controller.cuentas.map(
-                      (cuenta) => Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            color: GpagoTokens.canvas,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: const Color(0xFFD7E0EC)),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Wrap(
-                                spacing: 12,
-                                runSpacing: 4,
-                                alignment: WrapAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    'Cuenta ID #${cuenta.cuentaId}',
-                                    style: GpagoTokens.bodyStyle.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  Text(
-                                    cuenta.estatus,
-                                    style: GpagoTokens.helpStyle.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                      color: cuenta.estatus == 'ACTIVA'
-                                          ? GpagoTokens.successInk
-                                          : GpagoTokens.muted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              SelectableText(
-                                cuenta.numeroCuenta,
-                                style: GpagoTokens.folioStyle,
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                GpagoTokens.formatMxn(cuenta.saldo),
-                                style: GpagoTokens.amountStyle.copyWith(
-                                  fontSize: 24,
-                                  height: 32 / 24,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
 
     void handleLogout() {
       _catalogController.limpiar();
@@ -933,70 +900,78 @@ class _ProtectedHomeScreenState extends State<ProtectedHomeScreen> {
       controller.cerrarSesion();
     }
 
-    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
-    final compactAppBar =
-        MediaQuery.sizeOf(context).width < 380 && textScale > 1.25;
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('GPago'),
-        actions: [
-          if (compactAppBar)
-            IconButton(
-              key: const Key('logout_button'),
-              tooltip: 'Cerrar sesión',
-              onPressed: controller.isBusy ? null : handleLogout,
-              icon: const Icon(Icons.logout),
-            )
-          else
-            TextButton.icon(
-              key: const Key('logout_button'),
-              onPressed: controller.isBusy ? null : handleLogout,
-              icon: const Icon(Icons.logout),
-              label: const Text('Cerrar sesión'),
-            ),
-        ],
+    final Widget vista = switch (_selectedIndex) {
+      0 => HomeView(
+        controller: controller,
+        onPayService: () => _onDestinationSelected(1),
+        onOpenHistory: () => _onDestinationSelected(2),
+        onOpenProfile: () => _onDestinationSelected(3),
       ),
-      body: switch (_selectedIndex) {
-        0 => profileBody,
-        1 => CatalogView(
-          controller: _catalogController,
-          onRefresh: _cargarCatalogo,
-          hasPurchaseAccount: controller.cuentas.any(
-            (c) => c.cuentaId > 0 && c.estatus.toUpperCase() == 'ACTIVA',
-          ),
-          onStartPurchase: _abrirFlujoCompra,
+      1 => CatalogView(
+        controller: _catalogController,
+        onRefresh: _cargarCatalogo,
+        hasPurchaseAccount: controller.cuentas.any(
+          (c) => c.cuentaId > 0 && c.estatus.toUpperCase() == 'ACTIVA',
         ),
-        _ => HistoryView(
-          controller: _historyController,
-          onRefresh: () => _cargarHistorial(),
-          onLoadPage: (p) => _cargarHistorial(page: p),
-          onOpenDetail: _abrirDetalleHistorial,
-        ),
+        onStartPurchase: _abrirFlujoCompra,
+        onBackHome: () => _onDestinationSelected(0),
+      ),
+      2 => HistoryView(
+        controller: _historyController,
+        onRefresh: () => _cargarHistorial(),
+        onLoadPage: (p) => _cargarHistorial(page: p),
+        onOpenDetail: _abrirDetalleHistorial,
+        onBackHome: () => _onDestinationSelected(0),
+      ),
+      _ => ProfileView(
+        controller: controller,
+        onLogout: handleLogout,
+        onBackHome: () => _onDestinationSelected(0),
+      ),
+    };
+
+    // El botón "atrás" del sistema regresa primero a Inicio y solo allí sale.
+    return PopScope(
+      canPop: _selectedIndex == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _onDestinationSelected(0);
       },
+      child: Scaffold(
+      body: GpagoFadeSlide(
+        key: ValueKey(_selectedIndex),
+        offset: 12,
+        child: vista,
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
         onDestinationSelected: _onDestinationSelected,
         destinations: const [
           NavigationDestination(
-            key: Key('nav_profile_tab'),
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person),
-            label: 'Perfil',
+            key: Key('nav_home_tab'),
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home_rounded),
+            label: 'Inicio',
           ),
           NavigationDestination(
             key: Key('nav_catalog_tab'),
             icon: Icon(Icons.grid_view_outlined),
-            selectedIcon: Icon(Icons.grid_view),
-            label: 'Catálogo',
+            selectedIcon: Icon(Icons.grid_view_rounded),
+            label: 'Servicios',
           ),
           NavigationDestination(
             key: Key('nav_history_tab'),
-            icon: Icon(Icons.history_outlined),
-            selectedIcon: Icon(Icons.history),
+            icon: Icon(Icons.receipt_long_outlined),
+            selectedIcon: Icon(Icons.receipt_long_rounded),
             label: 'Historial',
           ),
+          NavigationDestination(
+            key: Key('nav_profile_tab'),
+            icon: Icon(Icons.person_outline_rounded),
+            selectedIcon: Icon(Icons.person_rounded),
+            label: 'Perfil',
+          ),
         ],
+      ),
       ),
     );
   }

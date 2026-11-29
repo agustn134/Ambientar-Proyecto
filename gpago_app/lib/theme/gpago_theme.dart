@@ -1,14 +1,23 @@
 import 'package:flutter/material.dart';
+import '../models/gpago_money.dart';
+import '../widgets/gpago_motion.dart';
 
 /// Tokens oficiales del sistema visual GPago (`gpago_app/DESIGN.md`).
 abstract final class GpagoTokens {
-  static const Color canvas = Color(0xFFF4F7FB);
+  static const Color canvas = Color(0xFFF3F8F5);
   static const Color surface = Color(0xFFFFFFFF);
-  static const Color primary = Color(0xFF17449E);
-  static const Color primaryPressed = Color(0xFF103378);
-  static const Color ink = Color(0xFF14233B);
-  static const Color muted = Color(0xFF45566E);
-  static const Color outline = Color(0xFF62738C);
+  static const Color primary = Color(0xFF0B6B47);
+  static const Color primaryPressed = Color(0xFF084F35);
+  static const Color ink = Color(0xFF12261C);
+  static const Color muted = Color(0xFF465A4F);
+  static const Color outline = Color(0xFF5F7468);
+
+  // Identidad GPago (rediseño móvil): verde profundo + menta de acento.
+  static const Color primaryDeep = Color(0xFF05402B);
+  static const Color primarySoft = Color(0xFFE2F4EA);
+  static const Color accent = Color(0xFF2EE59D);
+  static const Color hairline = Color(0xFFD8E5DD);
+  static const Color surfaceSoft = Color(0xFFEDF4EF);
 
   static const Color successInk = Color(0xFF166534);
   static const Color successBg = Color(0xFFDCFCE7);
@@ -24,6 +33,7 @@ abstract final class GpagoTokens {
 
   static const double radiusControl = 12;
   static const double radiusCard = 16;
+  static const double radiusPanel = 24;
   static const double minTouchTarget = 48;
   static const double maxFormWidth = 480;
   static const double maxContentWidth = 1200;
@@ -77,22 +87,9 @@ abstract final class GpagoTokens {
     color: ink,
   );
 
-  static String formatMxn(double monto) {
-    final negative = monto < 0;
-    final fixed = monto.abs().toStringAsFixed(2);
-    final parts = fixed.split('.');
-    final intPart = parts[0];
-    final buf = StringBuffer();
-    for (var i = 0; i < intPart.length; i++) {
-      final remaining = intPart.length - i;
-      if (i > 0 && remaining % 3 == 0) {
-        buf.write(',');
-      }
-      buf.write(intPart[i]);
-    }
-    final sign = negative ? '-' : '';
-    return '$sign\$${buf.toString()}.${parts[1]} MXN';
-  }
+  /// Formatea con aritmética de centavos enteros (sin dinero en floats).
+  static String formatMxn(double monto) =>
+      GpagoMoney.fromServerNumber(monto).formato();
 
   static String formatServerTimestamp(DateTime ts) {
     final local = ts.toLocal();
@@ -103,6 +100,23 @@ abstract final class GpagoTokens {
     final mm = local.minute.toString().padLeft(2, '0');
     final ss = local.second.toString().padLeft(2, '0');
     return '$d/$m/$y $hh:$mm:$ss';
+  }
+
+  static const List<String> _meses = [
+    'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
+    'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
+  ];
+
+  /// "28 de noviembre de 2026" (es-MX, hora local).
+  static String formatFechaLarga(DateTime ts) {
+    final l = ts.toLocal();
+    return '${l.day} de ${_meses[l.month - 1]} de ${l.year}';
+  }
+
+  /// "21:06" (hora local, 24 h).
+  static String formatHora(DateTime ts) {
+    final l = ts.toLocal();
+    return '${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}';
   }
 
   static ThemeData lightTheme() {
@@ -121,10 +135,62 @@ abstract final class GpagoTokens {
 
     return ThemeData(
       useMaterial3: true,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: GpagoPageTransitionsBuilder(),
+          TargetPlatform.iOS: GpagoPageTransitionsBuilder(),
+          TargetPlatform.windows: GpagoPageTransitionsBuilder(),
+          TargetPlatform.linux: GpagoPageTransitionsBuilder(),
+          TargetPlatform.macOS: GpagoPageTransitionsBuilder(),
+        },
+      ),
       colorScheme: scheme,
       scaffoldBackgroundColor: canvas,
       materialTapTargetSize: MaterialTapTargetSize.padded,
       fontFamily: 'Roboto',
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: surface,
+        surfaceTintColor: Colors.transparent,
+        indicatorColor: primarySoft,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        iconTheme: WidgetStateProperty.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return IconThemeData(
+            color: selected ? primary : muted,
+            size: 26,
+          );
+        }),
+        labelTextStyle: WidgetStateProperty.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return TextStyle(
+            fontSize: 12,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected ? primary : muted,
+          );
+        }),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: surface,
+        selectedColor: primarySoft,
+        side: const BorderSide(color: hairline),
+        labelStyle: const TextStyle(
+          color: ink,
+          fontSize: 14,
+          fontWeight: FontWeight.w500,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(999),
+        ),
+      ),
+      dividerTheme: const DividerThemeData(color: hairline, space: 1),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: ink,
+        contentTextStyle: const TextStyle(color: Colors.white, fontSize: 14),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(radiusControl),
+        ),
+      ),
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(
           minimumSize: const Size(minTouchTarget, minTouchTarget),
@@ -132,6 +198,7 @@ abstract final class GpagoTokens {
       ),
       appBarTheme: const AppBarTheme(
         backgroundColor: surface,
+        scrolledUnderElevation: 0,
         foregroundColor: ink,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
@@ -143,7 +210,7 @@ abstract final class GpagoTokens {
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(radiusCard),
-          side: const BorderSide(color: Color(0xFFD7E0EC)),
+          side: const BorderSide(color: hairline),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(

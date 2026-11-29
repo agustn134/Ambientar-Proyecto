@@ -2,10 +2,33 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import '../models/auth_models.dart';
 import '../models/catalog_models.dart';
+import '../models/gpago_money.dart';
 import '../models/purchase_models.dart';
 import '../services/gpago_api_client.dart';
+import '../validation/gpago_validators.dart';
 
 enum PurchaseFlowStage { capture, review, result }
+
+/// Reglas de destino que el BACKEND entregue de forma explícita para un
+/// producto. Hoy `GET /api/gestopago/productos` y `POST /pagos/validar` no las
+/// incluyen (ver docs/CONTRATO_PENDIENTE_CLIENTE.md), por eso el cliente solo
+/// aplica el límite general del DTO (referencia ≤100). Cuando el contrato las
+/// exponga, se pasan aquí y el formulario las aplica sin deducir nada del
+/// nombre del servicio ni de `tipoFront`.
+class ReglasDestinoProducto {
+  const ReglasDestinoProducto({
+    this.referenciaMin,
+    this.referenciaMax,
+    this.referenciaObligatoria,
+  });
+
+  final int? referenciaMin;
+  final int? referenciaMax;
+  final bool? referenciaObligatoria;
+}
+
+/// Campos del formulario de captura que pueden mostrar error propio.
+enum PurchaseField { destino, monto }
 
 enum PurchaseOutcomeKind {
   captured,
@@ -37,6 +60,7 @@ class PurchaseController extends ChangeNotifier {
     this.onBalanceUpdated,
     String Function()? idempotencyKeyGenerator,
     this.maxBoundedPolls = 10,
+    this.reglasDestino,
   }) : _api = apiClient,
        _generateKey = idempotencyKeyGenerator ?? generateUuidV4Key,
        _cuentas = cuentas.where((c) => c.cuentaId > 0).toList() {
@@ -58,6 +82,9 @@ class PurchaseController extends ChangeNotifier {
   final String Function() _generateKey;
   final int maxBoundedPolls;
 
+  /// `null` mientras el backend no entregue reglas por producto.
+  final ReglasDestinoProducto? reglasDestino;
+
   PurchaseFlowStage _stage = PurchaseFlowStage.capture;
   PurchaseOutcomeKind? _outcomeKind;
   CuentaPropiaDto? _selectedCuenta;
@@ -72,6 +99,7 @@ class PurchaseController extends ChangeNotifier {
   OperacionPagoDto? _operacion;
   GpagoApiException? _error;
   String? _localValidationError;
+  final Map<PurchaseField, String> _fieldErrors = {};
   int _pollAttempts = 0;
 
   PurchaseFlowStage get stage => _stage;
@@ -89,6 +117,24 @@ class PurchaseController extends ChangeNotifier {
   OperacionPagoDto? get operacion => _operacion;
   GpagoApiException? get error => _error;
   String? get localValidationError => _localValidationError;
+  Map<PurchaseField, String> get fieldErrors => Map.unmodifiable(_fieldErrors);
+  String? errorDe(PurchaseField campo) => _fieldErrors[campo];
+
+  /// Primer campo con error en el orden visual del formulario (destino, monto).
+  PurchaseField? get primerCampoInvalido {
+    for (final campo in PurchaseField.values) {
+      if (_fieldErrors.containsKey(campo)) return campo;
+    }
+    return null;
+  }
+
+  /// Limpia el error de un campo cuando el usuario lo vuelve a editar.
+  void limpiarErrorDe(PurchaseField campo) {
+    if (_fieldErrors.remove(campo) != null) {
+      if (_fieldErrors.isEmpty) _localValidationError = null;
+      notifyListeners();
+    }
+  }
   int get pollAttempts => _pollAttempts;
   bool get canPollMore => _pollAttempts < maxBoundedPolls;
 
@@ -96,7 +142,8 @@ class PurchaseController extends ChangeNotifier {
       _selectedCuenta != null && _selectedCuenta!.cuentaId > 0;
 
   bool get esMontoFijoCatalogo =>
-      producto.precio != null && producto.precio! > 0;
+      producto.precio != null &&
+      GpagoMoney.fromServerNumber(producto.precio!).esPositivo;
 
   static DestinoPagoModo _inferInitialDestinoModo(ProductoCatalogoDto item) {
     final front = item.tipoFront?.trim();
@@ -130,7 +177,7 @@ class PurchaseController extends ChangeNotifier {
         onBalanceUpdated?.call(saldo.cuentaId, saldo.contabilizado);
       }
     } on GpagoApiException catch (ex) {
-      if (ex.esNoAutenticado || ex.statusCode == 403) {
+      if (ex.esNoAutenticado) {
         await onUnauthorized(ex);
       }
       // Si el perfil del servidor no expone /cuentas/{id}/saldo (404), conserva el saldo de /cuentas/me.
@@ -157,6 +204,7 @@ class PurchaseController extends ChangeNotifier {
     }
     _destinoModo = modo;
     _localValidationError = null;
+    _fieldErrors.clear();
     _error = null;
     notifyListeners();
   }
@@ -168,6 +216,7 @@ class PurchaseController extends ChangeNotifier {
     if (_isBusy || _isSubmittingPayment) return;
 
     _localValidationError = null;
+    _fieldErrors.clear();
     _error = null;
 
     final cuenta = _selectedCuenta;
@@ -191,47 +240,53 @@ class PurchaseController extends ChangeNotifier {
       return;
     }
 
-    final montoNormalizado = montoRaw.trim().replaceAll(',', '');
-    final monto = esMontoFijoCatalogo
-        ? producto.precio!
-        : double.tryParse(montoNormalizado);
-    if (monto == null || monto < 0.01) {
-      _localValidationError = 'Ingresa un importe válido mayor o igual a \$0.01 MXN.';
-      notifyListeners();
-      return;
-    }
-    if (!esMontoFijoCatalogo &&
-        !RegExp(r'^\d{1,12}(\.\d{1,2})?$').hasMatch(montoNormalizado)) {
-      _localValidationError =
-          'El importe admite hasta 12 enteros y 2 decimales.';
-      notifyListeners();
-      return;
-    }
-
+    // Destino: la regla fina por producto la aplica el servidor; aquí solo
+    // se comprueba la forma para dar el error junto al campo.
     String? telefono;
     String? referencia;
     final cleanDestino = destinoRaw.trim();
     switch (_destinoModo) {
       case DestinoPagoModo.telefono:
-        if (!RegExp(r'^\d{10}$').hasMatch(cleanDestino)) {
-          _localValidationError =
-              'Ingresa un número telefónico de 10 dígitos numéricos.';
-          notifyListeners();
-          return;
+        final e = GpagoValidators.telefono(cleanDestino);
+        if (e != null) {
+          _fieldErrors[PurchaseField.destino] = e;
+        } else {
+          telefono = cleanDestino;
         }
-        telefono = cleanDestino;
       case DestinoPagoModo.referencia:
-        if (cleanDestino.isEmpty ||
-            cleanDestino.length > 100 ||
-            !RegExp(r'^[A-Za-z0-9]+$').hasMatch(cleanDestino)) {
-          _localValidationError =
-              'Ingresa una referencia alfanumérica válida (sin espacios, máximo 100 caracteres).';
-          notifyListeners();
-          return;
+        final e = GpagoValidators.referencia(
+          cleanDestino,
+          min: reglasDestino?.referenciaMin ?? 1,
+          max:
+              reglasDestino?.referenciaMax ??
+              GpagoValidators.referenciaMaxDefault,
+        );
+        if (e != null) {
+          _fieldErrors[PurchaseField.destino] = e;
+        } else {
+          referencia = cleanDestino;
         }
-        referencia = cleanDestino;
       case DestinoPagoModo.sinDestino:
         break;
+    }
+
+    // Importe en centavos enteros; el monto fijo del catálogo no se edita.
+    GpagoMoney? monto;
+    if (esMontoFijoCatalogo) {
+      monto = GpagoMoney.fromServerNumber(producto.precio!);
+    } else {
+      final e = GpagoValidators.monto(montoRaw);
+      if (e != null) {
+        _fieldErrors[PurchaseField.monto] = e;
+      } else {
+        monto = GpagoMoney.tryParse(montoRaw);
+      }
+    }
+
+    if (_fieldErrors.isNotEmpty || monto == null) {
+      _localValidationError = _fieldErrors[primerCampoInvalido];
+      notifyListeners();
+      return;
     }
 
     final token = readAccessToken();
@@ -240,7 +295,7 @@ class PurchaseController extends ChangeNotifier {
     final pagoRequest = CrearPagoRequestDto(
       idServicio: idServicio,
       idProducto: producto.idProducto,
-      montoPago: double.parse(monto.toStringAsFixed(2)),
+      montoPago: monto.toJsonNumber(),
       telefono: telefono,
       referencia: referencia,
     );
@@ -269,10 +324,11 @@ class PurchaseController extends ChangeNotifier {
       _pollAttempts = 0;
       _stage = PurchaseFlowStage.review;
     } on GpagoApiException catch (ex) {
-      if (ex.esNoAutenticado || ex.statusCode == 403) {
+      if (ex.esNoAutenticado) {
         await onUnauthorized(ex);
         return;
       }
+      _asignarErroresDelServidor(ex);
       _error = ex;
     } finally {
       _isBusy = false;
@@ -280,6 +336,46 @@ class PurchaseController extends ChangeNotifier {
     }
 
     await cargarSaldoFinanciero(cuentaId: cuenta.cuentaId);
+  }
+
+  /// Lleva los errores de campo que devuelve el backend (`errores[].campo`)
+  /// junto al campo correspondiente del formulario.
+  void _asignarErroresDelServidor(GpagoApiException ex) {
+    for (final e in ex.errores) {
+      final campo = switch (e.campo) {
+        'telefono' || 'referencia' => PurchaseField.destino,
+        'montoPago' => PurchaseField.monto,
+        _ => null,
+      };
+      if (campo != null && e.mensaje.isNotEmpty) {
+        _fieldErrors.putIfAbsent(campo, () => e.mensaje);
+      }
+    }
+    // El contrato de pagos devuelve solo `codigo` (sin errores[].campo). Estos
+    // códigos son explícitos del backend y se muestran junto al campo; el valor
+    // escrito se conserva para que la persona lo corrija.
+    final mensajeDestino = switch (ex.codigo) {
+      'TELEFONO_INVALIDO' =>
+        'El servidor no aceptó este teléfono. Revísalo e inténtalo de nuevo.',
+      'TELEFONO_NO_PERMITIDO' =>
+        'Este producto no usa teléfono. Cambia el tipo de destino.',
+      'REFERENCIA_INVALIDA' =>
+        'El servidor no reconoció esta referencia. Revísala e inténtalo de nuevo.',
+      'REFERENCIA_NO_PERMITIDA' =>
+        'Este producto no admite esta referencia.',
+      'DESTINO_NO_SOPORTADO' =>
+        'El servidor no acepta este destino o su longitud para el producto.',
+      _ => null,
+    };
+    if (mensajeDestino != null) {
+      _fieldErrors.putIfAbsent(PurchaseField.destino, () => mensajeDestino);
+    }
+    if (ex.codigo == 'SALDO_INSUFICIENTE') {
+      _fieldErrors.putIfAbsent(
+        PurchaseField.monto,
+        () => 'Saldo insuficiente para este importe.',
+      );
+    }
   }
 
   void volverACaptura({bool limpiarResultado = false}) {
@@ -290,6 +386,7 @@ class PurchaseController extends ChangeNotifier {
     _validacion = null;
     _error = null;
     _localValidationError = null;
+    _fieldErrors.clear();
     if (limpiarResultado) {
       _operacion = null;
       _outcomeKind = null;
@@ -320,7 +417,7 @@ class PurchaseController extends ChangeNotifier {
       _aplicarOperacionRecibida(op);
       _stage = PurchaseFlowStage.result;
     } on GpagoApiException catch (ex) {
-      if (ex.esNoAutenticado || ex.statusCode == 403) {
+      if (ex.esNoAutenticado) {
         await onUnauthorized(ex);
         return;
       }
@@ -344,17 +441,28 @@ class PurchaseController extends ChangeNotifier {
     }
   }
 
-  /// Consulta acotada del estado o recuperación de operación incierta sin cambiar Idempotency-Key.
+  /// Botón de consulta manual. Si ya hay UUID consulta primero
+  /// `GET /api/gestopago/pagos/{id}`; solo sin UUID usa la recuperación con la
+  /// misma clave. Nunca genera una clave nueva.
   Future<void> consultarEstadoORecuperar() async {
     if (_isBusy || _isSubmittingPayment) return;
+    if (_operacion != null) {
+      await consultarEstadoPorUuid();
+    } else {
+      await recuperarSinUuid();
+    }
+  }
+
+  /// `GET /api/gestopago/pagos/{id}`: no modifica nada en el servidor.
+  /// Si falla por red, la operación conserva su estado conocido (p. ej.
+  /// UNKNOWN sigue siendo "pendiente"): no pasa a incierta ni a rechazada.
+  Future<void> consultarEstadoPorUuid() async {
+    final op = _operacion;
+    if (op == null || _isBusy || _isSubmittingPayment) return;
     final token = readAccessToken();
     if (token.isEmpty) return;
 
-    final existingOp = _operacion;
-    final solicitud = _solicitudConfirmada;
-    final key = _idempotencyKey;
-
-    if (existingOp != null && !canPollMore) {
+    if (!canPollMore) {
       _error = const GpagoApiException(
         statusCode: 0,
         codigo: 'LIMITE_CONSULTAS_LOCAL',
@@ -365,46 +473,87 @@ class PurchaseController extends ChangeNotifier {
       return;
     }
 
-    if (existingOp == null && (solicitud == null || key == null)) {
-      return;
-    }
-
     _isBusy = true;
     _error = null;
-    if (existingOp != null) {
-      _pollAttempts += 1;
-    }
+    _pollAttempts += 1;
     notifyListeners();
-
     try {
-      final op = existingOp != null
-          ? await _api.consultarPago(accessToken: token, pagoId: existingOp.id)
-          : await _api.crearPagoIdempotente(
-              accessToken: token,
-              idempotencyKey: key!,
-              solicitud: solicitud!,
-            );
+      final actual = await _api.consultarPago(
+        accessToken: token,
+        pagoId: op.id,
+      );
+      _aplicarOperacionRecibida(actual);
+      _stage = PurchaseFlowStage.result;
+    } on GpagoApiException catch (ex) {
+      if (ex.esNoAutenticado) {
+        await onUnauthorized(ex);
+        return;
+      }
+      _error = ex; // El estado conocido (pendiente/UNKNOWN) no cambia.
+    } finally {
+      _isBusy = false;
+      notifyListeners();
+    }
+
+    final actual = _operacion;
+    if (actual != null &&
+        (actual.estado.esCapturada || actual.estado.esRechazada)) {
+      await cargarSaldoFinanciero(cuentaId: actual.cuentaId);
+    }
+  }
+
+  /// Sin UUID (el POST inicial agotó el tiempo): el único mecanismo documentado
+  /// del backend es repetir `POST /api/gestopago/pagos` con la MISMA
+  /// `Idempotency-Key` y el MISMO cuerpo; el servidor devuelve la operación
+  /// existente sin volver a procesarla (OpenAPI de `PagoController.crear`).
+  /// No existe consulta por clave (ver docs/CONTRATO_PENDIENTE_CLIENTE.md):
+  /// si el primer envío nunca llegó, esta llamada lo registra por primera vez.
+  /// Solo se ejecuta por acción explícita de la persona, una a la vez.
+  Future<void> recuperarSinUuid() async {
+    if (_operacion != null || _isBusy || _isSubmittingPayment) return;
+    final solicitud = _solicitudConfirmada;
+    final key = _idempotencyKey;
+    final token = readAccessToken();
+    if (solicitud == null || key == null || token.isEmpty) return;
+
+    _isBusy = true;
+    _isSubmittingPayment = true; // Bloquea doble toque durante la recuperación.
+    _error = null;
+    notifyListeners();
+    try {
+      final op = await _api.crearPagoIdempotente(
+        accessToken: token,
+        idempotencyKey: key,
+        solicitud: solicitud,
+      );
       _aplicarOperacionRecibida(op);
       _stage = PurchaseFlowStage.result;
     } on GpagoApiException catch (ex) {
-      if (ex.esNoAutenticado || ex.statusCode == 403) {
+      if (ex.esNoAutenticado) {
         await onUnauthorized(ex);
         return;
       }
       _error = ex;
       if (_esIncertidumbreComunicacion(ex)) {
         _outcomeKind = PurchaseOutcomeKind.uncertainCommunication;
-      } else if (ex.statusCode == 409 && existingOp == null) {
+      } else if (ex.statusCode >= 400 &&
+          ex.statusCode < 500 &&
+          ex.statusCode != 409 &&
+          ex.statusCode != 429) {
+        // El servidor sí evaluó la solicitud y la rechazó.
         _outcomeKind = PurchaseOutcomeKind.rejected;
       }
+      // 409/429: no se sabe el desenlace; se mantiene "incierto".
     } finally {
       _isBusy = false;
+      _isSubmittingPayment = false;
       notifyListeners();
     }
 
-    if (_operacion != null &&
-        (_operacion!.estado.esCapturada || _operacion!.estado.esRechazada)) {
-      await cargarSaldoFinanciero(cuentaId: _operacion!.cuentaId);
+    final actual = _operacion;
+    if (actual != null &&
+        (actual.estado.esCapturada || actual.estado.esRechazada)) {
+      await cargarSaldoFinanciero(cuentaId: actual.cuentaId);
     }
   }
 
@@ -430,14 +579,13 @@ class PurchaseController extends ChangeNotifier {
       );
       _aplicarOperacionRecibida(actualizada);
     } on GpagoApiException catch (ex) {
-      if (ex.esNoAutenticado || ex.statusCode == 403) {
+      if (ex.esNoAutenticado) {
         await onUnauthorized(ex);
         return;
       }
+      // Con UUID conocido, un fallo de red no cambia el estado (UNKNOWN sigue
+      // pendiente). La conciliación solo consulta confirmTx; no reenvía sendTx.
       _error = ex;
-      if (_esIncertidumbreComunicacion(ex)) {
-        _outcomeKind = PurchaseOutcomeKind.uncertainCommunication;
-      }
     } finally {
       _isBusy = false;
       notifyListeners();

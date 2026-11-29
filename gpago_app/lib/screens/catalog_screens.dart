@@ -1,9 +1,19 @@
 import 'package:flutter/material.dart';
 import '../controllers/catalog_controller.dart';
+import '../models/catalog_categories.dart';
 import '../models/catalog_models.dart';
+import '../models/gpago_error_info.dart';
 import '../theme/gpago_theme.dart';
+import '../widgets/gpago_motion.dart';
+import '../widgets/gpago_service_visual.dart';
+import '../widgets/gpago_widgets.dart';
 
-/// Traducción nativa de la pantalla Stitch "Catálogo de servicios y productos" (`8a8b7714caa241eebb3202ffc4cbe3f8`).
+/// Servicios: buscador, categorías compactas y listado de productos.
+///
+/// El buscador y los primeros productos quedan visibles sin desplazarse. Las
+/// categorías llegan de la API solo como `idCatTipoServicio`; el nombre sale
+/// del mapeo documentado en [GpagoCategorias] y un id desconocido se muestra
+/// con una etiqueta neutra.
 class CatalogView extends StatefulWidget {
   const CatalogView({
     super.key,
@@ -11,12 +21,16 @@ class CatalogView extends StatefulWidget {
     required this.onRefresh,
     this.onStartPurchase,
     this.hasPurchaseAccount = true,
+    this.onBackHome,
   });
 
   final CatalogController controller;
   final Future<void> Function() onRefresh;
   final void Function(ProductoCatalogoDto producto)? onStartPurchase;
   final bool hasPurchaseAccount;
+
+  /// Vuelve a Inicio; si es nulo no se muestra el botón.
+  final VoidCallback? onBackHome;
 
   @override
   State<CatalogView> createState() => _CatalogViewState();
@@ -64,6 +78,12 @@ class _CatalogViewState extends State<CatalogView> {
         final ctrl = widget.controller;
         final categorias = ctrl.categorias;
         final filtrados = ctrl.productosFiltrados;
+        final cargandoInicial = ctrl.isLoading && !ctrl.hasLoadedOnce;
+        final hayLista =
+            !cargandoInicial &&
+            ctrl.error == null &&
+            ctrl.productos.isNotEmpty &&
+            filtrados.isNotEmpty;
 
         return SafeArea(
           child: Center(
@@ -73,158 +93,79 @@ class _CatalogViewState extends State<CatalogView> {
               ),
               child: RefreshIndicator(
                 onRefresh: widget.onRefresh,
-                child: ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Semantics(
-                              header: true,
-                              child: const Text(
-                                'Catálogo de servicios',
-                                style: GpagoTokens.titleStyle,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Consulta los productos disponibles desde el servidor GPago.',
-                              style: GpagoTokens.helpStyle,
-                            ),
-                          ],
-                        ),
-                        OutlinedButton.icon(
-                          key: const Key('catalog_refresh_button'),
-                          onPressed: ctrl.isLoading ? null : widget.onRefresh,
-                          icon: const Icon(Icons.refresh, size: 18),
-                          label: const Text('Actualizar'),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      key: const Key('catalog_search_field'),
-                      controller: _searchController,
-                      onChanged: ctrl.actualizarBusqueda,
-                      decoration: InputDecoration(
-                        labelText: 'Buscar servicio o producto',
-                        hintText: 'Nombre del servicio, producto o ID',
-                        prefixIcon: const Icon(Icons.search),
-                        suffixIcon: ctrl.searchQuery.isNotEmpty
-                            ? IconButton(
-                                key: const Key('catalog_search_clear'),
-                                tooltip: 'Limpiar búsqueda',
-                                onPressed: _clearFilters,
-                                icon: const Icon(Icons.close),
-                              )
-                            : null,
-                      ),
-                    ),
-                    if (categorias.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: ChoiceChip(
-                                key: const Key('catalog_chip_all'),
-                                label: Text('Todas (${ctrl.productos.length})'),
-                                selected: ctrl.filterAllCategories,
-                                onSelected: (_) =>
-                                    ctrl.seleccionarTodasLasCategorias(),
-                              ),
-                            ),
-                            ...categorias.map(
-                              (cat) => Padding(
-                                padding: const EdgeInsets.only(right: 8),
-                                child: ChoiceChip(
-                                  key: Key(
-                                    'catalog_chip_${cat.idCatTipoServicio ?? 'none'}',
-                                  ),
-                                  label: Text(
-                                    '${cat.etiqueta} (${cat.productos.length})',
-                                  ),
-                                  selected:
-                                      !ctrl.filterAllCategories &&
-                                      ctrl.selectedCategoryId ==
-                                          cat.idCatTipoServicio,
-                                  onSelected: (_) => ctrl.seleccionarCategoria(
-                                    cat.idCatTipoServicio,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-                    if (ctrl.isLoading && !ctrl.hasLoadedOnce)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 48),
-                        child: Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              CircularProgressIndicator(),
-                              SizedBox(height: 16),
-                              Text(
-                                'Cargando catálogo de servicios...',
-                                style: GpagoTokens.bodyStyle,
-                              ),
-                            ],
+                child: CustomScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      sliver: SliverList(
+                        delegate: SliverChildListDelegate([
+                          _Header(
+                            onBackHome: widget.onBackHome,
+                            onRefresh: widget.onRefresh,
+                            cargando: ctrl.isLoading,
                           ),
-                        ),
-                      )
-                    else if (ctrl.error != null)
-                      GpagoStatusBanner(
-                        tone: ctrl.error!.isNetworkError
-                            ? GpagoBannerTone.network
-                            : GpagoBannerTone.rejected,
-                        title: ctrl.error!.isNetworkError
-                            ? 'Sin conexión con GPago'
-                            : 'Catálogo no disponible',
-                        description: ctrl.error!.mensaje,
-                        action: ElevatedButton.icon(
-                          key: const Key('catalog_retry_button'),
-                          onPressed: ctrl.isLoading ? null : widget.onRefresh,
-                          icon: const Icon(Icons.refresh),
-                          label: const Text('Reintentar'),
-                        ),
-                      )
-                    else if (ctrl.productos.isEmpty)
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            children: [
-                              const Icon(
-                                Icons.inventory_2_outlined,
-                                size: 48,
-                                color: GpagoTokens.muted,
+                          const SizedBox(height: 8),
+                          TextField(
+                            key: const Key('catalog_search_field'),
+                            controller: _searchController,
+                            onChanged: ctrl.actualizarBusqueda,
+                            textInputAction: TextInputAction.search,
+                            decoration: InputDecoration(
+                              labelText: 'Buscar servicio o producto',
+                              hintText: 'Nombre del servicio o producto',
+                              prefixIcon: const Icon(Icons.search_rounded),
+                              suffixIcon: ctrl.searchQuery.isNotEmpty
+                                  ? IconButton(
+                                      key: const Key('catalog_search_clear'),
+                                      tooltip: 'Limpiar búsqueda',
+                                      onPressed: _clearFilters,
+                                      icon: const Icon(Icons.close),
+                                    )
+                                  : null,
+                            ),
+                          ),
+                          if (categorias.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            _CategoryChips(
+                              total: ctrl.productos.length,
+                              todasSeleccionada: ctrl.filterAllCategories,
+                              onTodas: ctrl.seleccionarTodasLasCategorias,
+                              categorias: categorias,
+                              seleccionada: ctrl.selectedCategoryId,
+                              onSelect: ctrl.seleccionarCategoria,
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          if (cargandoInicial)
+                            const GpagoLoadingState(
+                              message: 'Cargando catálogo de servicios...',
+                            )
+                          else if (ctrl.error != null)
+                            GpagoStatusBanner(
+                              tone: ctrl.error!.isNetworkError
+                                  ? GpagoBannerTone.network
+                                  : GpagoBannerTone.rejected,
+                              title: ctrl.error!.isNetworkError
+                                  ? ctrl.error!.info.titulo
+                                  : 'Catálogo no disponible',
+                              description: ctrl.error!.info.mensaje,
+                              action: ElevatedButton.icon(
+                                key: const Key('catalog_retry_button'),
+                                onPressed: ctrl.isLoading
+                                    ? null
+                                    : widget.onRefresh,
+                                icon: const Icon(Icons.refresh),
+                                label: const Text('Reintentar'),
                               ),
-                              const SizedBox(height: 12),
-                              const Text(
-                                'Catálogo sin productos disponibles',
-                                style: GpagoTokens.subtitleStyle,
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: 8),
-                              const Text(
-                                'No hay servicios activos sincronizados en este momento.',
-                                style: GpagoTokens.helpStyle,
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: 16),
-                              ElevatedButton.icon(
+                            )
+                          else if (ctrl.productos.isEmpty)
+                            GpagoEmptyState(
+                              icon: Icons.inventory_2_rounded,
+                              title: 'Catálogo sin productos disponibles',
+                              description:
+                                  'No hay servicios activos sincronizados en este momento.',
+                              action: ElevatedButton.icon(
                                 key: const Key('catalog_empty_retry_button'),
                                 onPressed: ctrl.isLoading
                                     ? null
@@ -232,72 +173,48 @@ class _CatalogViewState extends State<CatalogView> {
                                 icon: const Icon(Icons.refresh),
                                 label: const Text('Consultar nuevamente'),
                               ),
-                            ],
-                          ),
-                        ),
-                      )
-                    else if (filtrados.isEmpty)
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            children: [
-                              const Icon(
-                                Icons.search_off_outlined,
-                                size: 44,
-                                color: GpagoTokens.muted,
-                              ),
-                              const SizedBox(height: 12),
-                              const Text(
-                                'Sin resultados para tu filtro',
-                                style: GpagoTokens.subtitleStyle,
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: 8),
-                              const Text(
-                                'Prueba otro término de búsqueda o selecciona todas las categorías.',
-                                style: GpagoTokens.helpStyle,
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: 16),
-                              OutlinedButton(
+                            )
+                          else if (filtrados.isEmpty)
+                            GpagoEmptyState(
+                              icon: Icons.search_off_rounded,
+                              title: 'Sin resultados para tu filtro',
+                              description:
+                                  'Prueba otro término de búsqueda o selecciona todas las categorías.',
+                              action: OutlinedButton(
                                 key: const Key('catalog_clear_filters_button'),
                                 onPressed: _clearFilters,
                                 child: const Text('Limpiar filtros'),
                               ),
-                            ],
+                            )
+                          else
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Text(
+                                filtrados.length == 1
+                                    ? '1 producto'
+                                    : '${filtrados.length} productos',
+                                style: GpagoTokens.helpStyle,
+                              ),
+                            ),
+                        ]),
+                      ),
+                    ),
+                    if (hayLista)
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                        sliver: SliverList.separated(
+                          itemCount: filtrados.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (context, i) => GpagoFadeSlide(
+                            index: i < 8 ? i : 0,
+                            child: _ProductRow(
+                              producto: filtrados[i],
+                              onInspect: () => _openDetail(context, filtrados[i]),
+                            ),
                           ),
                         ),
-                      )
-                    else
-                      LayoutBuilder(
-                        builder: (context, constraints) {
-                          final width = constraints.maxWidth;
-                          final columns = width >= 1024
-                              ? 3
-                              : (width >= 600 ? 2 : 1);
-                          const spacing = 16.0;
-                          final cardWidth =
-                              (width - (spacing * (columns - 1))) / columns;
-
-                          return Wrap(
-                            spacing: spacing,
-                            runSpacing: spacing,
-                            children: filtrados
-                                .map(
-                                  (producto) => SizedBox(
-                                    width: cardWidth,
-                                    child: _ProductCard(
-                                      producto: producto,
-                                      onInspect: () =>
-                                          _openDetail(context, producto),
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                          );
-                        },
                       ),
+                    const SliverToBoxAdapter(child: GpagoLogoAttribution()),
                   ],
                 ),
               ),
@@ -309,100 +226,229 @@ class _CatalogViewState extends State<CatalogView> {
   }
 }
 
-class _ProductCard extends StatelessWidget {
-  const _ProductCard({required this.producto, required this.onInspect});
+class _Header extends StatelessWidget {
+  const _Header({
+    required this.onBackHome,
+    required this.onRefresh,
+    required this.cargando,
+  });
+
+  final VoidCallback? onBackHome;
+  final Future<void> Function() onRefresh;
+  final bool cargando;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        if (onBackHome != null)
+          IconButton(
+            key: const Key('catalog_back_home_button'),
+            tooltip: 'Volver a Inicio',
+            onPressed: onBackHome,
+            icon: const Icon(Icons.arrow_back_rounded),
+          ),
+        Expanded(
+          child: Semantics(
+            header: true,
+            child: const Text(
+              'Catálogo de servicios',
+              style: GpagoTokens.titleStyle,
+            ),
+          ),
+        ),
+        IconButton(
+          key: const Key('catalog_refresh_button'),
+          tooltip: 'Actualizar catálogo',
+          onPressed: cargando ? null : onRefresh,
+          icon: const Icon(Icons.refresh_rounded),
+        ),
+      ],
+    );
+  }
+}
+
+/// Categorías en una sola fila con desplazamiento horizontal.
+class _CategoryChips extends StatelessWidget {
+  const _CategoryChips({
+    required this.total,
+    required this.todasSeleccionada,
+    required this.onTodas,
+    required this.categorias,
+    required this.seleccionada,
+    required this.onSelect,
+  });
+
+  final int total;
+  final bool todasSeleccionada;
+  final VoidCallback onTodas;
+  final List<CategoriaProductosGroup> categorias;
+  final int? seleccionada;
+  final void Function(int? categoryId) onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          _CategoryChip(
+            key: const Key('catalog_chip_all'),
+            icon: Icons.apps_rounded,
+            label: 'Todas',
+            count: total,
+            selected: todasSeleccionada,
+            onTap: onTodas,
+          ),
+          for (final cat in categorias) ...[
+            const SizedBox(width: 8),
+            _CategoryChip(
+              key: Key('catalog_chip_${cat.idCatTipoServicio ?? 'none'}'),
+              icon:
+                  GpagoCategorias.icono(cat.idCatTipoServicio) ??
+                  Icons.category_rounded,
+              label: cat.etiqueta,
+              count: cat.productos.length,
+              selected:
+                  !todasSeleccionada && seleccionada == cat.idCatTipoServicio,
+              onTap: () => onSelect(cat.idCatTipoServicio),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _CategoryChip extends StatelessWidget {
+  const _CategoryChip({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '$label, $count ${count == 1 ? 'producto' : 'productos'}',
+      excludeSemantics: true,
+      onTap: onTap,
+      child: ChoiceChip(
+        selected: selected,
+        onSelected: (_) => onTap(),
+        avatar: Icon(
+          icon,
+          size: 18,
+          color: selected ? GpagoTokens.primary : GpagoTokens.muted,
+        ),
+        label: Text('$label · $count'),
+        selectedColor: GpagoTokens.primarySoft,
+        showCheckmark: false,
+        side: BorderSide(
+          color: selected ? GpagoTokens.primary : GpagoTokens.hairline,
+          width: selected ? 2 : 1,
+        ),
+      ),
+    );
+  }
+}
+
+class _ProductRow extends StatelessWidget {
+  const _ProductRow({required this.producto, required this.onInspect});
 
   final ProductoCatalogoDto producto;
   final VoidCallback onInspect;
 
   @override
   Widget build(BuildContext context) {
-    final disponible = producto.estaDisponible;
+    final activo = producto.estaDisponible;
+    final importe = _formatPrecio(producto.precio);
 
     return Card(
       key: Key('product_card_${producto.idProducto}'),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: GpagoTokens.canvas,
-                    borderRadius: BorderRadius.circular(12),
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: Semantics(
+        button: true,
+        label:
+            '${producto.nombreProducto}, ${producto.nombreServicio}, $importe, '
+            '${activo ? 'activo en catálogo' : 'no activo'}. Ver detalle',
+        excludeSemantics: true,
+        onTap: onInspect,
+        child: InkWell(
+          key: Key('product_detail_button_${producto.idProducto}'),
+          onTap: onInspect,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 64),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  GpagoServiceVisual(
+                    idServicio: producto.idServicio,
+                    idCatTipoServicio: producto.idCatTipoServicio,
+                    nombre: producto.nombreServicio,
                   ),
-                  child: const Icon(
-                    Icons.receipt_long_outlined,
-                    color: GpagoTokens.primary,
-                    size: 24,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        producto.nombreProducto,
-                        style: GpagoTokens.bodyStyle.copyWith(
-                          fontWeight: FontWeight.w600,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          producto.nombreServicio,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GpagoTokens.helpStyle,
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        producto.nombreServicio,
-                        style: GpagoTokens.helpStyle,
-                      ),
-                    ],
+                        Text(
+                          producto.nombreProducto,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: GpagoTokens.bodyStyle.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              importe,
+                              style: GpagoTokens.bodyStyle.copyWith(
+                                color: GpagoTokens.primary,
+                                fontWeight: FontWeight.w700,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                            _AvailabilityBadge(disponible: activo),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: GpagoTokens.primary,
                   ),
-                  decoration: BoxDecoration(
-                    color: GpagoTokens.canvas,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    producto.etiquetaCategoria,
-                    style: GpagoTokens.helpStyle.copyWith(fontSize: 12),
-                  ),
-                ),
-                _AvailabilityBadge(disponible: disponible),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              _formatPrecio(producto.precio),
-              style: GpagoTokens.subtitleStyle.copyWith(
-                fontFeatures: const [FontFeature.tabularFigures()],
+                ],
               ),
             ),
-            const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton(
-                key: Key('product_detail_button_${producto.idProducto}'),
-                onPressed: onInspect,
-                child: const Text('Ver detalle'),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -416,33 +462,9 @@ class _AvailabilityBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = disponible ? GpagoTokens.successInk : GpagoTokens.pendingInk;
-    final bg = disponible ? GpagoTokens.successBg : GpagoTokens.pendingBg;
-    final icon = disponible ? Icons.check_circle_outline : Icons.schedule;
-    final label = disponible ? 'Disponible' : 'No disponible';
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 15, color: ink),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: GpagoTokens.helpStyle.copyWith(
-              color: ink,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    );
+    return disponible
+        ? const GpagoStatusPill.success(label: 'Activo en catálogo')
+        : const GpagoStatusPill.pending(label: 'No activo');
   }
 }
 
@@ -471,17 +493,11 @@ class _ProductDetailSheet extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: GpagoTokens.canvas,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Icon(
-                    Icons.receipt_long_outlined,
-                    color: GpagoTokens.primary,
-                  ),
+                GpagoServiceVisual(
+                  idServicio: producto.idServicio,
+                  idCatTipoServicio: producto.idCatTipoServicio,
+                  nombre: producto.nombreServicio,
+                  size: 52,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -520,6 +536,11 @@ class _ProductDetailSheet extends StatelessWidget {
             Text(
               _formatPrecio(producto.precio),
               style: GpagoTokens.amountStyle,
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Importe de catálogo. El monto a pagar lo confirma el servidor al validar la compra.',
+              style: GpagoTokens.helpStyle,
             ),
             const SizedBox(height: 16),
             Container(
@@ -565,7 +586,7 @@ class _ProductDetailSheet extends StatelessWidget {
               decoration: BoxDecoration(
                 color: GpagoTokens.surface,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFD7E0EC)),
+                border: Border.all(color: GpagoTokens.hairline),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -596,6 +617,13 @@ class _ProductDetailSheet extends StatelessWidget {
               ),
               const SizedBox(height: 12),
             ],
+            if (producto.estaDisponible && hasPurchaseAccount) ...[
+              const Text(
+                'Estar activo en el catálogo no garantiza que se pueda comprar: la habilitación se comprueba al validar el pago.',
+                style: GpagoTokens.helpStyle,
+              ),
+              const SizedBox(height: 12),
+            ],
             ElevatedButton(
               key: const Key('product_detail_action_button'),
               onPressed: producto.estaDisponible && hasPurchaseAccount
@@ -606,7 +634,7 @@ class _ProductDetailSheet extends StatelessWidget {
                   : null,
               child: Text(
                 !producto.estaDisponible
-                    ? 'Producto no disponible'
+                    ? 'Producto no activo en catálogo'
                     : (!hasPurchaseAccount
                           ? 'Sin cuenta activa para comprar'
                           : 'Continuar a compra'),

@@ -1,8 +1,12 @@
 import 'package:flutter/foundation.dart';
 import '../models/auth_models.dart';
+import '../models/gpago_error_info.dart';
 import '../services/gpago_api_client.dart';
 import '../services/session_storage.dart';
 import '../theme/gpago_theme.dart';
+
+/// Resultado de la comprobación previa al login.
+enum ApiAvailability { unknown, checking, available, unavailable }
 
 enum AuthStage {
   restoring,
@@ -46,6 +50,8 @@ class AuthController extends ChangeNotifier {
   ClienteResumenDto? _cliente;
   List<CuentaPropiaDto> _cuentas = const [];
   AuthFeedback? _feedback;
+  ApiAvailability _availability = ApiAvailability.unknown;
+  GpagoErrorInfo? _availabilityError;
 
   AuthStage get stage => _stage;
   GpagoApiClient get apiClient => _api;
@@ -58,6 +64,30 @@ class AuthController extends ChangeNotifier {
   ClienteResumenDto? get cliente => _cliente;
   List<CuentaPropiaDto> get cuentas => _cuentas;
   AuthFeedback? get feedback => _feedback;
+  ApiAvailability get availability => _availability;
+  GpagoErrorInfo? get availabilityError => _availabilityError;
+
+  /// Comprueba la API con un GET público antes de pedir credenciales. Una sola
+  /// comprobación a la vez; no toca login, OTP ni pagos y nunca reintenta sola:
+  /// la persona decide cuándo repetirla.
+  Future<void> comprobarDisponibilidad() async {
+    if (_availability == ApiAvailability.checking ||
+        _availability == ApiAvailability.available) {
+      return;
+    }
+    _availability = ApiAvailability.checking;
+    _availabilityError = null;
+    notifyListeners();
+    try {
+      await _api.comprobarDisponibilidad();
+      _availability = ApiAvailability.available;
+    } on GpagoApiException catch (ex) {
+      _availability = ApiAvailability.unavailable;
+      _availabilityError = ex.info;
+    } finally {
+      notifyListeners();
+    }
+  }
   DateTime nowUtc() => _clock().toUtc();
 
   void descartarAvisoSesionExpirada() {
@@ -126,7 +156,7 @@ class AuthController extends ChangeNotifier {
     required String correo,
     required String password,
   }) async {
-    if (_busy) return;
+    if (_busy || _availability == ApiAvailability.checking) return;
     _busy = true;
     _feedback = null;
     _sessionExpiredNotice = false;
@@ -384,7 +414,7 @@ class AuthController extends ChangeNotifier {
   }
 
   Future<void> _manejarErrorEnSesion(GpagoApiException ex) async {
-    if (ex.esNoAutenticado || ex.statusCode == 403) {
+    if (ex.esNoAutenticado) {
       await storage.clear();
       _limpiarEstadoLocal();
       _sessionExpiredNotice = true;
@@ -420,10 +450,19 @@ class AuthController extends ChangeNotifier {
     required String fallbackTitle,
   }) {
     if (ex.isNetworkError) {
+      final info = ex.info;
       return AuthFeedback(
         tone: GpagoBannerTone.network,
-        title: 'Sin conexión con GPago',
-        description: ex.mensaje,
+        title: info.titulo,
+        description: info.mensaje,
+      );
+    }
+    if (ex.statusCode == 403) {
+      final info = ex.info;
+      return AuthFeedback(
+        tone: GpagoBannerTone.rejected,
+        title: info.titulo,
+        description: info.mensaje,
       );
     }
     if (ex.esOtpExpirado) {

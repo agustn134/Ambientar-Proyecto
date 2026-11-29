@@ -23,6 +23,10 @@ class _FakeTransport implements GpagoHttpTransport {
   final _Handler handler;
   final List<String> calls = [];
 
+  /// Sonda pública previa al login (`GET /catalogos/sexos`); no cuenta en [calls].
+  Future<RawHttpResponse> Function()? availability;
+  int availabilityCalls = 0;
+
   @override
   Future<RawHttpResponse> send({
     required String method,
@@ -30,6 +34,12 @@ class _FakeTransport implements GpagoHttpTransport {
     required Map<String, String> headers,
     String? body,
   }) async {
+    if (method == 'GET' && uri.path == '/catalogos/sexos') {
+      availabilityCalls++;
+      return availability != null
+          ? availability!()
+          : const RawHttpResponse(statusCode: 200, body: '[]');
+    }
     final fullPath = uri.hasQuery ? '${uri.path}?${uri.query}' : uri.path;
     calls.add('$method $fullPath');
     final decoded = body != null
@@ -78,8 +88,14 @@ Future<void> _ensureMountedAndVisible(WidgetTester tester, Finder finder) async 
   if (finder.evaluate().isEmpty) {
     final listFinder = find.byType(ListView);
     if (listFinder.evaluate().isNotEmpty) {
-      await tester.drag(listFinder.last, const Offset(0, -450));
-      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        finder,
+        200,
+        scrollable: find.descendant(
+          of: listFinder.last,
+          matching: find.byType(Scrollable),
+        ).first,
+      );
     }
   }
   await tester.ensureVisible(finder);
@@ -204,14 +220,23 @@ void main() {
     await tester.tap(find.byKey(const Key('otp_verify_button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Cuenta verificada'), findsOneWidget);
+    // Inicio: saludo con el nombre, saldo y acceso destacado a pagar.
+    expect(find.byKey(const Key('home_greeting_name')), findsOneWidget);
+    expect(find.text('Ana'), findsOneWidget);
+    expect(find.text('\$1,250.50 MXN'), findsOneWidget);
+    expect(find.byKey(const Key('home_pay_service_button')), findsOneWidget);
+    expect((await storage.read())?.accessToken, 'jwt-android-1');
+
+    // Perfil: datos, cuentas, seguridad y cierre de sesión.
+    await tester.tap(find.byKey(const Key('nav_profile_tab')));
+    await tester.pumpAndSettle();
     expect(find.text('Ana Pérez López'), findsOneWidget);
     expect(find.text('Cuenta ID #45'), findsOneWidget);
     expect(find.text('\$1,250.50 MXN'), findsOneWidget);
-    expect((await storage.read())?.accessToken, 'jwt-android-1');
+    await _ensureMountedAndVisible(tester, find.text('Cuenta verificada'));
+    expect(find.text('Cuenta verificada'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('logout_button')));
-    await tester.pumpAndSettle();
+    await _tapVisible(tester, const Key('logout_button'));
 
     expect(find.text('Iniciar sesión'), findsOneWidget);
     expect(find.text('Sesión cerrada'), findsOneWidget);
@@ -348,7 +373,7 @@ void main() {
       await tester.tap(find.byKey(const Key('conflict_confirm_button')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Cuenta verificada'), findsOneWidget);
+      expect(find.byKey(const Key('home_pay_service_button')), findsOneWidget);
       expect(controller.tokens?.accessToken, 'jwt-android-reemplazo');
     },
   );
@@ -487,15 +512,20 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Catálogo de servicios'), findsOneWidget);
-      expect(find.text('Todas (2)'), findsOneWidget);
-      expect(find.text('Categoría #15 (1)'), findsOneWidget);
-      expect(find.text('Categoría #20 (1)'), findsOneWidget);
+      expect(find.byKey(const Key('catalog_chip_all')), findsOneWidget);
+      expect(find.text('Todas · 2'), findsOneWidget);
+      expect(find.byKey(const Key('catalog_chip_15')), findsOneWidget);
+      expect(find.byKey(const Key('catalog_chip_20')), findsOneWidget);
+      // Nombre documentado para el id 15; id desconocido -> etiqueta neutra.
+      expect(find.text('Derechos de agua · 1'), findsOneWidget);
+      expect(find.text('Otros servicios · 1'), findsOneWidget);
+      expect(find.textContaining('Categoría #'), findsNothing);
       expect(find.text('Agua Cancun'), findsOneWidget);
       expect(find.text('Recarga 100'), findsOneWidget);
-      expect(find.text('Disponible'), findsOneWidget);
-      expect(find.text('No disponible'), findsOneWidget);
+      expect(find.text('Activo en catálogo'), findsOneWidget);
+      expect(find.text('No activo'), findsOneWidget);
 
-      // Filtrar por Categoría #20
+      // Filtrar por la categoría 20 (id sin nombre documentado)
       await tester.tap(find.byKey(const Key('catalog_chip_20')));
       await tester.pumpAndSettle();
       expect(find.text('Agua Cancun'), findsNothing);
@@ -527,6 +557,94 @@ void main() {
       );
     },
   );
+
+  testWidgets('Navegación: volver a Inicio desde cada pestaña y con el botón atrás', (
+    WidgetTester tester,
+  ) async {
+    final now = DateTime.utc(2026, 11, 21, 16, 0, 0);
+    final storage = InMemorySessionStorage(
+      LoginTokensDto(
+        accessToken: 'jwt-navegacion',
+        tokenType: 'Bearer',
+        expiresIn: 300,
+        expiresAt: now.add(const Duration(seconds: 300)),
+        sesionId: '88888888-8888-8888-8888-888888888888',
+        plataforma: PlataformaCliente.android,
+      ),
+    );
+
+    final transport = _FakeTransport((method, path, headers, body) async {
+      if (method == 'GET' && path == '/auth/me') {
+        return _okJson({
+          'usuarioId': 7,
+          'clienteId': 12,
+          'correo': 'usuario@example.com',
+          'activo': true,
+          'rol': 'CLIENTE',
+        });
+      }
+      if (method == 'GET' && path == '/clientes/me') {
+        return _okJson({
+          'cliente': {
+            'clienteId': 12,
+            'nombre': 'Ana',
+            'apellidoPaterno': 'Pérez',
+            'apellidoMaterno': 'López',
+            'correo': 'usuario@example.com',
+            'estatus': 'ACTIVO',
+          },
+        });
+      }
+      if (method == 'GET' && path == '/cuentas/me') {
+        return _okJson([]);
+      }
+      if (method == 'GET' && path == '/api/gestopago/productos') {
+        return _okJson([]);
+      }
+      if (method == 'GET' && path.startsWith('/api/gestopago/pagos')) {
+        return _okJson({
+          'contenido': <Object>[],
+          'page': 0,
+          'size': 10,
+          'totalElementos': 0,
+          'totalPaginas': 0,
+        });
+      }
+      fail('Ruta inesperada: $method $path');
+    });
+
+    final controller = AuthController(
+      apiClient: GpagoApiClient(
+        baseUrl: 'https://api.gpago.local',
+        transport: transport,
+      ),
+      storage: storage,
+      clock: () => now,
+    );
+
+    await tester.pumpWidget(GPagoApp(controller: controller));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('home_greeting_name')), findsOneWidget);
+
+    // Flecha de volver en cada pestaña.
+    await _tapVisible(tester, const Key('nav_catalog_tab'));
+    await _tapVisible(tester, const Key('catalog_back_home_button'));
+    expect(find.byKey(const Key('home_greeting_name')), findsOneWidget);
+
+    await _tapVisible(tester, const Key('nav_history_tab'));
+    await _tapVisible(tester, const Key('history_back_home_button'));
+    expect(find.byKey(const Key('home_greeting_name')), findsOneWidget);
+
+    await _tapVisible(tester, const Key('nav_profile_tab'));
+    await _tapVisible(tester, const Key('profile_back_home_button'));
+    expect(find.byKey(const Key('home_greeting_name')), findsOneWidget);
+
+    // Botón atrás del sistema: regresa a Inicio antes de salir.
+    await _tapVisible(tester, const Key('nav_catalog_tab'));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('home_greeting_name')), findsOneWidget);
+  });
 
   testWidgets('M2: Maneja catálogo vacío sin inventar productos', (
     WidgetTester tester,
@@ -1765,8 +1883,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
+      await _tapVisible(tester, const Key('nav_profile_tab'));
+      expect(tester.takeException(), isNull);
+      await _ensureMountedAndVisible(tester, find.byKey(const Key('logout_button')));
       final logoutSize = tester.getSize(find.byKey(const Key('logout_button')));
       expect(logoutSize.height, greaterThanOrEqualTo(GpagoTokens.minTouchTarget));
+
+      await _tapVisible(tester, const Key('nav_home_tab'));
+      expect(tester.takeException(), isNull);
+      final payButton = find.byKey(const Key('home_pay_service_button'));
+      await _ensureMountedAndVisible(tester, payButton);
+      final payBtnSize = tester.getSize(payButton);
+      expect(payBtnSize.height, greaterThanOrEqualTo(GpagoTokens.minTouchTarget));
 
       await _tapVisible(tester, const Key('nav_catalog_tab'));
       expect(tester.takeException(), isNull);
@@ -1793,6 +1921,300 @@ void main() {
         historyBtnSize.height,
         greaterThanOrEqualTo(GpagoTokens.minTouchTarget),
       );
+    },
+  );
+
+  testWidgets(
+    '403 ACCESO_DENEGADO no cierra la sesión (solo 401 la expulsa)',
+    (WidgetTester tester) async {
+      final now = DateTime.utc(2026, 11, 21, 16, 0, 0);
+      final storage = InMemorySessionStorage(
+        LoginTokensDto(
+          accessToken: 'jwt-403',
+          tokenType: 'Bearer',
+          expiresIn: 300,
+          expiresAt: now.add(const Duration(seconds: 300)),
+          sesionId: '99999999-9999-9999-9999-999999999999',
+          plataforma: PlataformaCliente.android,
+        ),
+      );
+      final transport = _FakeTransport((method, path, headers, body) async {
+        if (method == 'GET' && path == '/auth/me') {
+          return _okJson({
+            'usuarioId': 7,
+            'clienteId': 12,
+            'correo': 'usuario@example.com',
+            'activo': true,
+            'rol': 'CLIENTE',
+          });
+        }
+        if (method == 'GET' && path == '/clientes/me') {
+          return _okJson({
+            'cliente': {
+              'clienteId': 12,
+              'nombre': 'Ana',
+              'apellidoPaterno': 'Pérez',
+              'apellidoMaterno': 'López',
+              'correo': 'usuario@example.com',
+              'estatus': 'ACTIVO',
+            },
+          });
+        }
+        if (method == 'GET' && path == '/cuentas/me') {
+          return _okJson([]);
+        }
+        if (method == 'GET' && path == '/api/gestopago/productos') {
+          return _errJson(
+            403,
+            'ACCESO_DENEGADO',
+            'No tienes permiso para esta operación',
+          );
+        }
+        fail('Ruta inesperada: $method $path');
+      });
+      final controller = AuthController(
+        apiClient: GpagoApiClient(
+          baseUrl: 'https://api.gpago.local',
+          transport: transport,
+        ),
+        storage: storage,
+        clock: () => now,
+      );
+
+      await tester.pumpWidget(GPagoApp(controller: controller));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('nav_catalog_tab')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Catálogo no disponible'), findsOneWidget);
+      expect(find.byKey(const Key('catalog_retry_button')), findsOneWidget);
+      // La sesión sigue activa: no se volvió a la pantalla de login.
+      expect(find.byKey(const Key('login_submit_button')), findsNothing);
+      expect(find.byKey(const Key('nav_catalog_tab')), findsOneWidget);
+      expect(controller.tokens, isNotNull);
+    },
+  );
+
+  testWidgets('Login: errores por campo y foco en el primer campo inválido', (
+    WidgetTester tester,
+  ) async {
+    final storage = InMemorySessionStorage(null);
+    final transport = _FakeTransport((method, path, headers, body) async {
+      fail('No debe haber llamadas con datos inválidos: $method $path');
+    });
+    final controller = AuthController(
+      apiClient: GpagoApiClient(
+        baseUrl: 'https://api.gpago.local',
+        transport: transport,
+      ),
+      storage: storage,
+      clock: () => DateTime.utc(2026, 11, 21, 16, 0, 0),
+    );
+    await tester.pumpWidget(GPagoApp(controller: controller));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('login_correo_field')),
+      'sin-arroba',
+    );
+    await _tapVisible(tester, const Key('login_submit_button'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Ingresa un correo electrónico válido'), findsOneWidget);
+    expect(find.text('La contraseña es obligatoria'), findsOneWidget);
+    expect(transport.calls, isEmpty);
+    final correo = tester.widget<EditableText>(
+      find.descendant(
+        of: find.byKey(const Key('login_correo_field')),
+        matching: find.byType(EditableText),
+      ),
+    );
+    expect(correo.focusNode.hasFocus, isTrue);
+  });
+
+  testWidgets('Servidor lento: "Conectando con GPago", un solo login y reintento manual', (
+    WidgetTester tester,
+  ) async {
+    final primera = Completer<RawHttpResponse>();
+    final transport = _FakeTransport((method, path, headers, body) async {
+      fail('No debe haber llamadas de login/OTP: $method $path');
+    });
+    var llamada = 0;
+    transport.availability = () {
+      llamada++;
+      return llamada == 1
+          ? primera.future
+          : Future.value(const RawHttpResponse(statusCode: 200, body: '[]'));
+    };
+    final controller = AuthController(
+      apiClient: GpagoApiClient(
+        baseUrl: 'https://api.gpago.local',
+        transport: transport,
+      ),
+      storage: InMemorySessionStorage(),
+      clock: () => DateTime.utc(2026, 11, 21, 16, 0, 0),
+    );
+    await tester.pumpWidget(GPagoApp(controller: controller));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      find.text('Conectando con GPago. El primer acceso puede tardar un poco'),
+      findsOneWidget,
+    );
+    final boton = tester.widget<ElevatedButton>(
+      find.byKey(const Key('login_submit_button')),
+    );
+    expect(boton.onPressed, isNull);
+    expect(transport.availabilityCalls, 1);
+
+    primera.completeError(
+      const GpagoApiException(
+        statusCode: 0,
+        codigo: 'TIEMPO_AGOTADO',
+        mensaje: 'tardó',
+        isNetworkError: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('login_connecting_banner')), findsNothing);
+    expect(
+      find.byKey(const Key('login_availability_retry_button')),
+      findsOneWidget,
+    );
+    // No se afirma que el servidor esté "despertando".
+    expect(find.textContaining('despert'), findsNothing);
+
+    await _tapVisible(tester, const Key('login_availability_retry_button'));
+    await tester.pumpAndSettle();
+    expect(transport.availabilityCalls, 2);
+    expect(
+      find.byKey(const Key('login_availability_retry_button')),
+      findsNothing,
+    );
+    final habilitado = tester.widget<ElevatedButton>(
+      find.byKey(const Key('login_submit_button')),
+    );
+    expect(habilitado.onPressed, isNotNull);
+    expect(transport.calls, isEmpty);
+  });
+
+  testWidgets(
+    'Referencia rechazada por el servidor: error junto al campo y valor conservado',
+    (WidgetTester tester) async {
+      final now = DateTime.utc(2026, 11, 21, 16, 0, 0);
+      final storage = InMemorySessionStorage(
+        LoginTokensDto(
+          accessToken: 'jwt-ref',
+          tokenType: 'Bearer',
+          expiresIn: 300,
+          expiresAt: now.add(const Duration(seconds: 300)),
+          sesionId: '12121212-1212-1212-1212-121212121212',
+          plataforma: PlataformaCliente.android,
+        ),
+      );
+      final transport = _FakeTransport((method, path, headers, body) async {
+        if (method == 'GET' && path == '/auth/me') {
+          return _okJson({
+            'usuarioId': 7,
+            'clienteId': 12,
+            'correo': 'usuario@example.com',
+            'activo': true,
+            'rol': 'CLIENTE',
+          });
+        }
+        if (method == 'GET' && path == '/clientes/me') {
+          return _okJson({
+            'cliente': {
+              'clienteId': 12,
+              'nombre': 'Ana',
+              'apellidoPaterno': 'Pérez',
+              'apellidoMaterno': 'López',
+              'correo': 'usuario@example.com',
+              'estatus': 'ACTIVO',
+            },
+          });
+        }
+        if (method == 'GET' && path == '/cuentas/me') {
+          return _okJson([
+            {
+              'cuentaId': 45,
+              'numeroCuenta': '12345678901234567890',
+              'clienteId': 12,
+              'saldo': 500.00,
+              'estatus': 'ACTIVA',
+            },
+          ]);
+        }
+        if (method == 'GET' && path == '/api/gestopago/productos') {
+          return _okJson([
+            {
+              'id': 1,
+              'idProducto': 300,
+              'idServicio': 90,
+              'servicio': 'Servicio con referencia',
+              'producto': 'Pago 150',
+              'idCatTipoServicio': 5,
+              'tipoFront': '4',
+              'hasDigitoVerificador': false,
+              'precio': 150.00,
+              'showAyuda': false,
+              'tipoReferencia': 'b',
+              'legend': null,
+              'activo': true,
+            },
+          ]);
+        }
+        if (method == 'GET' && path == '/api/gestopago/cuentas/45/saldo') {
+          return _okJson({
+            'cuentaId': 45,
+            'contabilizado': 500.00,
+            'reservado': 0.00,
+            'disponible': 500.00,
+          });
+        }
+        if (method == 'POST' && path == '/api/gestopago/pagos/validar') {
+          return _errJson(422, 'REFERENCIA_INVALIDA', 'Referencia inválida');
+        }
+        fail('Ruta inesperada: $method $path');
+      });
+      final controller = AuthController(
+        apiClient: GpagoApiClient(
+          baseUrl: 'https://api.gpago.local',
+          transport: transport,
+        ),
+        storage: storage,
+        clock: () => now,
+      );
+      await tester.pumpWidget(GPagoApp(controller: controller));
+      await tester.pumpAndSettle();
+
+      await _tapVisible(tester, const Key('nav_catalog_tab'));
+      await _tapVisible(tester, const Key('product_detail_button_300'));
+      await _tapVisible(tester, const Key('product_detail_action_button'));
+      await tester.ensureVisible(
+        find.byKey(const Key('purchase_reference_field')),
+      );
+      await tester.enterText(
+        find.byKey(const Key('purchase_reference_field')),
+        'ABC12345',
+      );
+      await _tapVisible(tester, const Key('purchase_validate_button'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          'El servidor no reconoció esta referencia. Revísala e inténtalo de nuevo.',
+        ),
+        findsWidgets,
+      );
+      // No avanzó a la revisión y el valor escrito se conservó.
+      expect(find.byKey(const Key('purchase_confirm_submit_button')), findsNothing);
+      final campo = tester.widget<TextFormField>(
+        find.byKey(const Key('purchase_reference_field')),
+      );
+      expect(campo.controller?.text, 'ABC12345');
     },
   );
 }

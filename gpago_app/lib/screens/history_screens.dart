@@ -3,8 +3,12 @@ import 'package:flutter/services.dart';
 import '../controllers/history_controller.dart';
 import '../models/history_models.dart';
 import '../theme/gpago_theme.dart';
+import '../widgets/gpago_motion.dart';
+import '../models/gpago_error_info.dart';
+import '../widgets/gpago_service_visual.dart';
+import '../widgets/gpago_widgets.dart';
 
-/// Traducción nativa de la pantalla Stitch "Historial de compras exitosas" (`26b234943cf949f2858a19e0d61f3b89`).
+/// Historial de compras `CAPTURED`, agrupadas por fecha cuando la API la entrega.
 class HistoryView extends StatelessWidget {
   const HistoryView({
     super.key,
@@ -12,12 +16,43 @@ class HistoryView extends StatelessWidget {
     required this.onRefresh,
     required this.onLoadPage,
     required this.onOpenDetail,
+    this.onBackHome,
   });
+
+  /// Vuelve a Inicio; si es nulo no se muestra el botón.
+  final VoidCallback? onBackHome;
 
   final HistoryController controller;
   final Future<void> Function() onRefresh;
   final Future<void> Function(int page) onLoadPage;
   final Future<void> Function(ComprobanteHistorialDto item) onOpenDetail;
+
+  /// Agrupa conservando el orden del servidor; sin fecha va al final.
+  static List<_DateGroup> _agrupar(List<ComprobanteHistorialDto> items) {
+    final groups = <String, _DateGroup>{};
+    final sinFecha = <ComprobanteHistorialDto>[];
+    for (final item in items) {
+      final fecha = item.fechaVisible;
+      if (fecha == null) {
+        sinFecha.add(item);
+        continue;
+      }
+      final local = fecha.toLocal();
+      final key = '${local.year}-${local.month}-${local.day}';
+      groups
+          .putIfAbsent(
+            key,
+            () => _DateGroup(GpagoTokens.formatFechaLarga(fecha), []),
+          )
+          .items
+          .add(item);
+    }
+    final result = groups.values.toList();
+    if (sinFecha.isNotEmpty) {
+      result.add(_DateGroup('Fecha no disponible', sinFecha));
+    }
+    return result;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -25,7 +60,8 @@ class HistoryView extends StatelessWidget {
       animation: controller,
       builder: (context, _) {
         final ctrl = controller;
-        final items = ctrl.items;
+        final todos = ctrl.items;
+        final items = ctrl.itemsFiltrados;
 
         return SafeArea(
           child: Center(
@@ -36,58 +72,52 @@ class HistoryView extends StatelessWidget {
               child: RefreshIndicator(
                 onRefresh: onRefresh,
                 child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.all(16),
                   children: [
-                    Wrap(
-                      spacing: 12,
-                      runSpacing: 12,
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Semantics(
-                              header: true,
-                              child: const Text(
-                                'Historial de pagos aplicados',
-                                style: GpagoTokens.titleStyle,
+                        if (onBackHome != null)
+                          IconButton(
+                            key: const Key('history_back_home_button'),
+                            tooltip: 'Volver a Inicio',
+                            onPressed: onBackHome,
+                            icon: const Icon(Icons.arrow_back_rounded),
+                          ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Semantics(
+                                header: true,
+                                child: const Text(
+                                  'Historial de pagos aplicados',
+                                  style: GpagoTokens.titleStyle,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              ctrl.hasLoadedOnce
-                                  ? 'Solo operaciones confirmadas (CAPTURED) · Total: ${ctrl.totalElementos}'
-                                  : 'Solo operaciones confirmadas (CAPTURED)',
-                              style: GpagoTokens.helpStyle,
-                            ),
-                          ],
+                              const SizedBox(height: 4),
+                              Text(
+                                ctrl.hasLoadedOnce
+                                    ? 'Solo operaciones confirmadas (CAPTURED) · Total: ${ctrl.totalElementos}'
+                                    : 'Solo operaciones confirmadas (CAPTURED)',
+                                style: GpagoTokens.helpStyle,
+                              ),
+                            ],
+                          ),
                         ),
-                        OutlinedButton.icon(
+                        IconButton(
                           key: const Key('history_refresh_button'),
+                          tooltip: 'Actualizar historial',
                           onPressed: ctrl.isLoading ? null : onRefresh,
-                          icon: const Icon(Icons.refresh, size: 18),
-                          label: const Text('Actualizar'),
+                          icon: const Icon(Icons.refresh_rounded),
                         ),
                       ],
                     ),
                     const SizedBox(height: 16),
                     if (ctrl.isLoading && !ctrl.hasLoadedOnce)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 48),
-                        child: Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              CircularProgressIndicator(),
-                              SizedBox(height: 16),
-                              Text(
-                                'Cargando compras exitosas...',
-                                style: GpagoTokens.bodyStyle,
-                              ),
-                            ],
-                          ),
-                        ),
+                      const GpagoLoadingState(
+                        message: 'Cargando compras exitosas...',
                       )
                     else if (ctrl.error != null)
                       GpagoStatusBanner(
@@ -95,9 +125,9 @@ class HistoryView extends StatelessWidget {
                             ? GpagoBannerTone.network
                             : GpagoBannerTone.rejected,
                         title: ctrl.error!.isNetworkError
-                            ? 'Sin conexión con GPago'
+                            ? ctrl.error!.info.titulo
                             : 'No se pudo consultar el historial',
-                        description: ctrl.error!.mensaje,
+                        description: ctrl.error!.info.mensaje,
                         action: ElevatedButton.icon(
                           key: const Key('history_retry_button'),
                           onPressed: ctrl.isLoading ? null : onRefresh,
@@ -105,74 +135,77 @@ class HistoryView extends StatelessWidget {
                           label: const Text('Reintentar'),
                         ),
                       )
-                    else if (items.isEmpty)
-                      Card(
+                    else if (todos.isEmpty)
+                      GpagoEmptyState(
                         key: const Key('history_empty_state'),
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            children: [
-                              const Icon(
-                                Icons.receipt_long_outlined,
-                                size: 48,
-                                color: GpagoTokens.muted,
-                              ),
-                              const SizedBox(height: 12),
-                              const Text(
-                                'Sin compras capturadas registradas',
-                                style: GpagoTokens.subtitleStyle,
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: 8),
-                              const Text(
-                                'Aquí aparecerán únicamente tus pagos confirmados en estado CAPTURED.',
-                                style: GpagoTokens.helpStyle,
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: 16),
-                              ElevatedButton.icon(
-                                key: const Key('history_empty_refresh_button'),
-                                onPressed: ctrl.isLoading ? null : onRefresh,
-                                icon: const Icon(Icons.refresh),
-                                label: const Text('Consultar nuevamente'),
-                              ),
-                            ],
-                          ),
+                        icon: Icons.receipt_long_rounded,
+                        title: 'Sin compras capturadas registradas',
+                        description:
+                            'Aquí aparecerán únicamente tus pagos confirmados en estado CAPTURED.',
+                        action: ElevatedButton.icon(
+                          key: const Key('history_empty_refresh_button'),
+                          onPressed: ctrl.isLoading ? null : onRefresh,
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Consultar nuevamente'),
                         ),
                       )
                     else ...[
-                      LayoutBuilder(
-                        builder: (context, constraints) {
-                          final width = constraints.maxWidth;
-                          final columns = width >= 1024
-                              ? 3
-                              : (width >= 600 ? 2 : 1);
-                          const spacing = 16.0;
-                          final cardWidth =
-                              (width - (spacing * (columns - 1))) / columns;
-
-                          return Wrap(
-                            spacing: spacing,
-                            runSpacing: spacing,
-                            children: items
-                                .map(
-                                  (item) => SizedBox(
-                                    width: cardWidth,
-                                    child: _HistoryItemCard(
-                                      item: item,
-                                      onInspect: () => onOpenDetail(item),
-                                    ),
+                      _HistorySearchField(
+                        initialQuery: ctrl.searchQuery,
+                        onChanged: ctrl.actualizarBusqueda,
+                      ),
+                      const SizedBox(height: 8),
+                      if (items.isEmpty)
+                        GpagoEmptyState(
+                          key: const Key('history_no_match_state'),
+                          icon: Icons.search_off_rounded,
+                          title: 'Sin coincidencias en esta página',
+                          description:
+                              'La búsqueda revisa solo las compras de la página actual. Prueba otro término o cambia de página.',
+                          action: OutlinedButton(
+                            key: const Key('history_clear_search_button'),
+                            onPressed: () => ctrl.actualizarBusqueda(''),
+                            child: const Text('Limpiar búsqueda'),
+                          ),
+                        ),
+                      for (final group in _agrupar(items)) ...[
+                        GpagoFadeSlide(
+                          index: items.indexOf(group.items.first) ~/ 2,
+                          child: Padding(
+                          padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+                          child: Semantics(
+                            header: true,
+                            child: Text(
+                              group.label,
+                              style: GpagoTokens.helpStyle.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: GpagoTokens.ink,
+                              ),
+                            ),
+                          ),
+                          ),
+                        ),
+                        GpagoFadeSlide(
+                          index: items.indexOf(group.items.first) ~/ 2 + 1,
+                          child: Card(
+                            clipBehavior: Clip.antiAlias,
+                            child: Column(
+                              children: [
+                                for (var i = 0; i < group.items.length; i++) ...[
+                                  if (i > 0) const Divider(indent: 16),
+                                  _HistoryItemCard(
+                                    item: group.items[i],
+                                    onInspect: () =>
+                                        onOpenDetail(group.items[i]),
                                   ),
-                                )
-                                .toList(),
-                          );
-                        },
-                      ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 20),
-                      _PaginationBar(
-                        controller: ctrl,
-                        onLoadPage: onLoadPage,
-                      ),
+                      _PaginationBar(controller: ctrl, onLoadPage: onLoadPage),
                     ],
                   ],
                 ),
@@ -185,11 +218,70 @@ class HistoryView extends StatelessWidget {
   }
 }
 
-class _HistoryItemCard extends StatelessWidget {
-  const _HistoryItemCard({
-    required this.item,
-    required this.onInspect,
+class _HistorySearchField extends StatefulWidget {
+  const _HistorySearchField({
+    required this.initialQuery,
+    required this.onChanged,
   });
+
+  final String initialQuery;
+  final ValueChanged<String> onChanged;
+
+  @override
+  State<_HistorySearchField> createState() => _HistorySearchFieldState();
+}
+
+class _HistorySearchFieldState extends State<_HistorySearchField> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialQuery,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      key: const Key('history_search_field'),
+      controller: _controller,
+      onChanged: (v) {
+        widget.onChanged(v);
+        setState(() {});
+      },
+      textInputAction: TextInputAction.search,
+      decoration: InputDecoration(
+        labelText: 'Buscar en esta página',
+        hintText: 'Producto, servicio, folio o monto',
+        prefixIcon: const Icon(Icons.search_rounded),
+        suffixIcon: _controller.text.isNotEmpty
+            ? IconButton(
+                key: const Key('history_search_clear'),
+                tooltip: 'Limpiar búsqueda',
+                onPressed: () {
+                  _controller.clear();
+                  widget.onChanged('');
+                  setState(() {});
+                },
+                icon: const Icon(Icons.close),
+              )
+            : null,
+      ),
+    );
+  }
+}
+
+class _DateGroup {
+  _DateGroup(this.label, this.items);
+
+  final String label;
+  final List<ComprobanteHistorialDto> items;
+}
+
+class _HistoryItemCard extends StatelessWidget {
+  const _HistoryItemCard({required this.item, required this.onInspect});
 
   final ComprobanteHistorialDto item;
   final VoidCallback onInspect;
@@ -197,95 +289,95 @@ class _HistoryItemCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final folioExterno = item.folioExternoDisponible;
+    final fecha = item.fechaVisible;
+    final hora = fecha != null ? GpagoTokens.formatHora(fecha) : null;
+    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
 
-    return Card(
-      key: Key('history_card_${item.id}'),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: GpagoTokens.successBg,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.check_circle_outline,
-                        size: 15,
-                        color: GpagoTokens.successInk,
-                      ),
-                      SizedBox(width: 4),
-                      Text(
-                        'Capturada',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: GpagoTokens.successInk,
+    final amount = Text(
+      GpagoTokens.formatMxn(item.monto),
+      key: Key('history_amount_${item.id}'),
+      style: GpagoTokens.bodyStyle.copyWith(
+        fontWeight: FontWeight.w700,
+        fontSize: 17,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+    const pill = GpagoStatusPill.success(label: 'Capturada');
+
+    final title = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          item.nombreProductoVisible,
+          style: GpagoTokens.bodyStyle.copyWith(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          hora != null
+              ? '${item.nombreServicioVisible} · $hora'
+              : item.nombreServicioVisible,
+          style: GpagoTokens.helpStyle,
+        ),
+      ],
+    );
+
+    return Semantics(
+      container: true,
+      child: InkWell(
+        key: Key('history_detail_button_${item.id}'),
+        onTap: onInspect,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: GpagoTokens.minTouchTarget,
+          ),
+          child: Padding(
+            key: Key('history_card_${item.id}'),
+            padding: const EdgeInsets.all(16),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final stacked = constraints.maxWidth < 340 || scale > 1.3;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        GpagoServiceVisual(
+                          idServicio: item.idServicio,
+                          idCatTipoServicio: null,
+                          nombre: item.nombreServicioVisible,
+                          size: 40,
                         ),
+                        const SizedBox(width: 12),
+                        Expanded(child: title),
+                        if (!stacked) ...[
+                          const SizedBox(width: 12),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [amount, const SizedBox(height: 6), pill],
+                          ),
+                        ],
+                      ],
+                    ),
+                    if (stacked) ...[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [amount, pill],
                       ),
                     ],
-                  ),
-                ),
-                Text(
-                  item.fechaVisible != null
-                      ? GpagoTokens.formatServerTimestamp(item.fechaVisible!)
-                      : 'Fecha no disponible',
-                  style: GpagoTokens.helpStyle.copyWith(fontSize: 12),
-                ),
-              ],
+                    const SizedBox(height: 10),
+                    _TraceRow(
+                      label: 'Folio externo',
+                      value: folioExterno ?? 'Sin folio externo reportado',
+                    ),
+                  ],
+                );
+              },
             ),
-            const SizedBox(height: 12),
-            Text(
-              item.nombreProductoVisible,
-              style: GpagoTokens.bodyStyle.copyWith(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 2),
-            Text(item.nombreServicioVisible, style: GpagoTokens.helpStyle),
-            const SizedBox(height: 10),
-            Text(
-              GpagoTokens.formatMxn(item.monto),
-              style: GpagoTokens.subtitleStyle.copyWith(
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-            const SizedBox(height: 10),
-            _TraceRow(
-              label: 'UUID interno',
-              value: item.id,
-            ),
-            const SizedBox(height: 4),
-            _TraceRow(
-              label: 'UPC interno',
-              value: item.referenciaInternaUpc,
-            ),
-            const SizedBox(height: 4),
-            _TraceRow(
-              label: 'Folio externo',
-              value: folioExterno ?? 'Sin folio externo reportado',
-            ),
-            const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton(
-                key: Key('history_detail_button_${item.id}'),
-                onPressed: onInspect,
-                child: const Text('Ver comprobante'),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -445,7 +537,7 @@ class HistoryDetailSheet extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: GpagoTokens.canvas,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: const Color(0xFFD7E0EC)),
+                    border: Border.all(color: GpagoTokens.hairline),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

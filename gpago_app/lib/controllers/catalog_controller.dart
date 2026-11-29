@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import '../models/auth_models.dart';
+import '../models/catalog_categories.dart';
 import '../models/catalog_models.dart';
 import '../services/gpago_api_client.dart';
 
@@ -43,7 +44,7 @@ class CatalogController extends ChangeNotifier {
         .map(
           (id) => CategoriaProductosGroup(
             idCatTipoServicio: id,
-            etiqueta: id != null ? 'Categoría #$id' : 'Sin categoría',
+            etiqueta: GpagoCategorias.nombre(id),
             productos: List.unmodifiable(grouped[id]!),
           ),
         )
@@ -84,7 +85,7 @@ class CatalogController extends ChangeNotifier {
       }
     } on GpagoApiException catch (ex) {
       _hasLoadedOnce = true;
-      if (ex.esNoAutenticado || ex.statusCode == 403) {
+      if (ex.esNoAutenticado) {
         if (onUnauthorized != null) {
           await onUnauthorized(ex);
         }

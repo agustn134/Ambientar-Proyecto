@@ -5,6 +5,7 @@ import '../models/auth_models.dart';
 import '../models/catalog_models.dart';
 import '../models/history_models.dart';
 import '../models/purchase_models.dart';
+import 'gpago_api_log.dart';
 
 export '../models/auth_models.dart' show GpagoLogRedactor;
 
@@ -46,7 +47,10 @@ abstract interface class GpagoHttpTransport {
 }
 
 class IoGpagoHttpTransport implements GpagoHttpTransport {
-  IoGpagoHttpTransport({this.timeout = const Duration(seconds: 15)});
+  /// El tiempo máximo cubre el arranque en frío del servicio en Render
+  /// (puede superar 30 s). Un timeout deja el resultado INCIERTO: nunca se
+  /// interpreta como rechazo ni se reintenta un pago de forma automática.
+  IoGpagoHttpTransport({this.timeout = const Duration(seconds: 60)});
 
   final Duration timeout;
 
@@ -90,7 +94,7 @@ class IoGpagoHttpTransport implements GpagoHttpTransport {
     } on TimeoutException {
       throw const GpagoApiException(
         statusCode: 0,
-        codigo: 'ERROR_COMUNICACION',
+        codigo: 'TIEMPO_AGOTADO',
         mensaje:
             'La solicitud tardó demasiado tiempo. Verifica tu conexión antes de reintentar.',
         isNetworkError: true,
@@ -407,7 +411,112 @@ class GpagoApiClient {
     return result.datos;
   }
 
+  /// Comprobación previa al login: un GET público y de solo lectura
+  /// (`/catalogos/sexos`, permitido sin token en `SecurityConfig`) con tiempo
+  /// de espera acotado. No envía credenciales ni datos de la persona. Es una
+  /// sonda de lectura: nunca se usa con operaciones financieras.
+  Future<void> comprobarDisponibilidad({
+    Duration timeout = const Duration(seconds: 20),
+  }) async {
+    final reloj = Stopwatch()..start();
+    var status = 0;
+    String? codigoError;
+    var exito = false;
+    try {
+      final r = await _transport
+          .send(
+            method: 'GET',
+            uri: Uri.parse('$baseUri/catalogos/sexos'),
+            headers: {
+              'Accept': 'application/json',
+              'X-Client-Platform': plataforma.apiValue,
+              'Cache-Control': 'no-store',
+            },
+          )
+          .timeout(timeout);
+      status = r.statusCode;
+      if (status < 200 || status >= 300) {
+        throw GpagoApiException(
+          statusCode: status,
+          codigo: 'SERVICIO_NO_DISPONIBLE',
+          mensaje: 'GPago no respondió correctamente.',
+        );
+      }
+      exito = true;
+    } on TimeoutException {
+      codigoError = 'TIEMPO_AGOTADO';
+      throw const GpagoApiException(
+        statusCode: 0,
+        codigo: 'TIEMPO_AGOTADO',
+        mensaje: 'GPago no respondió a tiempo.',
+        isNetworkError: true,
+      );
+    } on GpagoApiException catch (ex) {
+      status = ex.statusCode;
+      codigoError = ex.codigo;
+      rethrow;
+    } finally {
+      reloj.stop();
+      try {
+        GpagoApiLog.sink(
+          GpagoApiCallRecord(
+            operacion: 'GET /catalogos/sexos (disponibilidad)',
+            statusCode: status,
+            duracionMs: reloj.elapsedMilliseconds,
+            exito: exito,
+            codigoError: codigoError,
+          ),
+        );
+      } catch (_) {}
+    }
+  }
+
   Future<_ApiEnvelopeResult> _requestEnvelope({
+    required String method,
+    required String path,
+    Map<String, dynamic>? body,
+    String? accessToken,
+    Map<String, String> extraHeaders = const {},
+  }) async {
+    final reloj = Stopwatch()..start();
+    final operacion = GpagoApiLog.operacion(method, path);
+    var status = 0;
+    String? codigoError;
+    var exito = false;
+    try {
+      final r = await _ejecutarSolicitud(
+        method: method,
+        path: path,
+        body: body,
+        accessToken: accessToken,
+        extraHeaders: extraHeaders,
+      );
+      status = r.statusCode;
+      exito = true;
+      return r;
+    } on GpagoApiException catch (ex) {
+      status = ex.statusCode;
+      codigoError = ex.codigo;
+      rethrow;
+    } finally {
+      reloj.stop();
+      try {
+        GpagoApiLog.sink(
+          GpagoApiCallRecord(
+            operacion: operacion,
+            statusCode: status,
+            duracionMs: reloj.elapsedMilliseconds,
+            exito: exito,
+            codigoError: codigoError,
+          ),
+        );
+      } catch (_) {
+        // El registro nunca debe romper una llamada.
+      }
+    }
+  }
+
+  Future<_ApiEnvelopeResult> _ejecutarSolicitud({
     required String method,
     required String path,
     Map<String, dynamic>? body,

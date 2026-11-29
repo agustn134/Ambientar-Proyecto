@@ -8,13 +8,17 @@ GPago es una experiencia fintech mexicana de pagos de servicios. La claridad de 
 
 | Token | Value | Usage |
 |---|---|---|
-| Canvas | #F4F7FB | Fondo |
+| Canvas | #F3F8F5 | Fondo |
 | Surface | #FFFFFF | Tarjetas y diálogo |
-| Primary | #17449E | CTA y enlaces con texto blanco |
-| Primary pressed | #103378 | CTA presionado |
-| Ink | #14233B | Texto principal |
-| Muted | #45566E | Texto secundario |
-| Outline | #62738C | Límites funcionales y foco visible |
+| Primary | #0B6B47 | CTA y enlaces con texto blanco (verde GPago) |
+| Primary pressed | #084F35 | CTA presionado |
+| Primary deep | #05402B | Final del degradado del panel de saldo y banner de perfil |
+| Primary soft | #E2F4EA | Fondos de iconos y categoría seleccionada |
+| Accent | #2EE59D | Solo decorativo sobre verde profundo (punto de la marca) |
+| Ink | #12261C | Texto principal |
+| Muted | #465A4F | Texto secundario |
+| Outline | #5F7468 | Límites funcionales y foco visible |
+| Hairline | #D8E5DD | Bordes finos de tarjetas |
 | Success ink / bg | #166534 / #DCFCE7 | Capturada; icono check |
 | Rejected ink / bg | #991B1B / #FEE2E2 | Rechazada; icono prohibición |
 | Pending ink / bg | #854D0E / #FEF3C7 | Pendiente; icono reloj |
@@ -42,3 +46,16 @@ Android usa SafeArea, scroll y navegación adaptativa; Web cambia columnas a 600
 ## Do and don't
 
 Usar tokens en Material ThemeData y variables CSS. Usar componentes nativos y semántica accesible. Las plantillas visuales pueden etiquetar campos por su función; los clientes deben poblarlos con el backend y mostrar vacío si faltan. No fijar datos comerciales, precios, saldos ni resultados como contenido de producción.
+
+## Movimiento y navegación (app móvil)
+
+- Rutas: entrada con fundido y desplazamiento corto (`GpagoPageTransitionsBuilder`). Entradas escalonadas con `GpagoFadeSlide`. Todo se omite si el sistema pide reducir animaciones.
+- Barra inferior: Inicio, Servicios, Historial, Perfil. El botón atrás del sistema regresa a Inicio antes de salir.
+- Toda pantalla tiene salida visible: flecha de volver a Inicio en las pestañas; cerrar y volver/cancelar, además de "Ir a Inicio", en el flujo de pago (bloqueados mientras se envía el pago); volver a inicio de sesión en OTP; cancelar en conflicto de sesión; cerrar en las hojas de detalle.
+
+## Catálogo compacto y visuales de servicio
+
+- Servicios muestra primero el buscador, una fila horizontal de categorías (chips con conteo) y la lista de productos; no hay cuadrícula de categorías.
+- Los nombres de categoría salen del mapeo documentado en `lib/models/catalog_categories.dart` (fuente: colección Postman PuntoRed, tabla `idCatTipoServicio`). Un id fuera de la tabla se muestra como "Otros servicios"; nunca "Categoría #N".
+- "Activo en catálogo" indica solo `activo` del catálogo. Que el producto se pueda comprar lo confirma el servidor en `/pagos/validar`.
+- El contrato no entrega imágenes. `GpagoServiceVisual` resuelve: logo local por `idServicio` (`GpagoServiceLogos`, con procedencia en `docs/LOGOS_PROCEDENCIA.md`) → icono de la categoría documentada → iniciales. Hoy no hay logos registrados, así que se usan los dos últimos.
