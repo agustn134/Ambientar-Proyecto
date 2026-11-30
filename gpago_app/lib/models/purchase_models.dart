@@ -94,7 +94,7 @@ enum EstadoOperacionPago {
   reserved('RESERVED', 'Fondos reservados'),
   processing('PROCESSING', 'En proceso'),
   unknown('UNKNOWN', 'Resultado en verificación'),
-  captured('CAPTURED', 'Capturada'),
+  captured('CAPTURED', 'Pago confirmado'),
   failed('FAILED', 'Rechazada');
 
   const EstadoOperacionPago(this.apiValue, this.etiqueta);

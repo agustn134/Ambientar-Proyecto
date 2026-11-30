@@ -9,7 +9,7 @@ import {
   maskAccount,
 } from './api-client.mjs';
 import { WebSecureSessionStore } from './session-store.mjs';
-import { ENTORNOS, entornoDeBaseUrl } from './environments.mjs';
+import { entornoDeBaseUrl } from './environments.mjs';
 import { GpagoRegistroController } from './registro-controller.mjs';
 
 export class GpagoWebController {
@@ -92,6 +92,7 @@ export class GpagoWebController {
       detailError: null,
       selectedDetail: null,
       detailId: null, // id de pago cuando se muestra la página del comprobante
+      filtro: { estado: 'TODOS', desde: '', hasta: '' },
     };
 
     this.modal = null; // { kind: 'catalog-detail'|'history-detail' }
@@ -127,7 +128,7 @@ export class GpagoWebController {
     this.feedback = {
       tone: 'network',
       title: 'Sin conexión a Internet',
-      description: `No es posible ${actionLabel} sin conectividad HTTPS con el servidor GPago.`,
+      description: `No es posible ${actionLabel} sin conexión a Internet. Conéctate e intenta de nuevo.`,
     };
     this.#notify();
     return false;
@@ -144,7 +145,7 @@ export class GpagoWebController {
     this.#expulsarLocalmente({
       tone: 'pending',
       title: 'Sesión expirada',
-      description: 'Tu sesión Web venció por tiempo de seguridad. Inicia sesión nuevamente con tu correo y OTP.',
+      description: 'Tu sesión Web venció por tiempo de seguridad. Inicia sesión de nuevo con tu correo y un código de verificación.',
     });
     return false;
   }
@@ -209,6 +210,7 @@ export class GpagoWebController {
       detailError: null,
       selectedDetail: null,
       detailId: null,
+      filtro: { estado: 'TODOS', desde: '', hasta: '' },
     };
   }
 
@@ -243,18 +245,18 @@ export class GpagoWebController {
       return {
         tone: 'network',
         title: 'Sin conexión con GPago',
-        description: err.mensaje || 'Error de comunicación con el servidor.',
+        description: 'No pudimos comunicarnos con GPago. Revisa tu conexión e intenta de nuevo.',
       };
     }
     if (err?.esOtpExpirado) {
-      return { tone: 'pending', title: 'Código OTP expirado', description: err.mensaje };
+      return { tone: 'pending', title: 'El código de verificación venció', description: err.mensaje };
     }
     if (err?.statusCode === 429) {
       return { tone: 'pending', title: 'Límite de solicitudes alcanzado', description: err.mensaje };
     }
     const detail = err?.errores?.length
       ? err.errores.map((e) => e.mensaje).join(' ')
-      : err?.mensaje || 'Error inesperado del servidor.';
+      : err?.mensaje || 'Ocurrió un problema inesperado. Intenta de nuevo en unos momentos.';
     return { tone: 'rejected', title: fallbackTitle, description: detail };
   }
 
@@ -264,21 +266,6 @@ export class GpagoWebController {
 
   get esSimulacion() {
     return this.entorno === 'simulacion';
-  }
-
-  /** Cambia entre entornos conocidos (solo antes de iniciar sesión). */
-  seleccionarEntorno(id) {
-    if (this.stage === 'home' || this.isBusy) return false;
-    const def = ENTORNOS[id];
-    if (!def) return false;
-    if (this.entorno !== id) {
-      this.api.setBaseUrl(def.baseUrl);
-      this.desafio = null;
-      this.conflicto = null;
-      this.feedback = null;
-      this.#notify();
-    }
-    return true;
   }
 
   #bloquearSiSimulacion(accion) {
@@ -292,24 +279,8 @@ export class GpagoWebController {
     return true;
   }
 
-  async iniciarLogin({ correo, password, serverUrl = null, entorno = null }) {
+  async iniciarLogin({ correo, password }) {
     if (this.isBusy || !this.#requireOnline('iniciar sesión')) return;
-    if (entorno && !this.seleccionarEntorno(entorno)) return;
-    if (serverUrl && serverUrl.trim()) {
-      // Solo entornos conocidos o loopback de desarrollo: nunca un servidor arbitrario.
-      try {
-        const candidata = serverUrl.trim();
-        const destino = entornoDeBaseUrl(candidata);
-        if (destino === 'desconocido') {
-          throw new TypeError('Solo se admiten los entornos Principal, Simulación o loopback de desarrollo.');
-        }
-        this.api.setBaseUrl(candidata);
-      } catch (err) {
-        this.feedback = { tone: 'rejected', title: 'URL de servidor inválida', description: err.message };
-        this.#notify();
-        return;
-      }
-    }
     this.isBusy = true;
     this.feedback = null;
     this.sessionExpiredNotice = false;
@@ -327,7 +298,7 @@ export class GpagoWebController {
   }
 
   async verificarOtp(codigoOtp) {
-    if (this.isBusy || !this.desafio || !this.#requireOnline('verificar OTP')) return;
+    if (this.isBusy || !this.desafio || !this.#requireOnline('verificar el código')) return;
     this.isBusy = true;
     this.feedback = null;
     this.#notify();
@@ -372,8 +343,9 @@ export class GpagoWebController {
       this.desafio = await this.api.reenviarOtp({ desafioId: this.desafio.desafioId });
       this.feedback = {
         tone: 'success',
+        transient: true,
         title: 'Nuevo código enviado',
-        description: 'Enviamos un nuevo código OTP a tu correo registrado. El anterior quedó invalidado.',
+        description: 'Te enviamos un código de verificación a tu correo. El anterior ya no sirve.',
       };
     } catch (err) {
       this.feedback = this.#feedbackFromError(err, 'No fue posible reenviar el código');
@@ -464,8 +436,9 @@ export class GpagoWebController {
       await this.#cargarPerfilYCuentas(this.session.accessToken);
       this.feedback = {
         tone: 'success',
+        transient: true,
         title: 'Sesión verificada',
-        description: 'Tu sesión única en Web y el inventario de cuentas propias están vigentes.',
+        description: 'Tu sesión y tus cuentas están actualizadas.',
       };
     } catch (err) {
       await this.#handleApiError(err, 'No se pudo verificar la sesión');
@@ -499,8 +472,9 @@ export class GpagoWebController {
       this.sessionExpiredNotice = false;
       this.feedback = {
         tone: 'success',
+        transient: true,
         title: 'Sesión cerrada',
-        description: 'Tu sesión Web fue cerrada de forma segura y se limpió la memoria local.',
+        description: 'Cerraste tu sesión. Vuelve a ingresar cuando quieras.',
       };
       this.stage = 'login';
       this.activeTab = 'home';
@@ -598,8 +572,9 @@ export class GpagoWebController {
     this.loginEmailPrefill = correo;
     this.feedback = {
       tone: 'success',
+      transient: true,
       title: 'Cuenta creada',
-      description: 'Ya puedes iniciar sesión con tu correo y tu contraseña. Te enviaremos un código OTP.',
+      description: 'Ya puedes iniciar sesión. Te enviaremos un código de verificación a tu correo.',
     };
     this.stage = 'login';
     this.#notify();
@@ -683,7 +658,7 @@ export class GpagoWebController {
       this.catalog.productos = items;
       this.catalog.hasLoaded = true;
     } catch (err) {
-      if (await this.#handleApiError(err, 'No se pudo consultar el catálogo')) return;
+      if (await this.#handleApiError(err, 'No pudimos cargar los servicios')) return;
       this.catalog.error = this.#feedbackFromError(err, 'Catálogo no disponible');
     } finally {
       this.catalog.isLoading = false;
@@ -854,6 +829,7 @@ export class GpagoWebController {
     if (!(await this.verificarVigenciaLocal())) return;
     this.purchase.isSubmitting = true;
     this.purchase.error = null;
+    this.purchase.noRegistrada = false;
     this.#notify();
     try {
       const op = await this.api.crearPagoIdempotente({
@@ -863,7 +839,7 @@ export class GpagoWebController {
       });
       await this.#aplicarEstadoOperacion(op);
     } catch (err) {
-      if (await this.#handleApiError(err, 'No se pudo procesar el pago')) return;
+      if (await this.#handleApiError(err, 'No pudimos confirmar tu pago')) return;
       if (this.#esIncertidumbreComunicacion(err)) {
         this.purchase.error = this.#feedbackFromError(err, 'Comunicación incierta');
         this.purchase.outcomeKind = 'uncertain';
@@ -901,13 +877,27 @@ export class GpagoWebController {
           pagoId: this.purchase.operacion.id,
         });
         await this.#aplicarEstadoOperacion(op);
-      } else if (this.purchase.solicitudConfirmada && this.purchase.idempotencyKey) {
-        const op = await this.api.crearPagoIdempotente({
-          accessToken: this.session.accessToken,
-          idempotencyKey: this.purchase.idempotencyKey,
-          solicitud: this.purchase.solicitudConfirmada,
-        });
-        await this.#aplicarEstadoOperacion(op);
+      } else if (this.purchase.idempotencyKey) {
+        // Respuesta del POST perdida: se CONSULTA por la clave (GET). Nunca se vuelve a enviar la compra desde aquí.
+        try {
+          const op = await this.api.consultarPagoPorClave({
+            accessToken: this.session.accessToken,
+            idempotencyKey: this.purchase.idempotencyKey,
+          });
+          this.purchase.noRegistrada = false;
+          await this.#aplicarEstadoOperacion(op);
+        } catch (err) {
+          if (err?.statusCode === 404 && err?.codigo === 'RECURSO_NO_ENCONTRADO') {
+            this.purchase.noRegistrada = true;
+            this.purchase.error = {
+              tone: 'pending',
+              title: 'El servidor no registró la operación',
+              description: 'No hay una operación con esta clave, por lo que no se reservó ni cobró nada. Puedes confirmar de nuevo: se usa la misma clave y no se duplicará el pago.',
+            };
+          } else {
+            throw err;
+          }
+        }
       }
     } catch (err) {
       if (await this.#handleApiError(err, 'No se pudo consultar la operación')) return;
@@ -990,27 +980,48 @@ export class GpagoWebController {
     this.history.error = null;
     this.#notify();
     try {
+      const f = this.history.filtro;
       const res = await this.api.consultarHistorialPagos({
         accessToken: this.session.accessToken,
         page,
         size: this.history.size,
+        estado: f.estado && f.estado !== 'TODOS' ? f.estado : null,
+        desde: f.desde || null,
+        hasta: f.hasta || null,
       });
-      this.history.items = res.contenido.filter((c) => String(c.estado).toUpperCase() === 'CAPTURED');
+      this.history.items = res.contenido;
       this.history.page = res.page;
       this.history.totalElementos = res.totalElementos;
       this.history.totalPaginas = res.totalPaginas;
       this.history.hasLoaded = true;
     } catch (err) {
-      if (await this.#handleApiError(err, 'No se pudo consultar el historial')) return;
-      this.history.error = this.#feedbackFromError(err, 'No se pudo cargar el historial');
+      if (await this.#handleApiError(err, 'No pudimos cargar tu historial')) return;
+      this.history.error = this.#feedbackFromError(err, 'No pudimos cargar tu historial');
     } finally {
       this.history.isLoading = false;
       this.#notify();
     }
   }
 
+  /** Cambia el filtro del historial y recarga desde la primera página. */
+  async aplicarFiltroHistorial({ estado = 'TODOS', desde = '', hasta = '' } = {}) {
+    const validos = new Set(['TODOS', 'CAPTURED', 'FAILED', 'PENDIENTE']);
+    const f = {
+      estado: validos.has(estado) ? estado : 'TODOS',
+      desde: /^\d{4}-\d{2}-\d{2}$/.test(desde || '') ? desde : '',
+      hasta: /^\d{4}-\d{2}-\d{2}$/.test(hasta || '') ? hasta : '',
+    };
+    if (f.desde && f.hasta && f.desde > f.hasta) {
+      this.history.error = { tone: 'rejected', title: 'Rango de fechas no válido', description: 'La fecha inicial no puede ser posterior a la final.' };
+      this.#notify();
+      return;
+    }
+    this.history.filtro = f;
+    await this.cargarHistorial(0);
+  }
+
   async abrirDetalleHistorial(pagoId, { modal = true } = {}) {
-    const initial = this.history.items.find((i) => i.id === pagoId) || null;
+    const initial = this.history.items.find((i) => i.id === pagoId) || (this.history.selectedDetail?.id === pagoId ? this.history.selectedDetail : null);
     if (modal && !initial) return;
     if (!(await this.verificarVigenciaLocal())) return;
     if (this.#bloquearSiSimulacion('Consultar un comprobante')) return;

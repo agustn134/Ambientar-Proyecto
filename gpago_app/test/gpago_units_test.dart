@@ -490,7 +490,7 @@ void main() {
 
   group('Recuperación de pago incierto', () {
     test(
-      'sin UUID: repite POST con la MISMA clave y cuerpo; nunca una clave nueva',
+      'sin UUID: recupera por GET con la misma clave sin repetir el POST',
       () async {
         var intento = 0;
         final t = _Router((m, p, h) {
@@ -498,6 +498,10 @@ void main() {
             intento++;
             if (intento == 1) throw _timeout;
             return _ok(_op('UNKNOWN'), status: 202);
+          }
+          if (m == 'GET' && p == '/api/gestopago/pagos/por-clave') {
+            expect(h['Idempotency-Key'], 'clave-fija-0001');
+            return _ok(_op('UNKNOWN'));
           }
           return _rutaBase(m, p);
         });
@@ -509,7 +513,8 @@ void main() {
 
         await c.consultarEstadoORecuperar();
 
-        expect(t.postKeys, ['clave-fija-0001', 'clave-fija-0001']);
+        expect(t.postKeys, ['clave-fija-0001']);
+        expect(t.calls, contains('GET /api/gestopago/pagos/por-clave'));
         expect(c.idempotencyKey, claveOriginal);
         expect(c.operacion?.id, _opId);
         expect(c.outcomeKind, PurchaseOutcomeKind.pending); // UNKNOWN = pendiente

@@ -32,6 +32,12 @@ public class PagoController {
         var pago=pagos.crear(Long.parseLong(jwt.getSubject()),key,solicitud);
         return ResponseEntity.accepted().location(URI.create("/api/gestopago/pagos/"+pago.id())).body(pago);
     }
+    @GetMapping("/pagos/por-clave")
+    @Operation(summary="Recuperar tu operación con la clave de idempotencia (solo lectura)",
+            description="Para cuando el cliente perdió la respuesta del POST. No crea ni envía nada: devuelve la operación propia asociada a la clave o 404 si nunca se registró.")
+    public Pago porClave(@AuthenticationPrincipal Jwt jwt,@RequestHeader("Idempotency-Key") String key){
+        return pagos.consultarPorClave(Long.parseLong(jwt.getSubject()),key);
+    }
     @GetMapping("/pagos/{id}")
     @Operation(summary="Consultar estado financiero de tu operación")
     public Pago consultar(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id){return pagos.consultar(Long.parseLong(jwt.getSubject()),id);}

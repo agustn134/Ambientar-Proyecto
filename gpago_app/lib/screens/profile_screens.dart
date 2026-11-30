@@ -146,12 +146,12 @@ class ProfileView extends StatelessWidget {
                 title: 'DATOS DE LA CUENTA',
                 children: [
                   GpagoSettingsTile(
-                    icon: Icons.badge_outlined,
+                    icon: Icons.badge_rounded,
                     title: 'Rol',
                     trailing: Text(perfil.rol, style: GpagoTokens.bodyStyle),
                   ),
                   GpagoSettingsTile(
-                    icon: Icons.verified_outlined,
+                    icon: Icons.verified_rounded,
                     title: 'Estatus del cliente',
                     trailing: Text(estatus, style: GpagoTokens.bodyStyle),
                   ),
@@ -216,7 +216,7 @@ class ProfileView extends StatelessWidget {
           Row(
             children: [
               const GpagoIconTile(
-                icon: Icons.account_balance_wallet_outlined,
+                icon: Icons.account_balance_wallet_rounded,
                 size: 40,
               ),
               const SizedBox(width: 12),

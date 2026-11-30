@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { parseRoute, pathFor, sanitizarNext, resolverRuta, esRutaProtegida } from '../router.mjs';
 import { entornoDeBaseUrl, resolverBaseUrlInicial, SIMULACION_BASE_URL, PRINCIPAL_BASE_URL } from '../environments.mjs';
-import { GpagoWebApiClient } from '../api-client.mjs';
+import { GpagoWebApiClient, normalizarOperacionHistorial } from '../api-client.mjs';
 import { Validadores, clasificarErrorRegistro } from '../registro.mjs';
 import { GpagoRegistroController } from '../registro-controller.mjs';
 import { isAppNavigation } from '../sw.js';
@@ -41,7 +41,10 @@ test('Entornos: principal vs simulación; ?apiBase solo en loopback', () => {
   assert.equal(entornoDeBaseUrl(SIMULACION_BASE_URL), 'simulacion');
   assert.equal(entornoDeBaseUrl('https://otro.example'), 'desconocido');
   assert.equal(resolverBaseUrlInicial({ search: '', hostname: 'gpago.example' }).entorno, 'principal');
-  assert.equal(resolverBaseUrlInicial({ search: '?entorno=simulacion', hostname: 'gpago.example' }).baseUrl, SIMULACION_BASE_URL);
+  // El entorno lo fija el despliegue; la URL ya no puede cambiarlo.
+  assert.equal(resolverBaseUrlInicial({ search: '?entorno=simulacion', hostname: 'gpago.example' }).baseUrl, PRINCIPAL_BASE_URL);
+  assert.equal(resolverBaseUrlInicial({ search: '', hostname: 'gpago.example', entornoConfigurado: 'simulacion' }).baseUrl, SIMULACION_BASE_URL);
+  assert.equal(resolverBaseUrlInicial({ search: '', hostname: 'gpago.example', entornoConfigurado: 'otro' }).entorno, 'principal');
   const ext = resolverBaseUrlInicial({ search: '?apiBase=https://evil.example', hostname: 'gpago.example' });
   assert.equal(ext.baseUrl, PRINCIPAL_BASE_URL);
   assert.equal(ext.ignorada, 'apiBase');
@@ -101,4 +104,110 @@ test('Servidor: refresco en rutas de la app devuelve index.html; archivos inexis
 
 test('SW: navegaciones de la app se reconocen como tales', () => {
   assert.equal(typeof isAppNavigation, 'function');
+});
+
+function envelope(datos, status = 200, codigo = 'EXITO') {
+  return {
+    status,
+    async text() {
+      return JSON.stringify({ timestamp: '2026-11-30T12:00:00', status, codigo, mensaje: codigo, path: '/x', datos, errores: [] });
+    },
+    headers: { get: () => 'application/json' },
+  };
+}
+
+test('Historial: el cliente pide filtros al servidor, conserva todos los estados y no propaga datos crudos', async () => {
+  const urls = [];
+  const api = new GpagoWebApiClient({
+    baseUrl: 'https://api.gpago.local',
+    fetchImpl: async (url) => {
+      urls.push(String(url));
+      return envelope({
+        contenido: [
+          { id: 'a', estado: 'FAILED', leyenda: 'Constancia de intento — no acredita un pago', folioProveedorIdTx: '  ', payload: 'SECRETO', respuestaProveedor: '<RESPONSE/>' },
+          { id: 'b', estado: 'unknown', requiereRevisionManual: true },
+        ],
+        page: 0, size: 10, totalElementos: 2, totalPaginas: 1,
+      });
+    },
+  });
+  const res = await api.consultarHistorialPagos({ accessToken: 't', page: 0, size: 10, estado: 'PENDIENTE', desde: '2026-11-01', hasta: '2026-11-30' });
+  assert.match(urls[0], /\/api\/gestopago\/pagos\/historial\?page=0&size=10&estado=PENDIENTE&desde=2026-11-01&hasta=2026-11-30$/);
+  assert.equal(res.contenido.length, 2);
+  assert.equal(res.contenido[0].folioExternoDisponible, null, 'folio vacío no se inventa');
+  assert.equal(res.contenido[1].estado, 'UNKNOWN');
+  assert.equal(res.contenido[1].requiereRevisionManual, true);
+  assert.ok(!JSON.stringify(res).includes('SECRETO') && !JSON.stringify(res).includes('RESPONSE'));
+  assert.equal(normalizarOperacionHistorial({ estado: 'captured', folioProveedorIdTx: ' 77 ' }).folioExternoDisponible, '77');
+});
+
+test('Recuperación: consultarPagoPorClave es un GET con Idempotency-Key y sin cuerpo (no repite la compra)', async () => {
+  const llamadas = [];
+  const api = new GpagoWebApiClient({
+    baseUrl: 'https://api.gpago.local',
+    fetchImpl: async (url, init) => {
+      llamadas.push({ url: String(url), method: init?.method, body: init?.body, key: init?.headers?.['Idempotency-Key'] });
+      return envelope({ id: 'u1', estado: 'UNKNOWN', monto: 40 });
+    },
+  });
+  const op = await api.consultarPagoPorClave({ accessToken: 't', idempotencyKey: 'clave-0123456789' });
+  assert.equal(op.estado, 'UNKNOWN');
+  assert.equal(llamadas.length, 1);
+  assert.match(llamadas[0].url, /\/api\/gestopago\/pagos\/por-clave$/);
+  assert.equal(llamadas[0].method, 'GET');
+  assert.ok(!llamadas[0].body);
+  assert.equal(llamadas[0].key, 'clave-0123456789');
+});
+
+test('Interfaz pública sin controles técnicos ni Swagger; OTP sin jerga', async () => {
+  const { readFileSync } = await import('node:fs');
+  const dir = new URL('../', import.meta.url);
+  for (const f of ['views.mjs', 'views-auth.mjs', 'index.html', 'ui.mjs']) {
+    const src = readFileSync(new URL(f, dir), 'utf8');
+    assert.doesNotMatch(src, /swagger/i, `${f} no debe enlazar Swagger`);
+    assert.doesNotMatch(src, /name="entorno"|apiBase|serverUrl|URL del servidor/i, `${f} no debe exponer selector ni URL`);
+  }
+  const auth = readFileSync(new URL('views-auth.mjs', dir), 'utf8');
+  assert.doesNotMatch(auth, /Código OTP|código OTP/);
+  assert.match(auth, /Código de verificación/);
+});
+
+test('Toaster: avisos temporales accesibles, sin duplicados y con límite', async () => {
+  const { createToaster } = await import('../ui.mjs');
+  const mk = () => {
+    const children = [];
+    const el = { children, dataset: {}, get firstElementChild() { return children[0]; }, appendChild(c) { children.push(c); },
+      remove() { /* noop */ } };
+    return el;
+  };
+  const region = mk();
+  const doc = { getElementById: () => region, createElement: () => {
+    const e = { dataset: {}, className: '', innerHTML: '', querySelector: () => ({ addEventListener() {} }),
+      remove() { const i = region.children.indexOf(e); if (i >= 0) region.children.splice(i, 1); } };
+    return e; } };
+  const timers = [];
+  const win = { setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimeout() {} };
+  const t = createToaster(doc, win, { max: 2, duration: 1234 });
+  const a = t.show({ message: 'Código enviado' });
+  assert.equal(a.className, 'toast toast-success');
+  assert.match(a.innerHTML, /sr-only/);
+  assert.match(a.innerHTML, /aria-label="Cerrar aviso"/);
+  assert.equal(t.show({ message: 'Código enviado' }), a, 'sin duplicados');
+  t.show({ message: 'Datos actualizados' });
+  t.show({ message: 'Otro' });
+  assert.equal(region.children.length, 2, 'respeta el máximo');
+  assert.equal(timers[0].ms, 1234);
+  timers.at(-1).fn();
+  assert.equal(region.children.length, 1, 'se retira al vencer');
+});
+
+test('Errores y avisos persistentes: banner con icono y texto; las confirmaciones breves no lo son', async () => {
+  const { renderBanner } = await import('../ui.mjs');
+  const pend = renderBanner({ tone: 'pending', title: 'Pendiente de confirmación', description: 'Aún no hay confirmación del pago.' });
+  assert.match(pend, /role="status"/);
+  assert.match(pend, /<svg/);
+  assert.match(pend, /Pendiente: /);
+  const err = renderBanner({ tone: 'rejected', title: 'x', description: 'y' });
+  assert.match(err, /role="alert"/);
+  assert.equal(renderBanner({ tone: 'success', transient: true, title: 'Código enviado', description: '' }), '');
 });

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../widgets/gpago_motion.dart';
+import '../widgets/gpago_notifier.dart';
 import '../controllers/purchase_controller.dart';
 import '../models/auth_models.dart';
 import '../models/catalog_models.dart';
@@ -23,6 +24,7 @@ class PurchaseFlowScreen extends StatefulWidget {
     this.onBalanceUpdated,
     this.controller,
     this.onGoHome,
+    this.onGoHistory,
   });
 
   final GpagoApiClient apiClient;
@@ -35,6 +37,9 @@ class PurchaseFlowScreen extends StatefulWidget {
 
   /// Se invoca después de cerrar el flujo cuando la persona elige "Ir a Inicio".
   final VoidCallback? onGoHome;
+
+  /// Cierra el flujo y abre el historial, donde queda la operación persistida y su constancia.
+  final VoidCallback? onGoHistory;
 
   @override
   State<PurchaseFlowScreen> createState() => _PurchaseFlowScreenState();
@@ -94,9 +99,7 @@ class _PurchaseFlowScreenState extends State<PurchaseFlowScreen> {
   ) async {
     await Clipboard.setData(ClipboardData(text: valor));
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$etiqueta copiado al portapapeles')),
-    );
+    GpagoNotifierScope.of(context).success('$etiqueta copiado');
   }
 
   void _cerrar() => Navigator.of(context).pop();
@@ -104,6 +107,11 @@ class _PurchaseFlowScreenState extends State<PurchaseFlowScreen> {
   void _irAInicio() {
     Navigator.of(context).pop();
     widget.onGoHome?.call();
+  }
+
+  void _irAHistorial() {
+    Navigator.of(context).pop();
+    widget.onGoHistory?.call();
   }
 
   @override
@@ -118,13 +126,9 @@ class _PurchaseFlowScreenState extends State<PurchaseFlowScreen> {
           onPopInvokedWithResult: (didPop, _) {
             if (didPop) return;
             if (bloqueado) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text(
-                    'Espera a que termine la operación en curso.',
-                  ),
-                ),
-              );
+              GpagoNotifierScope.of(
+                context,
+              ).info('Espera a que termine la operación en curso.');
               return;
             }
             if (ctrl.stage == PurchaseFlowStage.review) {
@@ -199,7 +203,7 @@ class _PurchaseFlowScreenState extends State<PurchaseFlowScreen> {
                         PurchaseFlowStage.result => _ResultStep(
                           controller: ctrl,
                           onCopyUuid: (id) =>
-                              _copiarTexto(context, id, 'UUID de operación'),
+                              _copiarTexto(context, id, 'Folio de seguimiento'),
                           onCopyIdempotency: (k) =>
                               _copiarTexto(context, k, 'Clave de idempotencia'),
                           onClose: () => Navigator.of(context).pop(),
@@ -207,14 +211,23 @@ class _PurchaseFlowScreenState extends State<PurchaseFlowScreen> {
                       },
                       ),
                       const SizedBox(height: 12),
-                      if (ctrl.stage == PurchaseFlowStage.result)
+                      if (ctrl.stage == PurchaseFlowStage.result) ...[
+                        if (ctrl.operacion != null && widget.onGoHistory != null) ...[
+                          ElevatedButton.icon(
+                            key: const Key('purchase_go_history_button'),
+                            onPressed: bloqueado ? null : _irAHistorial,
+                            icon: const Icon(Icons.receipt_long_rounded),
+                            label: const Text('Ver en historial y constancia'),
+                          ),
+                          const SizedBox(height: 8),
+                        ],
                         OutlinedButton.icon(
                           key: const Key('purchase_go_home_button'),
                           onPressed: bloqueado ? null : _irAInicio,
                           icon: const Icon(Icons.home_rounded),
                           label: const Text('Ir a Inicio'),
-                        )
-                      else
+                        ),
+                      ] else
                         TextButton.icon(
                           key: const Key('purchase_cancel_button'),
                           onPressed: bloqueado ? null : _cerrar,
@@ -290,7 +303,7 @@ class _CaptureStep extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: const Icon(
-                    Icons.receipt_long_outlined,
+                    Icons.receipt_long_rounded,
                     color: GpagoTokens.primary,
                   ),
                 ),
@@ -568,7 +581,7 @@ class _PurchaseStepIndicator extends StatelessWidget {
                     ),
                   ),
                   child: i < current
-                      ? const Icon(Icons.check, size: 16, color: Colors.white)
+                      ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
                       : Text(
                           '${i + 1}',
                           style: TextStyle(
@@ -725,7 +738,7 @@ class _ReviewStep extends StatelessWidget {
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: const Icon(
-                        Icons.verified_user_outlined,
+                        Icons.verified_user_rounded,
                         color: GpagoTokens.primary,
                       ),
                     ),
@@ -817,7 +830,7 @@ class _ReviewStep extends StatelessWidget {
                   child: Row(
                     children: [
                       const Icon(
-                        Icons.fingerprint,
+                        Icons.fingerprint_rounded,
                         size: 20,
                         color: GpagoTokens.primary,
                       ),
@@ -845,7 +858,7 @@ class _ReviewStep extends StatelessWidget {
                       IconButton(
                         tooltip: 'Copiar clave',
                         onPressed: () => onCopyKey(key),
-                        icon: const Icon(Icons.copy, size: 18),
+                        icon: const Icon(Icons.copy_rounded, size: 18),
                       ),
                     ],
                   ),
@@ -865,7 +878,7 @@ class _ReviewStep extends StatelessWidget {
                             color: Colors.white,
                           ),
                         )
-                      : const Icon(Icons.lock_outline),
+                      : const Icon(Icons.lock_outline_rounded),
                   label: Text(
                     controller.isSubmittingPayment
                         ? 'Enviando operación segura...'
@@ -979,7 +992,7 @@ class _CapturedReceiptCard extends StatelessWidget {
           Row(
             children: [
               const Icon(
-                Icons.check_circle,
+                Icons.check_circle_rounded,
                 color: GpagoTokens.successInk,
                 size: 28,
               ),
@@ -989,13 +1002,13 @@ class _CapturedReceiptCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Pago aplicado',
+                      'Pago confirmado',
                       style: GpagoTokens.subtitleStyle.copyWith(
                         color: GpagoTokens.successInk,
                       ),
                     ),
                     const Text(
-                      'Estado confirmado en servidor: CAPTURED',
+                      'El servidor confirmó tu pago',
                       style: TextStyle(
                         fontSize: 13,
                         color: GpagoTokens.successInk,
@@ -1030,14 +1043,14 @@ class _CapturedReceiptCard extends StatelessWidget {
                   children: [
                     const Expanded(
                       child: Text(
-                        'UUID de operación (servidor)',
+                        'Folio de seguimiento',
                         style: GpagoTokens.helpStyle,
                       ),
                     ),
                     TextButton.icon(
                       key: const Key('purchase_copy_uuid_button'),
                       onPressed: () => onCopyUuid(operacion.id),
-                      icon: const Icon(Icons.copy, size: 16),
+                      icon: const Icon(Icons.copy_rounded, size: 16),
                       label: const Text('Copiar'),
                     ),
                   ],
@@ -1122,7 +1135,7 @@ class _PendingOutcomeCard extends StatelessWidget {
           Row(
             children: [
               const Icon(
-                Icons.schedule,
+                Icons.schedule_rounded,
                 color: GpagoTokens.pendingInk,
                 size: 28,
               ),
@@ -1164,7 +1177,7 @@ class _PendingOutcomeCard extends StatelessWidget {
               child: const Row(
                 children: [
                   Icon(
-                    Icons.manage_search,
+                    Icons.manage_search_rounded,
                     size: 18,
                     color: GpagoTokens.pendingInk,
                   ),
@@ -1203,13 +1216,13 @@ class _PendingOutcomeCard extends StatelessWidget {
                   children: [
                     const Expanded(
                       child: Text(
-                        'UUID de operación',
+                        'Folio de seguimiento',
                         style: GpagoTokens.helpStyle,
                       ),
                     ),
                     TextButton.icon(
                       onPressed: () => onCopyUuid(operacion.id),
-                      icon: const Icon(Icons.copy, size: 16),
+                      icon: const Icon(Icons.copy_rounded, size: 16),
                       label: const Text('Copiar'),
                     ),
                   ],
@@ -1220,7 +1233,7 @@ class _PendingOutcomeCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 10),
                 const Text(
-                  'Esta respuesta NO acredita una venta aplicada. No realices un nuevo pago; consulta el estado de este UUID.',
+                  'Esta respuesta NO acredita una venta aplicada. No realices un nuevo pago; consulta el estado de esta operación.',
                   style: GpagoTokens.helpStyle,
                 ),
                 const SizedBox(height: 6),
@@ -1247,7 +1260,7 @@ class _PendingOutcomeCard extends StatelessWidget {
             onPressed: (controller.isBusy || !controller.canPollMore)
                 ? null
                 : controller.consultarEstadoORecuperar,
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(Icons.refresh_rounded),
             label: Text(
               controller.canPollMore
                   ? 'Consultar estado actual'
@@ -1261,7 +1274,7 @@ class _PendingOutcomeCard extends StatelessWidget {
               onPressed: controller.isBusy
                   ? null
                   : controller.conciliarOperacionUnknown,
-              icon: const Icon(Icons.sync),
+              icon: const Icon(Icons.sync_rounded),
               label: const Text('Conciliar operación UNKNOWN'),
             ),
             const SizedBox(height: 6),
@@ -1317,7 +1330,7 @@ class _RejectedOutcomeCard extends StatelessWidget {
         children: [
           const Row(
             children: [
-              Icon(Icons.block, color: GpagoTokens.rejectedInk, size: 28),
+              Icon(Icons.block_rounded, color: GpagoTokens.rejectedInk, size: 28),
               SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -1365,7 +1378,7 @@ class _RejectedOutcomeCard extends StatelessWidget {
                 Text(detalle, style: GpagoTokens.bodyStyle),
                 if (operacion != null) ...[
                   const SizedBox(height: 12),
-                  const Text('UUID de operación', style: GpagoTokens.helpStyle),
+                  const Text('Folio de seguimiento', style: GpagoTokens.helpStyle),
                   SelectableText(operacion!.id, style: GpagoTokens.folioStyle),
                 ],
                 const SizedBox(height: 12),
@@ -1433,7 +1446,7 @@ class _UncertainOutcomeCard extends StatelessWidget {
           const Row(
             children: [
               Icon(
-                Icons.wifi_off_outlined,
+                Icons.wifi_off_rounded,
                 color: GpagoTokens.networkInk,
                 size: 28,
               ),
@@ -1485,9 +1498,11 @@ class _UncertainOutcomeCard extends StatelessWidget {
                 ),
                 if (operacion == null) ...[
                   const SizedBox(height: 8),
-                  const Text(
-                    'Aún no tenemos el identificador de la operación. El servidor no ofrece una consulta por clave: la recuperación repite la misma solicitud con la misma clave. Si la original sí llegó, devuelve esa operación; si nunca llegó, se registra ahora por primera vez.',
-                    key: Key('purchase_recover_explanation'),
+                  Text(
+                    controller.operacionNoRegistrada
+                        ? 'El servidor no tiene ninguna operación con esta clave: no se reservó ni cobró nada. Puedes confirmar de nuevo; se usa la misma clave y el pago no se duplicará.'
+                        : 'Aún no tenemos el identificador de la operación. «Consultar estado» solo consulta al servidor con tu clave; no vuelve a enviar el pago.',
+                    key: const Key('purchase_recover_explanation'),
                     style: GpagoTokens.helpStyle,
                   ),
                 ],
@@ -1498,13 +1513,13 @@ class _UncertainOutcomeCard extends StatelessWidget {
                     children: [
                       const Expanded(
                         child: Text(
-                          'Idempotency-Key conservada',
+                          'Clave de la operación conservada',
                           style: GpagoTokens.helpStyle,
                         ),
                       ),
                       TextButton.icon(
                         onPressed: () => onCopyIdempotency(idempotencyKey!),
-                        icon: const Icon(Icons.copy, size: 16),
+                        icon: const Icon(Icons.copy_rounded, size: 16),
                         label: const Text('Copiar'),
                       ),
                     ],
@@ -1517,7 +1532,7 @@ class _UncertainOutcomeCard extends StatelessWidget {
                 ],
                 if (operacion != null) ...[
                   const SizedBox(height: 10),
-                  const Text('UUID registrado', style: GpagoTokens.helpStyle),
+                  const Text('Folio registrado', style: GpagoTokens.helpStyle),
                   SelectableText(operacion!.id, style: GpagoTokens.folioStyle),
                 ],
                 if (solicitud != null) ...[
@@ -1531,18 +1546,24 @@ class _UncertainOutcomeCard extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
-          ElevatedButton.icon(
-            key: const Key('purchase_recover_button'),
-            onPressed: controller.isBusy
-                ? null
-                : controller.consultarEstadoORecuperar,
-            icon: const Icon(Icons.refresh),
-            label: Text(
-              operacion != null
-                  ? 'Consultar estado por UUID'
-                  : 'Recuperar con la misma clave',
+          if (operacion == null && controller.operacionNoRegistrada)
+            ElevatedButton.icon(
+              key: const Key('purchase_retry_same_key_button'),
+              onPressed: (controller.isBusy || controller.isSubmittingPayment)
+                  ? null
+                  : controller.confirmarYEnviarPago,
+              icon: const Icon(Icons.send_rounded),
+              label: const Text('Confirmar de nuevo (misma clave)'),
+            )
+          else
+            ElevatedButton.icon(
+              key: const Key('purchase_recover_button'),
+              onPressed: controller.isBusy
+                  ? null
+                  : controller.consultarEstadoORecuperar,
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('Consultar estado'),
             ),
-          ),
           const SizedBox(height: 10),
           OutlinedButton(
             key: const Key('purchase_back_to_catalog_button'),

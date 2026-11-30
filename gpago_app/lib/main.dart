@@ -6,6 +6,7 @@ import 'screens/auth_screens.dart';
 import 'services/gpago_api_client.dart';
 import 'services/session_storage.dart';
 import 'theme/gpago_theme.dart';
+import 'widgets/gpago_notifier.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -34,6 +35,7 @@ class GPagoApp extends StatefulWidget {
 class _GPagoAppState extends State<GPagoApp> {
   late final AuthController _controller;
   late final bool _ownsController;
+  final GpagoNotifier _notifier = GpagoNotifier();
 
   @override
   void initState() {
@@ -55,6 +57,7 @@ class _GPagoAppState extends State<GPagoApp> {
 
   @override
   void dispose() {
+    _notifier.dismissAll();
     if (_ownsController) {
       _controller.dispose();
     }
@@ -66,6 +69,10 @@ class _GPagoAppState extends State<GPagoApp> {
     return MaterialApp(
       title: 'GPago',
       theme: GpagoTokens.lightTheme(),
+      builder: (context, child) => GpagoNotifierScope(
+        notifier: _notifier,
+        child: _notifier.host(child: child ?? const SizedBox.shrink()),
+      ),
       home: AnimatedBuilder(
         animation: _controller,
         builder: (context, _) {

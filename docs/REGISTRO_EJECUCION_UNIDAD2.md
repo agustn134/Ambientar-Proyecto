@@ -317,3 +317,37 @@ Tipografía y métricas verificadas en el sistema:
 
 - Desplegar `frontend_web/` tras origen HTTPS con certificado válido para comprobar el prompt nativo de instalación PWA en Chrome/Edge de escritorio y móvil (los navegadores bloquean `beforeinstallprompt` fuera de `https://` o `localhost`).
 - Ejecutar las suites Gradle dependientes de PostgreSQL 17 real (`POSTGRES_TEST_URL`) y probar el flujo financiero live únicamente en ambiente autorizado sin cargo (`GestoPagoLiveGuard`).
+
+## 2026-11-30 · Flujo de compra con comunicación real y historial completo
+
+Alcance (solo local; sin push, PR, merge ni despliegue; flags y secretos desplegados intactos).
+
+**Implementado**
+- Migración `V15__historial_referencia_enmascarada.sql`; referencia enmascarada guardada al reservar.
+- Historial con todos los estados, filtros (`estado`, `desde`, `hasta`), paginación, detalle y leyendas por estado (`HistorialPagoRepository`, `HistorialPagoController`, `PagoDtos`).
+- `GET /api/gestopago/pagos/por-clave` (solo lectura) y su uso en Web y Flutter en lugar de reenviar el `POST`.
+- Logs del worker sin datos sensibles: inicio, fin, duración y fallo previo al envío.
+- Se reutilizó el motor existente (reserva, idempotencia por cliente+huella, outbox, `sendTx`/`confirmTx`, conciliación); no se duplicó.
+
+**Verificado con pruebas controladas**
+- Node: `node --test frontend_web/tests/*.test.mjs` (13 pruebas) pasan.
+- Escritas pero NO ejecutadas en este entorno (sin Gradle, Java 21, PostgreSQL ni Flutter SDK): `HistorialPagosIntegrationTest`, `PagoHttpYMigracionesTest`, `PagoRealAplicacionTest` (requiere `POSTGRES_TEST_URL`) y `gpago_app/test/widget_test.dart`. Deben correrse antes de dar por aprobado el cambio.
+
+**Pendiente de acreditar con GestoPago real**
+- Respuestas reales de `sendTx`/`confirmTx`, comportamiento tras timeout y conciliación en la ventana 62 s–24 h. Ninguna llamada externa se ejecutó.
+
+**Configuración necesaria para habilitarlo (no aplicada)**
+- Perfil `live` o `prod` sin `simulacion`; `GESTOPAGO_PAYMENT_ENABLED=true` y `GESTOPAGO_REFERENCE_ENABLED=true`.
+- Secretos distintos y válidos: `GESTOPAGO_CRYPTO_SECRET_BASE64` (32 bytes), `GESTOPAGO_CRYPTO_IV_BASE64` (16), `GESTOPAGO_PAYMENT_STORAGE_KEY_BASE64` (32), `GESTOPAGO_TOKEN_CACHE_KEY_BASE64` (32), `GESTOPAGO_PASSWORD` y `GESTOPAGO_UNIDAD` (3–25 caracteres).
+- URLs `https://gestopago.portalventas.net` para auth y servicio (`GestoPagoLiveGuard` rechaza otras). `GESTOPAGO_WORKER_ENABLED` (por defecto true).
+- Autorización del proveedor de un escenario sin cargo antes de cualquier prueba real.
+
+### Verificación local posterior — 30 de noviembre de 2026
+
+- `node --test frontend_web/tests/*.test.mjs`: 16 pruebas aprobadas.
+- `flutter pub get`: dependencia `my_toastify` 2.0.0 resuelta y lockfile actualizado.
+- `flutter analyze`: sin incidencias.
+- Flutter: 99 casos verificados. La suite aprobó 98 y detectó un fixture de recuperación obsoleto; tras corregirlo, el caso M3 pasó en una ejecución específica. También se corrigieron la prueba unitaria que aún esperaba reenviar POST y el desplazamiento necesario para comprobar el intento fallido en el historial.
+- Gradle con JDK 21: `test` terminó con BUILD SUCCESSFUL; 220 casos descubiertos, 151 ejecutados sin fallos y 69 omitidos. Se actualizó la expectativa de migraciones a V1–V15.
+- Los casos omitidos no acreditan integración PostgreSQL ni comunicación externa. No se realizaron pagos ni llamadas reales a GestoPago.
+- Esta verificación no implementa el nuevo fondeo administrativo del EJECUTIVO y no modifica servicios desplegados.

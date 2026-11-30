@@ -99,11 +99,7 @@ body {
   width: 24px;
   height: 24px;
   flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  fill: currentColor;
 }
 
 .icon-sm {
@@ -735,9 +731,10 @@ select.input-control {
 
 /* ---------- Estados (icono + texto, nunca solo color) ---------- */
 .status-banner {
-  border-radius: var(--radius-control);
+  border-radius: 8px;
   padding: var(--space-md) var(--space-lg);
-  border: 1px solid transparent;
+  border: 0;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
 }
 
 .status-header {
@@ -915,6 +912,16 @@ select.input-control {
 .badge-success {
   background: var(--success-bg);
   color: var(--success-ink);
+}
+
+.badge-rejected {
+  background: var(--rejected-bg);
+  color: var(--rejected-ink);
+}
+
+.badge-network {
+  background: var(--network-bg);
+  color: var(--network-ink);
 }
 
 .badge-pending {
@@ -1154,4 +1161,83 @@ select.input-control {
   .app-frame[data-auth='true'] .app-content {
     padding: 0;
   }
+}
+
+.field-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-md);
+}
+
+@media (min-width: 600px) {
+  .field-row {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* ---------- Toasts: avisos temporales y discretos ---------- */
+.toast-region {
+  position: fixed;
+  top: var(--space-md);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  width: min(420px, calc(100vw - 2 * var(--space-md)));
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink, #0F172A);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+  pointer-events: auto;
+  animation: toast-in 160ms ease-out;
+}
+
+.toast p {
+  margin: 0;
+  flex: 1;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.toast-success { background: var(--success-bg); color: var(--success-ink); }
+.toast-error { background: #FEF2F2; color: #991B1B; }
+.toast-warning { background: #FFFBEB; color: #92400E; }
+.toast-info { background: #EFF6FF; color: #1E40AF; }
+
+.toast-close {
+  min-width: 32px;
+  min-height: 32px;
+  margin: -6px -6px -6px 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.toast-close:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast { animation: none; }
 }

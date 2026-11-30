@@ -23,3 +23,12 @@ Estado verificado: **el frontend no tiene alojamiento público configurado** (el
 ## Límites
 - JWT solo en memoria: al refrescar hay que iniciar sesión de nuevo (decisión de seguridad).
 - Instalabilidad y flujo de actualización del SW requieren navegador + HTTPS; no verificados aquí.
+
+## Entorno (principal o simulación)
+
+La interfaz pública ya no ofrece selector de entorno, campo de URL ni enlaces a Swagger. El entorno lo fija cada despliegue:
+
+- `GPAGO_ENTORNO=principal` (predeterminado) apunta al backend principal.
+- `GPAGO_ENTORNO=simulacion` apunta al backend de simulación y muestra el aviso de dinero ficticio.
+
+Es una variable del **servidor** (`server.mjs`): al servir `index.html` rellena `<meta name="gpago-entorno">`. Un hosting puramente estático no puede leer variables de entorno en ejecución; allí el valor queda en `principal`. Para la simulación, crea un servicio web aparte con `GPAGO_ENTORNO=simulacion`. En desarrollo local, `?apiBase=` sigue aceptándose solo desde loopback.
