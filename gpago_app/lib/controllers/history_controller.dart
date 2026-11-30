@@ -3,6 +3,18 @@ import '../models/auth_models.dart';
 import '../models/history_models.dart';
 import '../services/gpago_api_client.dart';
 
+/// Filtro de estado del historial; `apiValue` es el valor que acepta el servidor (null = todas).
+enum FiltroEstadoHistorial {
+  todas('Todas', null),
+  pagadas('Pagadas', 'CAPTURED'),
+  rechazadas('Rechazadas', 'FAILED'),
+  pendientes('Pendientes', 'PENDIENTE');
+
+  const FiltroEstadoHistorial(this.etiqueta, this.apiValue);
+  final String etiqueta;
+  final String? apiValue;
+}
+
 class HistoryController extends ChangeNotifier {
   HistoryController({required GpagoApiClient apiClient, this.pageSize = 10})
     : _api = apiClient;
@@ -21,6 +33,9 @@ class HistoryController extends ChangeNotifier {
   GpagoApiException? _error;
   GpagoApiException? _detailError;
   String _searchQuery = '';
+  FiltroEstadoHistorial _filtroEstado = FiltroEstadoHistorial.todas;
+  DateTime? _desde;
+  DateTime? _hasta;
 
   bool get isLoading => _isLoading;
   bool get hasLoadedOnce => _hasLoadedOnce;
@@ -34,6 +49,27 @@ class HistoryController extends ChangeNotifier {
   GpagoApiException? get detailError => _detailError;
 
   String get searchQuery => _searchQuery;
+  FiltroEstadoHistorial get filtroEstado => _filtroEstado;
+  DateTime? get desde => _desde;
+  DateTime? get hasta => _hasta;
+
+  static String _fechaApi(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  /// Cambia filtros; el llamador debe recargar desde la página 0 con [cargarPagina].
+  /// Devuelve false si el rango de fechas es inválido (desde posterior a hasta).
+  bool aplicarFiltros({
+    required FiltroEstadoHistorial estado,
+    DateTime? desde,
+    DateTime? hasta,
+  }) {
+    if (desde != null && hasta != null && desde.isAfter(hasta)) return false;
+    _filtroEstado = estado;
+    _desde = desde;
+    _hasta = hasta;
+    notifyListeners();
+    return true;
+  }
 
   /// Filtro local sobre la página cargada (producto, servicio, folio o monto).
   List<ComprobanteHistorialDto> get itemsFiltrados {
@@ -71,8 +107,11 @@ class HistoryController extends ChangeNotifier {
         accessToken: accessToken,
         page: page,
         size: pageSize,
+        estado: _filtroEstado.apiValue,
+        desde: _desde != null ? _fechaApi(_desde!) : null,
+        hasta: _hasta != null ? _fechaApi(_hasta!) : null,
       );
-      _items = result.contenido.where((c) => c.esCapturada).toList();
+      _items = result.contenido;
       _currentPage = result.page;
       _totalElementos = result.totalElementos;
       _totalPaginas = result.totalPaginas;
@@ -131,6 +170,9 @@ class HistoryController extends ChangeNotifier {
     _error = null;
     _detailError = null;
     _searchQuery = '';
+    _filtroEstado = FiltroEstadoHistorial.todas;
+    _desde = null;
+    _hasta = null;
     notifyListeners();
   }
 }

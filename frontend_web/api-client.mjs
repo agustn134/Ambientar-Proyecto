@@ -166,6 +166,30 @@ export function agruparCatalogoPorCategoria(productos) {
   return Array.from(groups.values());
 }
 
+/** Conserva solo campos conocidos; nunca propaga respuestas crudas del proveedor. */
+export function normalizarOperacionHistorial(item) {
+  const texto = (v) => (typeof v === 'string' && v.trim().length > 0 ? v.trim() : null);
+  return {
+    id: item?.id,
+    cuentaId: item?.cuentaId,
+    idServicio: item?.idServicio,
+    servicio: texto(item?.servicio),
+    idProducto: item?.idProducto,
+    producto: texto(item?.producto),
+    monto: item?.monto,
+    estado: String(item?.estado || '').toUpperCase(),
+    referenciaInternaUpc: texto(item?.referenciaInternaUpc),
+    referenciaEnmascarada: texto(item?.referenciaEnmascarada),
+    folioExternoDisponible: texto(item?.folioProveedorIdTx),
+    tipoDocumento: texto(item?.tipoDocumento),
+    leyenda: texto(item?.leyenda),
+    requiereRevisionManual: item?.requiereRevisionManual === true,
+    creadoEn: item?.creadoEn ?? null,
+    capturadoEn: item?.capturadoEn ?? null,
+    actualizadoEn: item?.actualizadoEn ?? null,
+  };
+}
+
 export class GpagoWebApiClient {
   constructor({
     baseUrl = DEFAULT_PUBLIC_API_BASE_URL,
@@ -336,28 +360,27 @@ export class GpagoWebApiClient {
     return env.datos;
   }
 
-  async consultarHistorialPagos({ accessToken, page = 0, size = 10 }) {
+  /**
+   * Historial propio en cualquier estado. `estado`: CAPTURED | FAILED | UNKNOWN | PENDIENTE (reservada, en proceso o incierta).
+   * `desde`/`hasta`: AAAA-MM-DD. El servidor filtra por propietario; aquí no se descarta ningún estado.
+   */
+  async consultarHistorialPagos({ accessToken, page = 0, size = 10, estado = null, desde = null, hasta = null }) {
+    const query = new URLSearchParams({ page: String(Number(page)), size: String(Number(size)) });
+    if (estado) query.set('estado', String(estado));
+    if (desde) query.set('desde', String(desde));
+    if (hasta) query.set('hasta', String(hasta));
     const env = await this.#requestEnvelope({
       method: 'GET',
-      path: `/api/gestopago/pagos/historial?page=${Number(page)}&size=${Number(size)}`,
+      path: `/api/gestopago/pagos/historial?${query.toString()}`,
       accessToken,
     });
     const payload = env.datos || {};
-    const contenidoRaw = Array.isArray(payload.contenido) ? payload.contenido : [];
-    const capturadas = contenidoRaw
-      .filter((item) => String(item?.estado || '').toUpperCase() === 'CAPTURED')
-      .map((item) => ({
-        ...item,
-        folioExternoDisponible:
-          typeof item.folioProveedorIdTx === 'string' && item.folioProveedorIdTx.trim().length > 0
-            ? item.folioProveedorIdTx.trim()
-            : null,
-      }));
+    const contenido = (Array.isArray(payload.contenido) ? payload.contenido : []).map(normalizarOperacionHistorial);
     return {
-      contenido: capturadas,
+      contenido,
       page: Number(payload.page ?? page),
       size: Number(payload.size ?? size),
-      totalElementos: Number(payload.totalElementos ?? capturadas.length),
+      totalElementos: Number(payload.totalElementos ?? contenido.length),
       totalPaginas: Number(payload.totalPaginas ?? 0),
     };
   }
@@ -368,21 +391,25 @@ export class GpagoWebApiClient {
       path: `/api/gestopago/pagos/historial/${encodeURIComponent(pagoId)}`,
       accessToken,
     });
-    const item = env.datos;
-    if (!item || String(item.estado || '').toUpperCase() !== 'CAPTURED') {
+    if (!env.datos || typeof env.datos !== 'object') {
       throw new GpagoWebApiException({
         statusCode: 404,
         codigo: 'RECURSO_NO_ENCONTRADO',
-        mensaje: 'El comprobante solicitado no corresponde a una operación capturada.',
+        mensaje: 'La constancia solicitada no existe.',
       });
     }
-    return {
-      ...item,
-      folioExternoDisponible:
-        typeof item.folioProveedorIdTx === 'string' && item.folioProveedorIdTx.trim().length > 0
-          ? item.folioProveedorIdTx.trim()
-          : null,
-    };
+    return normalizarOperacionHistorial(env.datos);
+  }
+
+  /** Recuperación de solo lectura cuando se perdió la respuesta del POST. 404 = nunca se registró. */
+  async consultarPagoPorClave({ accessToken, idempotencyKey }) {
+    const env = await this.#requestEnvelope({
+      method: 'GET',
+      path: '/api/gestopago/pagos/por-clave',
+      accessToken,
+      extraHeaders: { 'Idempotency-Key': idempotencyKey },
+    });
+    return { ...env.datos, serverTimestamp: env.timestamp || null, serverMessage: env.mensaje || null };
   }
 
   get entorno() {

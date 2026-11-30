@@ -64,17 +64,16 @@ Preservar tipos de `ProductoResponse`. Agrupar por `idCatTipoServicio`; derivar 
 | Pendiente | RESERVED, PROCESSING, UNKNOWN | Consultar estado de forma acotada y mostrar revisión manual si se indica |
 | Error de comunicación | Timeout, desconexión o respuesta ilegible | Resultado incierto; conservar intención/UUID y consultar. No crear otra compra ni interpretar el error como FAILED |
 
-## M4 · Historial de compras exitosas (`feat/historial-exitosas`)
+## M4 · Historial de operaciones (exitosas, rechazadas y pendientes)
 
-- `GET /api/gestopago/pagos/historial?page=0&size=10`, JWT, sin cuerpo. Parámetros validados en servidor (`page >= 0`, `1 <= size <= 50`; fuera de rango devuelve `400 VALIDACION`).
-  - Filtra **exclusivamente en servidor** por propietario autenticado (`u.id`, `po.cliente_id = c.cliente_id`, usuario y cliente activos) y `estado = 'CAPTURED'`, ordenado por `actualizado_en DESC, id DESC`. Jamás devuelve operaciones de terceros ni estados `FAILED`, `RESERVED`, `PROCESSING` o `UNKNOWN`.
-  - 200 devuelve `ConsultasResponse.Pagina<ComprobanteHistorial>` en `datos`:
-```json
-{"contenido":[{"id":"<UUID>","cuentaId":0,"idServicio":0,"servicio":"<servicio o null>","idProducto":0,"producto":"<producto o null>","monto":0.00,"estado":"CAPTURED","referenciaInternaUpc":"<15 dígitos>","folioProveedorIdTx":"<id_tx o null>","creadoEn":"<fecha ISO>","capturadoEn":"<fecha ISO>"}],"page":0,"size":10,"totalElementos":0,"totalPaginas":0}
-```
-- `GET /api/gestopago/pagos/historial/{id}`, JWT, UUID propio, sin cuerpo.
-  - 200 devuelve el DTO `ComprobanteHistorial` completo anterior. Si el UUID pertenece a otro propietario, no existe o corresponde a un estado distinto de `CAPTURED`, devuelve `404 RECURSO_NO_ENCONTRADO` sin revelar su existencia.
-- Etiquetado separado: `id` es el UUID interno de operación en el servidor, `referenciaInternaUpc` es el UPC interno asignado a la operación y `folioProveedorIdTx` es el `id_tx` devuelto por el proveedor (`null` si no existe; jamás fabricado en cliente ni servidor). Nunca se exponen `payload_cifrado`, `huella` ni `idempotencia`.
+- `GET /api/gestopago/pagos/historial?page=0&size=10&estado=TODAS&desde=&hasta=`, JWT, sin cuerpo.
+  - `page >= 0`, `1 <= size <= 50`; `estado` ∈ `CAPTURED|FAILED|UNKNOWN|RESERVED|PROCESSING|PENDIENTE` (`PENDIENTE` = reservada, en proceso o incierta; sin `estado` devuelve todas); `desde`/`hasta` fechas ISO `yyyy-MM-dd`. Valores inválidos devuelven `400 VALIDACION`.
+  - Filtra solo en servidor por propietario autenticado (usuario y cliente activos), ordenado por `actualizado_en DESC, id DESC`. Nunca devuelve operaciones de otros clientes.
+  - Cada elemento de `contenido` incluye: `id` (folio interno), `cuentaId`, `idServicio`, `servicio`, `idProducto`, `producto`, `monto`, `estado`, `referenciaInternaUpc`, `referenciaEnmascarada` (solo últimos dígitos; se guarda al reservar, V15), `folioProveedorIdTx` (solo si existe), `creadoEn`, `capturadoEn`, `actualizadoEn`, `tipoDocumento`, `leyenda`, `requiereRevisionManual`.
+  - Leyendas derivadas del estado persistido: `CAPTURED` → «Comprobante de pago»; `FAILED` → «Constancia de intento — no acredita un pago»; `RESERVED`/`PROCESSING`/`UNKNOWN` → «Operación pendiente de confirmación — no acredita un pago confirmado». «Comprobante de pago» se reserva a operaciones confirmadas.
+- `GET /api/gestopago/pagos/historial/{id}`, JWT, UUID propio. Devuelve el mismo DTO; si no existe o es de otro cliente, `404 RECURSO_NO_ENCONTRADO` sin revelar existencia.
+- `GET /api/gestopago/pagos/por-clave` con cabecera `Idempotency-Key`: solo lectura. 200 con la operación propia (mismo DTO de estado de pago), 404 si esa clave no existe para el cliente. No crea, reserva ni envía nada al proveedor. Es la vía de «Consultar estado» tras un timeout.
+- No se exponen `payload_cifrado`, `huella`, `idempotencia`, respuestas crudas del proveedor ni la referencia completa.
 
 ## M5 · Seguridad y accesibilidad (`feat/ui-stitch-flutter`)
 

@@ -61,6 +61,20 @@ public class PagoRepository {
         if(saldoBloqueado(cuenta).disponible().compareTo(monto)<0)throw new PagoException(422,"SALDO_INSUFICIENTE");
     });}
     public Pago consultar(long usuario,UUID id){return tx.execute(s->{var p=leer(id);cuenta(usuario,p.pago.cuentaId(),false);return leer(id).pago;});}
+    /** Recuperación de solo lectura: devuelve la operación propia asociada a la clave de idempotencia o 404. */
+    public Pago consultarPorClave(long usuario,String key) {
+        return tx.execute(s->{
+            var clientes=sql.query("""
+                SELECT u.cliente_id FROM usuarios u JOIN clientes cl ON cl.id=u.cliente_id
+                WHERE u.id=? AND u.activo AND cl.estatus='ACTIVO'
+                """,(r,n)->r.getLong(1),usuario);
+            if(clientes.isEmpty())throw new PagoException(404,"RECURSO_NO_ENCONTRADO");
+            var ids=sql.query("SELECT id FROM pago_operaciones WHERE cliente_id=? AND idempotencia=?",
+                    (r,n)->r.getObject(1,UUID.class),clientes.get(0),key);
+            if(ids.isEmpty())throw new PagoException(404,"RECURSO_NO_ENCONTRADO");
+            return leer(ids.get(0)).pago;
+        });
+    }
     public Pago porClave(long usuario,long cuenta,String key,String huella) {
         return tx.execute(s->{long cliente=cuenta(usuario,cuenta,false);return previo(cliente,key,huella);});
     }
@@ -72,6 +86,10 @@ public class PagoRepository {
     }
     public Pago reservar(long usuario,long cuenta,String key,String huella,BigDecimal monto,UUID id,String upc,
             int servicio,int producto,LocalDateTime version,String cifrado,boolean bloqueo24h) {
+        return reservar(usuario,cuenta,key,huella,monto,id,upc,servicio,producto,version,cifrado,bloqueo24h,null);
+    }
+    public Pago reservar(long usuario,long cuenta,String key,String huella,BigDecimal monto,UUID id,String upc,
+            int servicio,int producto,LocalDateTime version,String cifrado,boolean bloqueo24h,String referenciaEnmascarada) {
         return tx.execute(s->{
             // Serializa la regla documentada servicio+monto incluso entre cuentas e instancias.
             if(bloqueo24h)sql.queryForObject("SELECT pg_advisory_xact_lock(7853,hashtext(?))",Object.class,servicio+":"+monto.setScale(2));
@@ -86,8 +104,8 @@ public class PagoRepository {
             sql.update("UPDATE cuentas SET saldo_reservado=saldo_reservado+? WHERE id=?",monto,cuenta);
             sql.update("""
                 INSERT INTO pago_operaciones(id,cliente_id,usuario_id,cuenta_id,idempotencia,huella,monto,estado,upc,
-                id_servicio,id_producto,catalogo_version,payload_cifrado) VALUES(?,?,?,?,?,?,?,'RESERVED',?,?,?,?,?)
-                """,id,cliente,usuario,cuenta,key,huella,monto,upc,servicio,producto,Timestamp.valueOf(version),cifrado);
+                id_servicio,id_producto,catalogo_version,payload_cifrado,referencia_enmascarada) VALUES(?,?,?,?,?,?,?,'RESERVED',?,?,?,?,?,?)
+                """,id,cliente,usuario,cuenta,key,huella,monto,upc,servicio,producto,Timestamp.valueOf(version),cifrado,referenciaEnmascarada);
             sql.update("INSERT INTO pago_outbox(pago_id) VALUES(?)",id);
             movimiento(leer(id).pago,"RESERVA");evento(id,"RESERVED",null,null);
             return leer(id).pago;

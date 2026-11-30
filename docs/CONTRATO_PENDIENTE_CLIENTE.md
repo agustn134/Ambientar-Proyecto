@@ -10,12 +10,16 @@ Fecha: 2026-11-28. Se contrastó con `PagoController`, `PagoService`,
   (OpenAPI de `PagoController.crear`; `PagoService.crear` busca por clave y
   huella antes de validar el contrato o llamar a nada externo; el envío al
   proveedor ocurre después por outbox).
-- Limitación: no existe consulta por clave (`GET`). Si el primer envío nunca
-  llegó, la repetición lo registra por primera vez (reserva fondos). Por eso la
-  app no lo hace sola: solo por acción explícita, una a la vez, con el aviso
-  correspondiente.
-- Ampliación solicitada: `GET /api/gestopago/pagos?idempotencyKey=...` (solo
-  lectura, 404 si no existe) para saber si la operación existe sin crearla.
+- Resuelto localmente (2026-11-30): `GET /api/gestopago/pagos/por-clave` con la
+  cabecera `Idempotency-Key` consulta la operación propia sin crearla ni
+  reservar fondos (200 con el estado persistido, 404 si no existe para ese
+  cliente). Web y Flutter lo usan en «Consultar estado» y para recuperar una
+  respuesta perdida; ya no se reenvía el `POST`. Si responde 404, la operación
+  no quedó registrada y solo entonces el usuario puede reintentar por acción
+  explícita con la misma clave.
+- Pendiente de acreditar con GestoPago real: el backend no consulta al
+  proveedor por un folio propio; `UNKNOWN` se concilia con `confirmTx` dentro de
+  la ventana documentada. Fuera de ella queda en revisión manual.
 
 ## 2. Reglas de destino por producto
 

@@ -180,7 +180,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
               leading: IconButton(
                 key: const Key('registro_close_button'),
                 tooltip: 'Cancelar registro',
-                icon: const Icon(Icons.close),
+                icon: const Icon(Icons.close_rounded),
                 onPressed: _pedirSalida,
               ),
               title: Semantics(header: true, child: const Text('Crear cuenta')),
@@ -279,7 +279,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
           minHeight: GpagoTokens.minTouchTarget,
         ),
         tooltip: 'Elegir fecha de nacimiento',
-        icon: const Icon(Icons.calendar_month_outlined),
+        icon: const Icon(Icons.calendar_month_rounded),
         onPressed: _elegirFecha,
       ),
     ),
@@ -713,7 +713,7 @@ class _BannerRegistro extends StatelessWidget {
           ? OutlinedButton.icon(
               key: const Key('registro_go_login_button'),
               onPressed: onIrAlLogin,
-              icon: const Icon(Icons.login),
+              icon: const Icon(Icons.login_rounded),
               label: const Text('Ir a iniciar sesión'),
             )
           : null,
@@ -774,7 +774,7 @@ class _SeccionRevision extends StatelessWidget {
                 child: TextButton.icon(
                   key: Key('registro_editar_paso_$paso'),
                   onPressed: () => onEditar(paso),
-                  icon: const Icon(Icons.edit_outlined),
+                  icon: const Icon(Icons.edit_rounded),
                   label: Text('Editar ${titulo.toLowerCase()}'),
                 ),
               ),

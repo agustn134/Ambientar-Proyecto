@@ -341,6 +341,59 @@ class PagoRealAplicacionTest {
         assertTrue(pagos.consultar(usuario,p.id()).revisionManual());saldo("1000.00","40.00");
         repo.finalizar(t,Estado.CAPTURED,"01","123",null);saldo("960.00","0.00");
     }
+    @Test void historialYConstanciaCubrenExitoRechazoYPendienteSinFiltrarDatosNiOtrosClientes()throws Exception {
+        // Éxito con referencia: el historial solo muestra los últimos 4 caracteres.
+        var ok=pagos.crear(usuario,"real-hist-ok-001",requestReferencia("REFERENCIA01"));worker.ejecutar(ok.id());
+        // Rechazo confirmado (timeout + confirmTx 70) -> FAILED con liberación única.
+        scenario.set("TIMEOUT_NO_APLICADO");var fail=crear("real-hist-fail-01");worker.ejecutar(fail.id());age(fail.id());worker.ejecutar(fail.id());
+        // Resultado incierto (respuesta incompleta) -> UNKNOWN con reserva conservada.
+        scenario.set("INCOMPLETA");var unk=pagos.crear(usuario,"real-hist-unk-001",new Solicitud(cuenta,new CrearPagoRequest(78,219,new BigDecimal("40.00"),"5598765432",null)));worker.ejecutar(unk.id());
+        assertEquals(Estado.CAPTURED,pagos.consultar(usuario,ok.id()).estado());
+        assertEquals(Estado.FAILED,pagos.consultar(usuario,fail.id()).estado());
+        assertEquals(Estado.UNKNOWN,pagos.consultar(usuario,unk.id()).estado());
+        saldo("960.00","40.00");
+
+        String lista=mvc.perform(get("/api/gestopago/pagos/historial?size=10").header("Authorization",jwt))
+                .andExpect(status().isOk()).andExpect(jsonPath("datos.totalElementos").value(3)).andReturn().getResponse().getContentAsString();
+        assertFalse(lista.contains("REFERENCIA01"));assertFalse(lista.contains("5512345678"));assertFalse(lista.contains("CONTROLLED_"));
+        assertFalse(lista.contains("v1."));assertFalse(lista.contains("payload"));
+        mvc.perform(get("/api/gestopago/pagos/historial/"+ok.id()).header("Authorization",jwt)).andExpect(status().isOk())
+                .andExpect(jsonPath("datos.tipoDocumento").value("COMPROBANTE_PAGO")).andExpect(jsonPath("datos.referenciaEnmascarada").value("••••••••IA01"))
+                .andExpect(jsonPath("datos.folioProveedorIdTx").value("123"));
+        mvc.perform(get("/api/gestopago/pagos/historial/"+fail.id()).header("Authorization",jwt)).andExpect(status().isOk())
+                .andExpect(jsonPath("datos.leyenda").value("Constancia de intento — no acredita un pago"));
+        mvc.perform(get("/api/gestopago/pagos/historial/"+unk.id()).header("Authorization",jwt)).andExpect(status().isOk())
+                .andExpect(jsonPath("datos.leyenda").value("Operación pendiente de confirmación — no acredita un pago confirmado"));
+        mvc.perform(get("/api/gestopago/pagos/historial?estado=PENDIENTE").header("Authorization",jwt)).andExpect(jsonPath("datos.totalElementos").value(1));
+
+        // Recuperación tras perder la respuesta: misma clave y datos devuelven la MISMA operación; no hay segundo envío.
+        int enviosAntes=sends.get();
+        mvc.perform(post("/api/gestopago/pagos").header("Authorization",jwt).header("Idempotency-Key","real-hist-unk-001").contentType("application/json")
+                .content(mapper.writeValueAsString(new Solicitud(cuenta,new CrearPagoRequest(78,219,new BigDecimal("40.00"),"5598765432",null)))))
+                .andExpect(status().isAccepted()).andExpect(jsonPath("datos.id").value(unk.id().toString())).andExpect(jsonPath("datos.estado").value("UNKNOWN"));
+        assertEquals(enviosAntes,sends.get());saldo("960.00","40.00");
+        mvc.perform(get("/api/gestopago/pagos/"+unk.id()).header("Authorization",jwt)).andExpect(jsonPath("datos.estado").value("UNKNOWN"));
+        // Recuperación de solo lectura con la clave: misma operación, sin POST ni envío; clave desconocida -> 404.
+        mvc.perform(get("/api/gestopago/pagos/por-clave").header("Authorization",jwt).header("Idempotency-Key","real-hist-unk-001"))
+                .andExpect(status().isOk()).andExpect(jsonPath("datos.id").value(unk.id().toString())).andExpect(jsonPath("datos.estado").value("UNKNOWN"));
+        mvc.perform(get("/api/gestopago/pagos/por-clave").header("Authorization",jwt).header("Idempotency-Key","real-clave-inexistente")).andExpect(status().isNotFound());
+        assertEquals(enviosAntes,sends.get());
+
+        // Otro cliente: ni lista ni detalle ni consulta financiera de operaciones ajenas.
+        long clienteB=sql.queryForObject("""
+            INSERT INTO clientes(nombre,apellido_paterno,apellido_materno,fecha_nacimiento,curp,rfc,correo_electronico,telefono_movil,ocupacion,empresa,ingreso_mensual,sexo_id,nacionalidad_id,estado_civil_id)
+            VALUES ('Beto','Ruiz','Soto','1991-02-02','RUSB910202HGTBCDA0','RUSB910202002','otro.hist@example.com','5511111111','QA','Prueba',100,1,1,7) RETURNING id
+            """,Long.class);
+        sql.update("INSERT INTO usuarios(cliente_id,correo,password_hash) VALUES (?,'otro.hist@example.com',?)",clienteB,new BCryptPasswordEncoder().encode("SoloPrueba2026!"));
+        var loginB=mvc.perform(post("/auth/login").contentType("application/json").content("{\"correo\":\"otro.hist@example.com\",\"password\":\"SoloPrueba2026!\"}")).andExpect(status().isOk()).andReturn();
+        String jwtB="Bearer "+mapper.readTree(loginB.getResponse().getContentAsString()).path("datos").path("accessToken").asText();
+        mvc.perform(get("/api/gestopago/pagos/historial").header("Authorization",jwtB)).andExpect(status().isOk()).andExpect(jsonPath("datos.totalElementos").value(0));
+        for(UUID ajena:List.of(ok.id(),fail.id(),unk.id())){
+            mvc.perform(get("/api/gestopago/pagos/historial/"+ajena).header("Authorization",jwtB)).andExpect(status().isNotFound());
+            mvc.perform(get("/api/gestopago/pagos/"+ajena).header("Authorization",jwtB)).andExpect(status().isNotFound());
+        }
+        mvc.perform(get("/api/gestopago/pagos/por-clave").header("Authorization",jwtB).header("Idempotency-Key","real-hist-unk-001")).andExpect(status().isNotFound());
+    }
     void parallel(Runnable work)throws Exception{var pool=Executors.newFixedThreadPool(2);try{var a=pool.submit(work);var b=pool.submit(work);a.get(15,TimeUnit.SECONDS);b.get(15,TimeUnit.SECONDS);}finally{pool.shutdownNow();}}
     static Map<String,String> form(String body){var fields=new HashMap<String,String>();for(String part:body.split("&")){var pair=part.split("=",2);fields.put(URLDecoder.decode(pair[0],StandardCharsets.UTF_8),URLDecoder.decode(pair[1],StandardCharsets.UTF_8));}return fields;}
     static String decrypt(String signed)throws Exception{var cipher=Cipher.getInstance("AES/CBC/PKCS5Padding");cipher.init(Cipher.DECRYPT_MODE,new SecretKeySpec(Base64.getDecoder().decode(GestoPagoLiveGuardTest.key(32,1)),"AES"),new IvParameterSpec(Base64.getDecoder().decode(GestoPagoLiveGuardTest.key(16,2))));return new String(cipher.doFinal(Base64.getDecoder().decode(signed)),StandardCharsets.UTF_8);}

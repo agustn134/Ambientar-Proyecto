@@ -16,16 +16,15 @@ export const ENTORNOS = Object.freeze({
   principal: Object.freeze({
     id: 'principal',
     etiqueta: 'Principal',
-    descripcion: 'Backend principal de GPago.',
+    descripcion: 'Servicio principal de GPago.',
     baseUrl: PRINCIPAL_BASE_URL,
     simulado: false,
   }),
   simulacion: Object.freeze({
     id: 'simulacion',
     etiqueta: 'Simulación',
-    descripcion: 'Pagos ficticios en un servicio y base de datos independientes.',
+    descripcion: 'Entorno de práctica con dinero ficticio, separado del servicio principal.',
     baseUrl: SIMULACION_BASE_URL,
-    swaggerUrl: `${SIMULACION_BASE_URL}/swagger-ui.html`,
     simulado: true,
   }),
 });
@@ -59,19 +58,22 @@ export function entornoDeBaseUrl(baseUrl) {
 }
 
 /**
- * Resuelve la URL base inicial a partir de la barra de direcciones.
- *  - `?entorno=simulacion` selecciona la simulación; cualquier otro valor deja el principal.
+ * Resuelve la URL base inicial.
+ *  - El entorno lo fija el despliegue (`entornoConfigurado`, leído de la etiqueta
+ *    `<meta name="gpago-entorno">` que `server.mjs` rellena con `GPAGO_ENTORNO`). El usuario ya no
+ *    puede cambiarlo desde la interfaz ni con un parámetro de la URL.
+ *    Sin valor o con uno desconocido se usa el principal.
  *  - `?apiBase=` solo se acepta si la página se sirve desde loopback Y la URL también es loopback
  *    (desarrollo). Un enlace externo con `?apiBase=https://otro-sitio` se ignora: de otro modo
  *    podría redirigir credenciales y OTP a un servidor ajeno.
  */
-export function resolverBaseUrlInicial({ search = '', hostname = '' } = {}) {
+export function resolverBaseUrlInicial({ search = '', hostname = '', entornoConfigurado = '' } = {}) {
   const params = new URLSearchParams(search);
   const apiBase = params.get('apiBase');
   if (apiBase && LOOPBACK.has(String(hostname).toLowerCase()) && LOOPBACK.has(hostOf(apiBase))) {
     return { baseUrl: apiBase, entorno: 'local', ignorada: null };
   }
-  const entorno = params.get('entorno') === 'simulacion' ? 'simulacion' : 'principal';
+  const entorno = entornoConfigurado === 'simulacion' ? 'simulacion' : 'principal';
   return {
     baseUrl: ENTORNOS[entorno].baseUrl,
     entorno,

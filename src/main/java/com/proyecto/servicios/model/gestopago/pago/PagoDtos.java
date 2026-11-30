@@ -26,5 +26,23 @@ public final class PagoDtos {
             String referenciaInternaUpc,
             String folioProveedorIdTx,
             LocalDateTime creadoEn,
-            LocalDateTime capturadoEn) {}
+            LocalDateTime capturadoEn,
+            String referenciaEnmascarada,
+            String tipoDocumento,
+            String leyenda,
+            boolean requiereRevisionManual,
+            LocalDateTime actualizadoEn) {}
+    /** Filtros de historial: cada valor de {@code estado} del API se traduce a estados persistidos. */
+    public enum FiltroHistorial {
+        CAPTURED("po.estado = 'CAPTURED'"),
+        FAILED("po.estado = 'FAILED'"),
+        UNKNOWN("po.estado = 'UNKNOWN'"),
+        RESERVED("po.estado = 'RESERVED'"),
+        PROCESSING("po.estado = 'PROCESSING'"),
+        /** Aún sin resolver: reservada, en proceso o incierta. */
+        PENDIENTE("po.estado IN ('RESERVED','PROCESSING','UNKNOWN')");
+        private final String sql;
+        FiltroHistorial(String sql) { this.sql = sql; }
+        public String sql() { return sql; }
+    }
 }

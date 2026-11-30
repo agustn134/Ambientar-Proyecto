@@ -468,7 +468,7 @@ class AuthController extends ChangeNotifier {
     if (ex.esOtpExpirado) {
       return AuthFeedback(
         tone: GpagoBannerTone.pending,
-        title: 'Código OTP expirado',
+        title: 'El código de verificación venció',
         description: ex.mensaje,
       );
     }

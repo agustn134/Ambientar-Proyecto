@@ -255,7 +255,7 @@ class _GpagoPasswordFieldState extends State<GpagoPasswordField> {
             : 'Ocultar ${widget.etiqueta.toLowerCase()}',
         onPressed: () => setState(() => _oculta = !_oculta),
         icon: Icon(
-          _oculta ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+          _oculta ? Icons.visibility_rounded : Icons.visibility_off_rounded,
         ),
       ),
     );
@@ -378,7 +378,7 @@ class GpagoDropdownField<T> extends StatelessWidget {
             alignment: AlignmentDirectional.centerStart,
             child: TextButton.icon(
               onPressed: onReintentar,
-              icon: const Icon(Icons.refresh),
+              icon: const Icon(Icons.refresh_rounded),
               label: const Text('Reintentar carga'),
             ),
           ),

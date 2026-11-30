@@ -11,6 +11,7 @@ import '../models/registro_models.dart';
 import '../validation/gpago_validators.dart';
 import '../theme/gpago_theme.dart';
 import '../widgets/gpago_motion.dart';
+import '../widgets/gpago_notifier.dart';
 import '../widgets/gpago_widgets.dart';
 import 'catalog_screens.dart';
 import 'history_screens.dart';
@@ -207,7 +208,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         action: OutlinedButton.icon(
                           key: const Key('login_availability_retry_button'),
                           onPressed: ctrl.comprobarDisponibilidad,
-                          icon: const Icon(Icons.refresh),
+                          icon: const Icon(Icons.refresh_rounded),
                           label: const Text('Reintentar conexión'),
                         ),
                       ),
@@ -267,8 +268,8 @@ class _LoginScreenState extends State<LoginScreen> {
                         },
                         icon: Icon(
                           _obscurePassword
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
+                              ? Icons.visibility_rounded
+                              : Icons.visibility_off_rounded,
                         ),
                       ),
                     ),
@@ -374,7 +375,7 @@ class _SessionExpiredNoticeCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Icon(
-                Icons.verified_user_outlined,
+                Icons.verified_user_rounded,
                 color: GpagoTokens.pendingInk,
                 size: 22,
               ),
@@ -511,7 +512,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
         leading: IconButton(
           tooltip: 'Volver a inicio de sesión',
           onPressed: ctrl.isBusy ? null : ctrl.volverALogin,
-          icon: const Icon(Icons.arrow_back),
+          icon: const Icon(Icons.arrow_back_rounded),
         ),
       ),
       body: _CenteredFormShell(
@@ -570,7 +571,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                             color: GpagoTokens.ink,
                           ),
                           decoration: InputDecoration(
-                            labelText: 'Código OTP de 6 dígitos',
+                            labelText: 'Código de verificación (6 dígitos)',
                             hintText: '000000',
                             counterText: '',
                             suffixIconConstraints: const BoxConstraints(
@@ -580,7 +581,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                             suffixIcon: TextButton.icon(
                               key: const Key('otp_paste_button'),
                               onPressed: ctrl.isBusy ? null : _pegarCodigo,
-                              icon: const Icon(Icons.content_paste, size: 18),
+                              icon: const Icon(Icons.content_paste_rounded, size: 18),
                               label: const Text('Pegar código'),
                             ),
                           ),
@@ -596,7 +597,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
-                                Icons.schedule,
+                                Icons.schedule_rounded,
                                 size: 18,
                                 color: expirado
                                     ? GpagoTokens.rejectedInk
@@ -622,7 +623,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               const Icon(
-                                Icons.shield_outlined,
+                                Icons.shield_rounded,
                                 size: 18,
                                 color: GpagoTokens.muted,
                               ),
@@ -852,6 +853,25 @@ class _ProtectedHomeScreenState extends State<ProtectedHomeScreen> {
     );
   }
 
+  Future<void> _aplicarFiltrosHistorial(
+    FiltroEstadoHistorial estado,
+    DateTime? desde,
+    DateTime? hasta,
+  ) async {
+    if (!_historyController.aplicarFiltros(
+      estado: estado,
+      desde: desde,
+      hasta: hasta,
+    )) {
+      if (!mounted) return;
+      GpagoNotifierScope.of(
+        context,
+      ).warning('La fecha inicial no puede ser posterior a la final.');
+      return;
+    }
+    await _cargarHistorial(page: 0);
+  }
+
   Future<void> _abrirDetalleHistorial(ComprobanteHistorialDto item) async {
     if (!await _asegurarSesionVigente()) return;
     final token = widget.controller.tokens?.accessToken;
@@ -917,6 +937,11 @@ class _ProtectedHomeScreenState extends State<ProtectedHomeScreen> {
           onGoHome: () {
             if (mounted) setState(() => _selectedIndex = 0);
           },
+          onGoHistory: () {
+            if (!mounted) return;
+            setState(() => _selectedIndex = 2);
+            unawaited(_cargarHistorial(page: 0));
+          },
         ),
       ),
     );
@@ -957,6 +982,7 @@ class _ProtectedHomeScreenState extends State<ProtectedHomeScreen> {
         onRefresh: () => _cargarHistorial(),
         onLoadPage: (p) => _cargarHistorial(page: p),
         onOpenDetail: _abrirDetalleHistorial,
+        onApplyFilters: _aplicarFiltrosHistorial,
         onBackHome: () => _onDestinationSelected(0),
       ),
       _ => ProfileView(
@@ -984,19 +1010,19 @@ class _ProtectedHomeScreenState extends State<ProtectedHomeScreen> {
         destinations: const [
           NavigationDestination(
             key: Key('nav_home_tab'),
-            icon: Icon(Icons.home_outlined),
+            icon: Icon(Icons.home_rounded),
             selectedIcon: Icon(Icons.home_rounded),
             label: 'Inicio',
           ),
           NavigationDestination(
             key: Key('nav_catalog_tab'),
-            icon: Icon(Icons.grid_view_outlined),
+            icon: Icon(Icons.grid_view_rounded),
             selectedIcon: Icon(Icons.grid_view_rounded),
             label: 'Servicios',
           ),
           NavigationDestination(
             key: Key('nav_history_tab'),
-            icon: Icon(Icons.receipt_long_outlined),
+            icon: Icon(Icons.receipt_long_rounded),
             selectedIcon: Icon(Icons.receipt_long_rounded),
             label: 'Historial',
           ),

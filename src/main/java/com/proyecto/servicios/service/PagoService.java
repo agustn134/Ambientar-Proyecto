@@ -66,12 +66,18 @@ public class PagoService {
         if(pago.referencia()!=null)json.put("referencia",pago.referencia());
         try {
             return repo.reservar(usuario,request.cuentaId(),key,huella,pago.montoPago(),id,upc,pago.idServicio(),pago.idProducto(),
-                    producto.getFechaActualizacion(),storage.encrypt(json.toString()),regla.isBloqueoServicioMonto24h());
+                    producto.getFechaActualizacion(),storage.encrypt(json.toString()),regla.isBloqueoServicioMonto24h(),enmascarar(pago.referencia()));
         } catch(DuplicateKeyException ex) {
             var existente=repo.porClave(usuario,request.cuentaId(),key,huella);
             if(existente!=null)return existente;
             throw new PagoException(409,"COLISION_IDENTIFICADOR");
         }
+    }
+    /** Solo los últimos 4 caracteres; referencias de 4 o menos se ocultan por completo. */
+    static String enmascarar(String referencia) {
+        if(referencia==null || referencia.isBlank())return null;
+        String r=referencia.trim();
+        return r.length()<=4 ? "••••" : "•".repeat(Math.min(r.length()-4,12))+r.substring(r.length()-4);
     }
     public void validarPolitica(int producto) {
         var regla=politicas.getProductos().get(producto);
@@ -89,6 +95,10 @@ public class PagoService {
             throw new PagoException(422,"CONTRATO_REFERENCIA_NO_SOPORTADO");
     }
     public Pago consultar(long usuario,UUID id){return repo.consultar(usuario,id);}
+    public Pago consultarPorClave(long usuario,String key) {
+        if(key==null || !key.matches("[A-Za-z0-9_-]{8,128}"))throw new PagoException(400,"IDEMPOTENCIA_INVALIDA");
+        return repo.consultarPorClave(usuario,key);
+    }
     public Saldo saldo(long usuario,long cuenta){return repo.saldo(usuario,cuenta);}
     private String huella(Solicitud r) {
         var p=r.pago();

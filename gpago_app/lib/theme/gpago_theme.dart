@@ -316,22 +316,22 @@ class GpagoStatusBanner extends StatelessWidget {
       GpagoBannerTone.success => (
         GpagoTokens.successInk,
         GpagoTokens.successBg,
-        Icons.check_circle_outline,
+        Icons.check_circle_rounded,
       ),
       GpagoBannerTone.rejected => (
         GpagoTokens.rejectedInk,
         GpagoTokens.rejectedBg,
-        Icons.block,
+        Icons.block_rounded,
       ),
       GpagoBannerTone.pending => (
         GpagoTokens.pendingInk,
         GpagoTokens.pendingBg,
-        Icons.schedule,
+        Icons.schedule_rounded,
       ),
       GpagoBannerTone.network => (
         GpagoTokens.networkInk,
         GpagoTokens.networkBg,
-        Icons.wifi_off_outlined,
+        Icons.wifi_off_rounded,
       ),
     };
 
