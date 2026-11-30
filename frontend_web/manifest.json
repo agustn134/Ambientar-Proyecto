@@ -7,8 +7,8 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#F4F7FB",
-  "theme_color": "#17449E",
+  "background_color": "#F3F8F5",
+  "theme_color": "#0B6B47",
   "icons": [
     {
       "src": "/icons/icon-192.png",
@@ -21,6 +21,17 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
+    }
+  ],
+  "id": "/",
+  "shortcuts": [
+    {
+      "name": "Servicios",
+      "url": "/servicios"
+    },
+    {
+      "name": "Historial",
+      "url": "/historial"
     }
   ]
 }
