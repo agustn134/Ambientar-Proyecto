@@ -120,7 +120,7 @@ class _CatalogViewState extends State<CatalogView> {
                                       key: const Key('catalog_search_clear'),
                                       tooltip: 'Limpiar búsqueda',
                                       onPressed: _clearFilters,
-                                      icon: const Icon(Icons.close),
+                                      icon: const Icon(Icons.close_rounded),
                                     )
                                   : null,
                             ),
@@ -155,7 +155,7 @@ class _CatalogViewState extends State<CatalogView> {
                                 onPressed: ctrl.isLoading
                                     ? null
                                     : widget.onRefresh,
-                                icon: const Icon(Icons.refresh),
+                                icon: const Icon(Icons.refresh_rounded),
                                 label: const Text('Reintentar'),
                               ),
                             )
@@ -170,7 +170,7 @@ class _CatalogViewState extends State<CatalogView> {
                                 onPressed: ctrl.isLoading
                                     ? null
                                     : widget.onRefresh,
-                                icon: const Icon(Icons.refresh),
+                                icon: const Icon(Icons.refresh_rounded),
                                 label: const Text('Consultar nuevamente'),
                               ),
                             )
@@ -519,7 +519,7 @@ class _ProductDetailSheet extends StatelessWidget {
                 IconButton(
                   tooltip: 'Cerrar detalle',
                   onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close),
+                  icon: const Icon(Icons.close_rounded),
                 ),
               ],
             ),
@@ -592,7 +592,7 @@ class _ProductDetailSheet extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Icon(
-                    Icons.info_outline,
+                    Icons.info_outline_rounded,
                     size: 20,
                     color: GpagoTokens.primary,
                   ),

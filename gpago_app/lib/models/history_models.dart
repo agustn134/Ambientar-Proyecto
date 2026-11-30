@@ -12,6 +12,11 @@ class ComprobanteHistorialDto {
     required this.folioProveedorIdTx,
     required this.creadoEn,
     required this.capturadoEn,
+    this.referenciaEnmascarada,
+    this.tipoDocumento,
+    this.leyenda,
+    this.requiereRevisionManual = false,
+    this.actualizadoEn,
   });
 
   final String id;
@@ -27,7 +32,50 @@ class ComprobanteHistorialDto {
   final DateTime? creadoEn;
   final DateTime? capturadoEn;
 
-  bool get esCapturada => estado.toUpperCase() == 'CAPTURED';
+  /// Solo los últimos 4 caracteres; la referencia completa nunca llega al cliente.
+  final String? referenciaEnmascarada;
+  final String? tipoDocumento;
+  final String? leyenda;
+  final bool requiereRevisionManual;
+  final DateTime? actualizadoEn;
+
+  String get estadoNormalizado => estado.trim().toUpperCase();
+  bool get esCapturada => estadoNormalizado == 'CAPTURED';
+  bool get esRechazada => estadoNormalizado == 'FAILED';
+  bool get esPendiente =>
+      estadoNormalizado == 'UNKNOWN' ||
+      estadoNormalizado == 'RESERVED' ||
+      estadoNormalizado == 'PROCESSING';
+
+  /// Etiqueta corta del estado (texto, además del icono y el color).
+  String get etiquetaEstado => switch (estadoNormalizado) {
+    'CAPTURED' => 'Pago confirmado',
+    'FAILED' => 'Rechazada',
+    'UNKNOWN' => 'Pendiente de confirmación',
+    'RESERVED' || 'PROCESSING' => 'En proceso',
+    _ => 'Estado no reconocido',
+  };
+
+  /// Leyenda del documento derivada del estado persistido (el servidor la envía; este es el respaldo).
+  String get leyendaVisible {
+    if (esCapturada) return 'Comprobante de pago';
+    final l = leyenda?.trim();
+    if (l != null && l.isNotEmpty) return l;
+    return switch (estadoNormalizado) {
+      'FAILED' => 'Constancia de intento — no acredita un pago',
+      'UNKNOWN' =>
+        'Operación pendiente de confirmación — no acredita un pago confirmado',
+      'RESERVED' ||
+      'PROCESSING' => 'Operación en proceso — no acredita un pago confirmado',
+      _ => 'Estado no reconocido — no acredita un pago',
+    };
+  }
+
+  String get tituloDocumento => esCapturada
+      ? 'Comprobante de pago'
+      : esRechazada
+      ? 'Constancia de intento'
+      : 'Operación pendiente';
 
   String get nombreProductoVisible =>
       (producto != null && producto!.trim().isNotEmpty)
@@ -45,7 +93,7 @@ class ComprobanteHistorialDto {
       ? folioProveedorIdTx!.trim()
       : null;
 
-  DateTime? get fechaVisible => capturadoEn ?? creadoEn;
+  DateTime? get fechaVisible => esCapturada ? (capturadoEn ?? creadoEn) : creadoEn;
 
   factory ComprobanteHistorialDto.fromJson(Map<String, dynamic> json) {
     return ComprobanteHistorialDto(
@@ -64,6 +112,13 @@ class ComprobanteHistorialDto {
           : null,
       capturadoEn: json['capturadoEn'] != null
           ? DateTime.tryParse(json['capturadoEn'].toString())
+          : null,
+      referenciaEnmascarada: json['referenciaEnmascarada']?.toString(),
+      tipoDocumento: json['tipoDocumento']?.toString(),
+      leyenda: json['leyenda']?.toString(),
+      requiereRevisionManual: json['requiereRevisionManual'] == true,
+      actualizadoEn: json['actualizadoEn'] != null
+          ? DateTime.tryParse(json['actualizadoEn'].toString())
           : null,
     );
   }
@@ -86,13 +141,13 @@ class PaginaHistorialDto {
 
   factory PaginaHistorialDto.fromJson(Map<String, dynamic> json) {
     final rawList = (json['contenido'] as List<dynamic>?) ?? const [];
-    final capturadas = rawList
+    // Se conservan todos los estados que entrega el servidor (propios del usuario).
+    final operaciones = rawList
         .whereType<Map<String, dynamic>>()
         .map(ComprobanteHistorialDto.fromJson)
-        .where((item) => item.esCapturada)
         .toList();
     return PaginaHistorialDto(
-      contenido: capturadas,
+      contenido: operaciones,
       page: (json['page'] as num?)?.toInt() ?? 0,
       size: (json['size'] as num?)?.toInt() ?? 10,
       totalElementos: (json['totalElementos'] as num?)?.toInt() ?? 0,

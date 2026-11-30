@@ -188,10 +188,11 @@ test('Seguridad Web: sin secretos en bundle, jamás persiste JWT en localStorage
   }
 });
 
-test('Flujo cruzado Android <-> Web, M2 catálogo, M3 idempotencia/offline, M4 historial CAPTURED y M5 expiración', async () => {
+test('Flujo cruzado Android <-> Web, M2 catálogo, M3 idempotencia/offline, M4 historial de todos los estados y M5 expiración', async () => {
   let nowMs = Date.UTC(2026, 10, 21, 16, 0, 0);
   const fetchCalls = [];
   const paymentKeys = [];
+  const recoveryKeys = [];
   let paymentAttempt = 0;
   let webSessionRevokedByAndroid = false;
 
@@ -283,6 +284,10 @@ test('Flujo cruzado Android <-> Web, M2 catálogo, M3 idempotencia/offline, M4 h
       }
       return jsonRes(202, { id: 'pago-uuid-web-1', cuentaId: 45, monto: 40, estado: 'RESERVED', revisionManual: false });
     }
+    if (route === 'GET /api/gestopago/pagos/por-clave') {
+      recoveryKeys.push(opts.headers['Idempotency-Key']);
+      return jsonRes(200, { id: 'pago-uuid-web-1', cuentaId: 45, monto: 40, estado: 'RESERVED', revisionManual: false });
+    }
     if (route === 'GET /api/gestopago/pagos/pago-uuid-web-1') {
       return jsonRes(200, { id: 'pago-uuid-web-1', cuentaId: 45, monto: 40, estado: 'CAPTURED', revisionManual: false });
     }
@@ -303,7 +308,7 @@ test('Flujo cruzado Android <-> Web, M2 catálogo, M3 idempotencia/offline, M4 h
             capturadoEn: '2026-11-21T16:31:00',
           },
           {
-            id: 'pago-failed-ignorado',
+            id: 'pago-failed-visible',
             cuentaId: 45,
             idServicio: 78,
             idProducto: 219,
@@ -315,7 +320,7 @@ test('Flujo cruzado Android <-> Web, M2 catálogo, M3 idempotencia/offline, M4 h
         ],
         page: 0,
         size: 10,
-        totalElementos: 1,
+        totalElementos: 2,
         totalPaginas: 1,
       });
     }
@@ -360,18 +365,21 @@ test('Flujo cruzado Android <-> Web, M2 catálogo, M3 idempotencia/offline, M4 h
   await controller.confirmarYEnviarPago();
   assert.equal(controller.purchase.outcomeKind, 'uncertain');
   await controller.consultarEstadoORecuperarCompra();
-  assert.equal(paymentKeys.length, 2);
-  assert.equal(paymentKeys[1], paymentKeys[0]);
+  // «Consultar estado» CONSULTA por la clave (GET): no vuelve a ejecutar el POST de compra.
+  assert.equal(paymentKeys.length, 1);
+  assert.deepEqual(recoveryKeys, [paymentKeys[0]]);
   assert.equal(controller.purchase.outcomeKind, 'pending');
 
   await controller.consultarEstadoORecuperarCompra();
   assert.equal(controller.purchase.outcomeKind, 'captured');
 
-  // 4. Historial M4: filtra FAILED defensivamente y no fabrica folio cuando id_tx es null
+  // 4. Historial M4: muestra todos los estados que entrega el servidor y no fabrica folio cuando id_tx es null
   await controller.seleccionarTab('history');
-  assert.equal(controller.history.items.length, 1);
+  assert.equal(controller.history.items.length, 2);
   assert.equal(controller.history.items[0].id, 'pago-uuid-web-1');
   assert.equal(controller.history.items[0].folioExternoDisponible, null);
+  assert.equal(controller.history.items[1].id, 'pago-failed-visible');
+  assert.equal(controller.history.items[1].estado, 'FAILED');
 
   // 5. Revocación cruzada desde Android (401) limpia sesión, almacenamiento y rutas
   webSessionRevokedByAndroid = true;

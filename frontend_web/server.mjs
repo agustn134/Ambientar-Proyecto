@@ -7,6 +7,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 5173);
 // En contenedores/hosting HOST=0.0.0.0; en desarrollo solo loopback.
 const host = process.env.HOST || '127.0.0.1';
+// Entorno de este despliegue: 'principal' (predeterminado) o 'simulacion'. Es configuración del
+// servidor; el navegador solo recibe el valor ya resuelto dentro de index.html.
+const entornoDespliegue = process.env.GPAGO_ENTORNO === 'simulacion' ? 'simulacion' : 'principal';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -64,8 +67,15 @@ const server = http.createServer((req, res) => {
     if (isSw) {
       headers['Service-Worker-Allowed'] = '/';
     }
+    let body = content;
+    if (path.basename(fullPath) === 'index.html') {
+      body = Buffer.from(content.toString('utf-8').replace(
+        '<meta name="gpago-entorno" content="principal" />',
+        `<meta name="gpago-entorno" content="${entornoDespliegue}" />`,
+      ));
+    }
     res.writeHead(200, headers);
-    res.end(req.method === 'HEAD' ? undefined : content);
+    res.end(req.method === 'HEAD' ? undefined : body);
   });
 });
 

@@ -401,14 +401,26 @@ class GpagoApiClient {
     );
   }
 
+  /// `estado`: CAPTURED | FAILED | UNKNOWN | PENDIENTE. `desde`/`hasta`: AAAA-MM-DD.
+  /// El servidor filtra por propietario y devuelve todos los estados cuando no hay filtro.
   Future<PaginaHistorialDto> consultarHistorialPagos({
     required String accessToken,
     int page = 0,
     int size = 10,
+    String? estado,
+    String? desde,
+    String? hasta,
   }) async {
+    final query = <String, String>{
+      'page': '$page',
+      'size': '$size',
+      if (estado != null && estado.isNotEmpty) 'estado': estado,
+      if (desde != null && desde.isNotEmpty) 'desde': desde,
+      if (hasta != null && hasta.isNotEmpty) 'hasta': hasta,
+    };
     final datos = await _requestJson(
       method: 'GET',
-      path: '/api/gestopago/pagos/historial?page=$page&size=$size',
+      path: '/api/gestopago/pagos/historial?${Uri(queryParameters: query).query}',
       accessToken: accessToken,
     );
     return _parsearRespuesta(
@@ -422,20 +434,33 @@ class GpagoApiClient {
   }) async {
     final datos = await _requestJson(
       method: 'GET',
-      path: '/api/gestopago/pagos/historial/$pagoId',
+      path: '/api/gestopago/pagos/historial/${Uri.encodeComponent(pagoId)}',
       accessToken: accessToken,
     );
-    final dto = _parsearRespuesta(
+    return _parsearRespuesta(
       () => ComprobanteHistorialDto.fromJson(datos as Map<String, dynamic>),
     );
-    if (!dto.esCapturada) {
-      throw const GpagoApiException(
-        statusCode: 404,
-        codigo: 'RECURSO_NO_ENCONTRADO',
-        mensaje: 'El comprobante solicitado no corresponde a una operación capturada.',
-      );
-    }
-    return dto;
+  }
+
+  /// Recuperación de SOLO LECTURA cuando se perdió la respuesta del POST.
+  /// 404 `RECURSO_NO_ENCONTRADO` = el servidor nunca registró esa clave.
+  Future<OperacionPagoDto> consultarPagoPorClave({
+    required String accessToken,
+    required String idempotencyKey,
+  }) async {
+    final envelope = await _requestEnvelope(
+      method: 'GET',
+      path: '/api/gestopago/pagos/por-clave',
+      accessToken: accessToken,
+      extraHeaders: {'Idempotency-Key': idempotencyKey},
+    );
+    return _parsearRespuesta(
+      () => OperacionPagoDto.fromJson(
+        envelope.datos as Map<String, dynamic>,
+        serverTimestamp: envelope.timestamp,
+        serverMessage: envelope.mensaje,
+      ),
+    );
   }
 
   /// Opciones de un catálogo público del registro (listas sin token).

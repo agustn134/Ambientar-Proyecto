@@ -9,11 +9,14 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import java.util.UUID;
 
 @Component
 @Profile("(live | prod) & !simulacion")
 public class PagoWorker {
+    private static final Logger log=LoggerFactory.getLogger(PagoWorker.class);
     private final PagoRepository repo;
     private final PagoService pagos;
     private final GestoPagoPaymentClient client;
@@ -40,13 +43,20 @@ public class PagoWorker {
     }
     public void ejecutar(UUID id) {
         var tarea=repo.reclamar(id);if(tarea==null)return;
+        long inicio=System.nanoTime();
+        // Bitácora sin tokens, referencia, payload ni respuesta del proveedor: solo folio interno, tipo, resultado y duración.
+        log.info("pago.integracion.inicio folio={} tipo={}",id,tarea.confirmar()?"CONFIRM":"SEND");
         GestoPagoPaymentClient.Prepared prepared;
         try {
             String json=storage.decrypt(tarea.payloadCifrado());
             // Conciliar una venta iniciada no depende de que su producto siga activo hoy.
             if(!tarea.confirmar())pagos.validarPolitica(mapper.readTree(json).path("idProducto").asInt());
             prepared=client.preparar(json);
-        } catch(Exception ex) { repo.antesDeEnviarFallo(tarea);return; }
+        } catch(Exception ex) {
+            repo.antesDeEnviarFallo(tarea);
+            log.warn("pago.integracion.fallo_antes_de_enviar folio={} duracionMs={}",id,(System.nanoTime()-inicio)/1_000_000);
+            return;
+        }
         if(!repo.comenzarHttp(tarea))return;
         Estado resultado=Estado.UNKNOWN;String codigo=null,idTx=null,evidencia=null;
         try {
@@ -62,5 +72,7 @@ public class PagoWorker {
         } catch(RuntimeException ex) { /* Timeout/desconexión: UNKNOWN conserva la reserva. */ }
         if(codigo!=null && !codigo.matches("[0-9]{2}"))codigo=null;
         repo.finalizar(tarea,resultado,codigo,idTx,evidencia);
+        log.info("pago.integracion.fin folio={} tipo={} resultado={} codigoProveedor={} folioProveedor={} duracionMs={}",
+                id,tarea.confirmar()?"CONFIRM":"SEND",resultado,codigo,idTx,(System.nanoTime()-inicio)/1_000_000);
     }
 }

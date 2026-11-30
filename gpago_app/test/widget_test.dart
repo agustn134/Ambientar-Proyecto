@@ -360,7 +360,7 @@ void main() {
       await tester.tap(find.byKey(const Key('otp_verify_button')));
       await tester.pumpAndSettle();
 
-      expect(find.text('Código OTP expirado'), findsOneWidget);
+      expect(find.text('El código de verificación venció'), findsOneWidget);
 
       // Segundo intento dispara conflicto Web/Android
       await tester.enterText(find.byKey(const Key('otp_code_field')), '654321');
@@ -1018,6 +1018,7 @@ void main() {
     (WidgetTester tester) async {
       final now = DateTime.utc(2026, 11, 21, 16, 0, 0);
       final observedKeys = <String>[];
+      final observedLookupKeys = <String>[];
       int scenario = 0;
 
       final storage = InMemorySessionStorage(
@@ -1112,21 +1113,21 @@ void main() {
               isNetworkError: true,
             );
           }
-          if (scenario == 1) {
-            scenario = 2;
-            return _okJson({
-              'id': '11111111-2222-4333-8444-555555555555',
-              'cuentaId': 45,
-              'monto': 40.00,
-              'estado': 'UNKNOWN',
-              'revisionManual': false,
-            }, statusCode: 202);
-          }
           return _errJson(
             409,
             'IDEMPOTENCIA_CONFLICTO',
             'La clave ya corresponde a otros datos.',
           );
+        }
+        if (method == 'GET' && path.startsWith('/api/gestopago/pagos/por-clave')) {
+          observedLookupKeys.add(headers['Idempotency-Key'] ?? '');
+          return _okJson({
+            'id': '11111111-2222-4333-8444-555555555555',
+            'cuentaId': 45,
+            'monto': 40.00,
+            'estado': 'UNKNOWN',
+            'revisionManual': false,
+          });
         }
         if (method == 'POST' &&
             path ==
@@ -1172,11 +1173,11 @@ void main() {
       expect(find.byKey(const Key('purchase_receipt_card')), findsNothing);
       expect(observedKeys.length, 1);
 
-      // Recuperar con la EXACTA misma clave de idempotencia -> UNKNOWN.
+      // Recuperar consultando por la EXACTA misma clave (GET), sin reenviar el POST.
       await _tapVisible(tester, const Key('purchase_recover_button'));
 
-      expect(observedKeys.length, 2);
-      expect(observedKeys[1], observedKeys[0]);
+      expect(observedKeys.length, 1);
+      expect(observedLookupKeys, [observedKeys[0]]);
       expect(find.byKey(const Key('purchase_pending_card')), findsOneWidget);
 
       // Conciliar UNKNOWN -> FAILED definitivo sin comprobante de éxito.
@@ -1200,6 +1201,10 @@ void main() {
       await _tapVisible(tester, const Key('purchase_confirm_submit_button'));
 
       expect(find.byKey(const Key('purchase_rejected_card')), findsOneWidget);
+      await _ensureMountedAndVisible(
+        tester,
+        find.text('Código de servidor: IDEMPOTENCIA_CONFLICTO'),
+      );
       expect(
         find.text('Código de servidor: IDEMPOTENCIA_CONFLICTO'),
         findsOneWidget,
@@ -1208,7 +1213,7 @@ void main() {
   );
 
   testWidgets(
-    'M4: Historial paginado solo CAPTURED, detalle trazable sin fabricar folios y filtro defensivo',
+    'M4: Historial paginado de todos los estados y detalle trazable sin fabricar folios',
     (WidgetTester tester) async {
       final now = DateTime.utc(2026, 11, 21, 16, 0, 0);
       final storage = InMemorySessionStorage(
@@ -1279,7 +1284,7 @@ void main() {
                 'creadoEn': '2026-11-20T09:00:00',
                 'capturadoEn': '2026-11-20T09:05:00',
               },
-              // Guardia defensiva: aunque llegara otro estado, nunca debe mostrarse.
+              // Operación rechazada: ahora se muestra en el historial como constancia de intento.
               {
                 'id': 'bbbbbbbb-0009-4000-8000-000000000009',
                 'cuentaId': 45,
@@ -1359,11 +1364,12 @@ void main() {
 
       await _tapVisible(tester, const Key('nav_history_tab'));
 
-      expect(find.text('Historial de pagos aplicados'), findsOneWidget);
+      expect(find.text('Historial'), findsWidgets);
       expect(find.text('Recarga 40'), findsOneWidget);
       expect(find.text('Pago Luz'), findsOneWidget);
-      expect(find.text('Intento Fallido'), findsNothing);
       expect(find.text('TX-M4-001'), findsOneWidget);
+      await _ensureMountedAndVisible(tester, find.text('Intento Fallido'));
+      expect(find.text('Intento Fallido'), findsOneWidget);
       expect(find.text('Sin folio externo reportado'), findsOneWidget);
       await _ensureMountedAndVisible(
         tester,
@@ -1388,7 +1394,7 @@ void main() {
         ),
       );
 
-      expect(find.text('Detalle del comprobante'), findsOneWidget);
+      expect(find.text('Comprobante de pago'), findsWidgets);
       expect(find.text('Paquete Hogar 120'), findsOneWidget);
       expect(find.text('TX-DET-310'), findsOneWidget);
       expect(find.text('100000000000003'), findsWidgets);
@@ -1475,7 +1481,7 @@ void main() {
 
       await _tapVisible(tester, const Key('history_retry_button'));
       expect(find.byKey(const Key('history_empty_state')), findsOneWidget);
-      expect(find.text('Sin compras capturadas registradas'), findsOneWidget);
+      expect(find.text('Sin operaciones'), findsOneWidget);
     },
   );
 

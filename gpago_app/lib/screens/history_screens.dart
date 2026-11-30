@@ -4,11 +4,12 @@ import '../controllers/history_controller.dart';
 import '../models/history_models.dart';
 import '../theme/gpago_theme.dart';
 import '../widgets/gpago_motion.dart';
+import '../widgets/gpago_notifier.dart';
 import '../models/gpago_error_info.dart';
 import '../widgets/gpago_service_visual.dart';
 import '../widgets/gpago_widgets.dart';
 
-/// Historial de compras `CAPTURED`, agrupadas por fecha cuando la API la entrega.
+/// Historial de operaciones propias (pagadas, rechazadas y pendientes), agrupadas por fecha.
 class HistoryView extends StatelessWidget {
   const HistoryView({
     super.key,
@@ -16,6 +17,7 @@ class HistoryView extends StatelessWidget {
     required this.onRefresh,
     required this.onLoadPage,
     required this.onOpenDetail,
+    required this.onApplyFilters,
     this.onBackHome,
   });
 
@@ -26,6 +28,14 @@ class HistoryView extends StatelessWidget {
   final Future<void> Function() onRefresh;
   final Future<void> Function(int page) onLoadPage;
   final Future<void> Function(ComprobanteHistorialDto item) onOpenDetail;
+
+  /// Aplica filtros de estado y fechas y recarga desde la primera página.
+  final Future<void> Function(
+    FiltroEstadoHistorial estado,
+    DateTime? desde,
+    DateTime? hasta,
+  )
+  onApplyFilters;
 
   /// Agrupa conservando el orden del servidor; sin fecha va al final.
   static List<_DateGroup> _agrupar(List<ComprobanteHistorialDto> items) {
@@ -92,15 +102,15 @@ class HistoryView extends StatelessWidget {
                               Semantics(
                                 header: true,
                                 child: const Text(
-                                  'Historial de pagos aplicados',
+                                  'Historial',
                                   style: GpagoTokens.titleStyle,
                                 ),
                               ),
                               const SizedBox(height: 4),
                               Text(
                                 ctrl.hasLoadedOnce
-                                    ? 'Solo operaciones confirmadas (CAPTURED) · Total: ${ctrl.totalElementos}'
-                                    : 'Solo operaciones confirmadas (CAPTURED)',
+                                    ? 'Pagos, rechazos y operaciones pendientes · Total: ${ctrl.totalElementos}'
+                                    : 'Pagos, rechazos y operaciones pendientes',
                                 style: GpagoTokens.helpStyle,
                               ),
                             ],
@@ -115,9 +125,14 @@ class HistoryView extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 16),
+                    _HistoryFilters(
+                      controller: ctrl,
+                      onApply: onApplyFilters,
+                    ),
+                    const SizedBox(height: 12),
                     if (ctrl.isLoading && !ctrl.hasLoadedOnce)
                       const GpagoLoadingState(
-                        message: 'Cargando compras exitosas...',
+                        message: 'Cargando historial...',
                       )
                     else if (ctrl.error != null)
                       GpagoStatusBanner(
@@ -131,7 +146,7 @@ class HistoryView extends StatelessWidget {
                         action: ElevatedButton.icon(
                           key: const Key('history_retry_button'),
                           onPressed: ctrl.isLoading ? null : onRefresh,
-                          icon: const Icon(Icons.refresh),
+                          icon: const Icon(Icons.refresh_rounded),
                           label: const Text('Reintentar'),
                         ),
                       )
@@ -139,13 +154,20 @@ class HistoryView extends StatelessWidget {
                       GpagoEmptyState(
                         key: const Key('history_empty_state'),
                         icon: Icons.receipt_long_rounded,
-                        title: 'Sin compras capturadas registradas',
+                        title: switch (ctrl.filtroEstado) {
+                          FiltroEstadoHistorial.todas => 'Sin operaciones',
+                          FiltroEstadoHistorial.pagadas => 'Sin pagos confirmados',
+                          FiltroEstadoHistorial.rechazadas =>
+                            'Sin operaciones rechazadas',
+                          FiltroEstadoHistorial.pendientes =>
+                            'Sin operaciones pendientes',
+                        },
                         description:
-                            'Aquí aparecerán únicamente tus pagos confirmados en estado CAPTURED.',
+                            'Aquí aparecerán tus pagos, rechazos y operaciones pendientes de confirmación.',
                         action: ElevatedButton.icon(
                           key: const Key('history_empty_refresh_button'),
                           onPressed: ctrl.isLoading ? null : onRefresh,
-                          icon: const Icon(Icons.refresh),
+                          icon: const Icon(Icons.refresh_rounded),
                           label: const Text('Consultar nuevamente'),
                         ),
                       )
@@ -161,7 +183,7 @@ class HistoryView extends StatelessWidget {
                           icon: Icons.search_off_rounded,
                           title: 'Sin coincidencias en esta página',
                           description:
-                              'La búsqueda revisa solo las compras de la página actual. Prueba otro término o cambia de página.',
+                              'La búsqueda revisa solo las operaciones de la página actual. Prueba otro término o cambia de página.',
                           action: OutlinedButton(
                             key: const Key('history_clear_search_button'),
                             onPressed: () => ctrl.actualizarBusqueda(''),
@@ -218,6 +240,120 @@ class HistoryView extends StatelessWidget {
   }
 }
 
+/// Estado con texto + icono + color (nunca solo color).
+GpagoStatusPill _pillDe(ComprobanteHistorialDto item) {
+  if (item.esCapturada) return GpagoStatusPill.success(label: item.etiquetaEstado);
+  if (item.esRechazada) {
+    return GpagoStatusPill(
+      label: item.etiquetaEstado,
+      icon: Icons.cancel_rounded,
+      ink: GpagoTokens.rejectedInk,
+      background: GpagoTokens.rejectedBg,
+    );
+  }
+  return GpagoStatusPill.pending(label: item.etiquetaEstado);
+}
+
+({IconData icon, Color color}) _iconoDocumento(ComprobanteHistorialDto d) {
+  if (d.esCapturada) {
+    return (icon: Icons.check_circle_rounded, color: GpagoTokens.successInk);
+  }
+  if (d.esRechazada) {
+    return (icon: Icons.cancel_rounded, color: GpagoTokens.rejectedInk);
+  }
+  return (icon: Icons.schedule_rounded, color: GpagoTokens.pendingInk);
+}
+
+class _HistoryFilters extends StatelessWidget {
+  const _HistoryFilters({required this.controller, required this.onApply});
+
+  final HistoryController controller;
+  final Future<void> Function(
+    FiltroEstadoHistorial estado,
+    DateTime? desde,
+    DateTime? hasta,
+  )
+  onApply;
+
+  Future<DateTime?> _elegir(BuildContext context, DateTime? inicial) {
+    final ahora = DateTime.now();
+    return showDatePicker(
+      context: context,
+      initialDate: inicial ?? ahora,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(ahora.year + 1),
+      helpText: 'Selecciona una fecha',
+    );
+  }
+
+  String _texto(DateTime? d) => d == null
+      ? 'Sin definir'
+      : '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+
+  @override
+  Widget build(BuildContext context) {
+    final c = controller;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          key: const Key('history_filter_chips'),
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final f in FiltroEstadoHistorial.values)
+              ChoiceChip(
+                key: Key('history_filter_${f.name}'),
+                label: Text(f.etiqueta),
+                selected: c.filtroEstado == f,
+                onSelected: c.isLoading
+                    ? null
+                    : (_) => onApply(f, c.desde, c.hasta),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              key: const Key('history_filter_desde'),
+              onPressed: c.isLoading
+                  ? null
+                  : () async {
+                      final d = await _elegir(context, c.desde);
+                      if (d != null) await onApply(c.filtroEstado, d, c.hasta);
+                    },
+              icon: const Icon(Icons.event_rounded),
+              label: Text('Desde: ${_texto(c.desde)}'),
+            ),
+            OutlinedButton.icon(
+              key: const Key('history_filter_hasta'),
+              onPressed: c.isLoading
+                  ? null
+                  : () async {
+                      final d = await _elegir(context, c.hasta);
+                      if (d != null) await onApply(c.filtroEstado, c.desde, d);
+                    },
+              icon: const Icon(Icons.event_rounded),
+              label: Text('Hasta: ${_texto(c.hasta)}'),
+            ),
+            if (c.desde != null || c.hasta != null)
+              TextButton(
+                key: const Key('history_filter_clear_dates'),
+                onPressed: c.isLoading
+                    ? null
+                    : () => onApply(c.filtroEstado, null, null),
+                child: const Text('Quitar fechas'),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 class _HistorySearchField extends StatefulWidget {
   const _HistorySearchField({
     required this.initialQuery,
@@ -265,7 +401,7 @@ class _HistorySearchFieldState extends State<_HistorySearchField> {
                   widget.onChanged('');
                   setState(() {});
                 },
-                icon: const Icon(Icons.close),
+                icon: const Icon(Icons.close_rounded),
               )
             : null,
       ),
@@ -302,7 +438,7 @@ class _HistoryItemCard extends StatelessWidget {
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
-    const pill = GpagoStatusPill.success(label: 'Capturada');
+    final pill = _pillDe(item);
 
     final title = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -369,10 +505,13 @@ class _HistoryItemCard extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(height: 10),
-                    _TraceRow(
-                      label: 'Folio externo',
-                      value: folioExterno ?? 'Sin folio externo reportado',
-                    ),
+                    if (item.esCapturada)
+                      _TraceRow(
+                        label: 'Folio externo',
+                        value: folioExterno ?? 'Sin folio externo reportado',
+                      )
+                    else
+                      Text(item.leyendaVisible, style: GpagoTokens.helpStyle),
                   ],
                 );
               },
@@ -414,7 +553,7 @@ class _PaginationBar extends StatelessWidget {
               onPressed: (!controller.isLoading && controller.hasPreviousPage)
                   ? () => onLoadPage(controller.currentPage - 1)
                   : null,
-              icon: const Icon(Icons.chevron_left),
+              icon: const Icon(Icons.chevron_left_rounded),
               label: const Text('Anterior'),
             ),
             Text(
@@ -426,7 +565,7 @@ class _PaginationBar extends StatelessWidget {
               onPressed: (!controller.isLoading && controller.hasNextPage)
                   ? () => onLoadPage(controller.currentPage + 1)
                   : null,
-              icon: const Icon(Icons.chevron_right),
+              icon: const Icon(Icons.chevron_right_rounded),
               label: const Text('Siguiente'),
             ),
           ],
@@ -455,9 +594,7 @@ class HistoryDetailSheet extends StatelessWidget {
   ) async {
     await Clipboard.setData(ClipboardData(text: valor));
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$etiqueta copiado al portapapeles')),
-    );
+    GpagoNotifierScope.of(context).success('$etiqueta copiado');
   }
 
   @override
@@ -467,6 +604,9 @@ class HistoryDetailSheet extends StatelessWidget {
       builder: (context, _) {
         final detail = controller.selectedDetail ?? initialItem;
         final folioExterno = detail.folioExternoDisponible;
+        final visual = _iconoDocumento(detail);
+        final fecha = detail.fechaVisible;
+        final upc = detail.referenciaInternaUpc.trim();
 
         return SafeArea(
           child: SingleChildScrollView(
@@ -477,25 +617,27 @@ class HistoryDetailSheet extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    const Icon(
-                      Icons.check_circle,
-                      color: GpagoTokens.successInk,
-                      size: 26,
-                    ),
+                    Icon(visual.icon, color: visual.color, size: 26),
                     const SizedBox(width: 10),
-                    const Expanded(
-                      child: Text(
-                        'Detalle del comprobante',
-                        style: GpagoTokens.subtitleStyle,
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          detail.leyendaVisible,
+                          key: const Key('history_detail_title'),
+                          style: GpagoTokens.subtitleStyle,
+                        ),
                       ),
                     ),
                     IconButton(
                       tooltip: 'Cerrar detalle',
                       onPressed: () => Navigator.of(context).pop(),
-                      icon: const Icon(Icons.close),
+                      icon: const Icon(Icons.close_rounded),
                     ),
                   ],
                 ),
+                const SizedBox(height: 8),
+                Align(alignment: Alignment.centerLeft, child: _pillDe(detail)),
                 const SizedBox(height: 8),
                 Text(
                   detail.nombreProductoVisible,
@@ -512,6 +654,15 @@ class HistoryDetailSheet extends StatelessWidget {
                   GpagoTokens.formatMxn(detail.monto),
                   style: GpagoTokens.amountStyle,
                 ),
+                if (detail.requiereRevisionManual) ...[
+                  const SizedBox(height: 12),
+                  const GpagoStatusBanner(
+                    tone: GpagoBannerTone.pending,
+                    title: 'Requiere conciliación',
+                    description:
+                        'Esta operación necesita revisión manual en el servidor. Mientras tanto no acredita un pago.',
+                  ),
+                ],
                 if (controller.isLoadingDetail) ...[
                   const SizedBox(height: 12),
                   const LinearProgressIndicator(),
@@ -526,7 +677,7 @@ class HistoryDetailSheet extends StatelessWidget {
                     action: OutlinedButton.icon(
                       key: const Key('history_detail_retry_button'),
                       onPressed: onRetryDetail,
-                      icon: const Icon(Icons.refresh),
+                      icon: const Icon(Icons.refresh_rounded),
                       label: const Text('Reintentar'),
                     ),
                   ),
@@ -543,54 +694,72 @@ class HistoryDetailSheet extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       _TraceDetailBlock(
-                        label: 'UUID de operación (servidor)',
+                        label: 'Folio interno',
                         value: detail.id,
                         copyButtonKey: Key('history_copy_uuid_${detail.id}'),
-                        onCopy: () => _copiar(
-                          context,
-                          detail.id,
-                          'UUID de operación',
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      _TraceDetailBlock(
-                        label: 'Referencia UPC interna',
-                        value: detail.referenciaInternaUpc,
-                        copyButtonKey: Key('history_copy_upc_${detail.id}'),
-                        onCopy: () => _copiar(
-                          context,
-                          detail.referenciaInternaUpc,
-                          'Referencia UPC',
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      _TraceDetailBlock(
-                        label: 'Folio proveedor externo (id_tx)',
-                        value: folioExterno ?? 'Sin folio externo reportado',
-                        copyButtonKey: folioExterno != null
-                            ? Key('history_copy_tx_${detail.id}')
-                            : null,
-                        onCopy: folioExterno != null
-                            ? () => _copiar(
-                                context,
-                                folioExterno,
-                                'Folio externo',
-                              )
-                            : null,
+                        onCopy: () =>
+                            _copiar(context, detail.id, 'Folio interno'),
                       ),
                       const SizedBox(height: 12),
                       _TraceRow(
-                        label: 'Fecha de captura (servidor)',
-                        value: detail.fechaVisible != null
-                            ? GpagoTokens.formatServerTimestamp(
-                                detail.fechaVisible!,
-                              )
+                        label: detail.esCapturada
+                            ? 'Fecha de captura (servidor)'
+                            : 'Fecha del intento (servidor)',
+                        value: fecha != null
+                            ? GpagoTokens.formatServerTimestamp(fecha)
                             : 'No disponible',
                       ),
+                      const SizedBox(height: 12),
+                      _TraceRow(label: 'Estado', value: detail.etiquetaEstado),
+                      if (detail.referenciaEnmascarada != null &&
+                          detail.referenciaEnmascarada!.trim().isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        _TraceRow(
+                          label: 'Referencia',
+                          value: detail.referenciaEnmascarada!.trim(),
+                        ),
+                      ],
+                      if (upc.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        _TraceDetailBlock(
+                          label: 'Referencia interna (UPC)',
+                          value: upc,
+                          copyButtonKey: Key('history_copy_upc_${detail.id}'),
+                          onCopy: () =>
+                              _copiar(context, upc, 'Referencia interna'),
+                        ),
+                      ],
+                      if (folioExterno != null) ...[
+                        const SizedBox(height: 12),
+                        _TraceDetailBlock(
+                          label: 'Folio del proveedor',
+                          value: folioExterno,
+                          copyButtonKey: Key('history_copy_tx_${detail.id}'),
+                          onCopy: () =>
+                              _copiar(context, folioExterno, 'Folio del proveedor'),
+                        ),
+                      ],
                     ],
                   ),
                 ),
+                if (!detail.esCapturada) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    '${detail.leyendaVisible}.',
+                    key: const Key('history_detail_legend'),
+                    style: GpagoTokens.helpStyle,
+                  ),
+                ],
                 const SizedBox(height: 20),
+                if (detail.esPendiente) ...[
+                  OutlinedButton.icon(
+                    key: const Key('history_detail_refresh_button'),
+                    onPressed: controller.isLoadingDetail ? null : onRetryDetail,
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const Text('Consultar estado'),
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 ElevatedButton(
                   key: const Key('history_detail_close_button'),
                   onPressed: () => Navigator.of(context).pop(),
@@ -657,7 +826,7 @@ class _TraceDetailBlock extends StatelessWidget {
               TextButton.icon(
                 key: copyButtonKey,
                 onPressed: onCopy,
-                icon: const Icon(Icons.copy, size: 16),
+                icon: const Icon(Icons.copy_rounded, size: 16),
                 label: const Text('Copiar'),
               ),
           ],

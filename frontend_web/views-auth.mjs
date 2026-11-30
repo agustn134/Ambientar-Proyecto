@@ -1,5 +1,4 @@
 import { formatServerTimestamp } from './api-client.mjs';
-import { ENTORNOS } from './environments.mjs';
 import { CAMPOS, PASOS } from './registro.mjs';
 import { ROUTES } from './router.mjs';
 import { escapeHtml, icon, renderBanner } from './ui.mjs';
@@ -96,29 +95,12 @@ export function bindPasswordToggles(root) {
 
 const CORREO_RE = /^[^\s@]+@[^\s@]+$/;
 
-function envFieldset(controller) {
-  const actual = controller.entorno;
-  const card = (id) => {
-    const def = ENTORNOS[id];
-    return `
-      <label class="option-card">
-        <input type="radio" name="entorno" value="${id}" ${actual === id ? 'checked' : ''} ${controller.isBusy ? 'disabled' : ''} />
-        <span><strong>${escapeHtml(def.etiqueta)}</strong>
-        <span class="help-text" style="display:block">${escapeHtml(def.descripcion)}</span></span>
-      </label>`;
-  };
-  const extra = actual === 'local'
-    ? '<p class="help-text">Entorno local de desarrollo (loopback). Elige Principal o Simulación para cambiar.</p>'
-    : '';
-  return `<fieldset class="option-group"><legend>Entorno</legend>${card('principal')}${card('simulacion')}${extra}</fieldset>`;
-}
-
 /* ───────────── Autenticación ───────────── */
 
 export function viewLogin({ controller, doc, appEl, state }) {
   const expiredCard = controller.sessionExpiredNotice
     ? `<div class="card stack-sm" role="region" aria-label="Aviso de sesión" data-testid="session-expired-card">
-        ${renderBanner({ tone: 'pending', title: 'Tu sesión ha dejado de estar activa', description: 'Se cerraron las vistas protegidas en esta pestaña y el token en memoria fue eliminado. Nunca se guarda en localStorage.' })}
+        ${renderBanner({ tone: 'pending', title: 'Tu sesión ha dejado de estar activa', description: 'Por seguridad cerramos tu sesión en esta pestaña. Inicia sesión de nuevo para continuar.' })}
         <button type="button" id="ack-expired-btn" class="btn btn-secondary">Entendido</button>
       </div>`
     : '';
@@ -129,14 +111,13 @@ export function viewLogin({ controller, doc, appEl, state }) {
         <div class="stack-sm">
           <span class="brand-mark" aria-hidden="true">G</span>
           <h1 id="login-heading" tabindex="-1">Iniciar sesión</h1>
-          <p class="help-text">Ingresa con tu correo y contraseña. Te enviaremos un código OTP de 6 dígitos.</p>
+          <p class="help-text">Ingresa con tu correo y contraseña. Te enviaremos un código de verificación de 6 dígitos a tu correo.</p>
         </div>
         ${renderBanner(controller.feedback)}
         ${expiredCard}
         <form id="login-form" class="stack-md" novalidate>
           ${fieldHtml({ id: 'login-email', name: 'correo', label: 'Correo electrónico', type: 'email', value: email, autocomplete: 'username', maxlength: 100, required: true, placeholder: 'usuario@dominio.com', disabled: controller.isBusy })}
           ${fieldHtml({ id: 'login-password', name: 'password', label: 'Contraseña', type: 'password', autocomplete: 'current-password', maxlength: 72, required: true, disabled: controller.isBusy, rightAction: passwordToggle('login-password') })}
-          ${envFieldset(controller)}
           <button type="submit" class="btn btn-primary btn-lg btn-full" ${controller.isBusy || !controller.isOnline ? 'disabled' : ''}>${controller.isBusy ? 'Validando acceso…' : 'Continuar'}</button>
         </form>
         <p class="help-text" style="text-align:center">¿Aún no tienes cuenta?</p>
@@ -147,9 +128,6 @@ export function viewLogin({ controller, doc, appEl, state }) {
   bindPasswordToggles(appEl);
   doc.getElementById('ack-expired-btn')?.addEventListener('click', () => controller.descartarAvisoSesionExpirada());
   doc.getElementById('login-email')?.addEventListener('input', (e) => { state.loginEmail = e.target.value; });
-  appEl.querySelectorAll('input[name="entorno"]').forEach((r) => {
-    r.addEventListener('change', () => controller.seleccionarEntorno(r.value));
-  });
   doc.getElementById('login-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
@@ -164,7 +142,7 @@ export function viewLogin({ controller, doc, appEl, state }) {
       return;
     }
     state.loginEmail = correo;
-    controller.iniciarLogin({ correo, password, entorno: String(fd.get('entorno') || '') || null });
+    controller.iniciarLogin({ correo, password });
   });
 }
 
@@ -181,7 +159,7 @@ export function viewOtp({ controller, doc, win, appEl }) {
         </div>
         ${renderBanner(controller.feedback)}
         <form id="otp-form" class="stack-md" novalidate>
-          ${fieldHtml({ id: 'otp-code', name: 'codigoOtp', label: 'Código OTP de 6 dígitos', inputmode: 'numeric', maxlength: 6, required: true, placeholder: '000000', autocomplete: 'one-time-code', hint: 'Solo números. Puedes pegar el código con el botón.' })}
+          ${fieldHtml({ id: 'otp-code', name: 'codigoOtp', label: 'Código de verificación (6 dígitos)', inputmode: 'numeric', maxlength: 6, required: true, placeholder: '000000', autocomplete: 'one-time-code', hint: 'Solo números. Puedes pegar el código con el botón.' })}
           <div class="actions-wrap">
             <button type="button" id="otp-paste-btn" class="btn btn-secondary">Pegar código</button>
             <button type="button" id="otp-resend-btn" class="btn btn-text" ${controller.isBusy || d.reenviosRestantes <= 0 ? 'disabled' : ''}>Reenviar (${escapeHtml(d.reenviosRestantes)})</button>
@@ -206,7 +184,7 @@ export function viewOtp({ controller, doc, win, appEl }) {
   doc.getElementById('otp-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const code = String(new FormData(e.currentTarget).get('codigoOtp') || '').trim();
-    const err = !code ? 'Ingresa el código OTP' : (!/^[0-9]{6}$/.test(code) ? 'El código debe tener exactamente 6 dígitos' : '');
+    const err = !code ? 'Ingresa el código de verificación' : (!/^[0-9]{6}$/.test(code) ? 'El código debe tener exactamente 6 dígitos' : '');
     applyFieldError(doc, 'otp-code', err);
     if (err) {
       doc.getElementById('otp-code')?.focus();
@@ -325,7 +303,7 @@ export function viewRegistro({ controller, doc, appEl, state, rerender }) {
         <div class="card stack-md state-block">
           ${icon('check')}
           <h1 id="reg-ok-heading" tabindex="-1">Cuenta creada</h1>
-          <p>Registramos tu cuenta${reg.exito.correo ? ` para <strong>${escapeHtml(reg.exito.correo)}</strong>` : ''}. Inicia sesión con tu contraseña; te enviaremos un código OTP.</p>
+          <p>Registramos tu cuenta${reg.exito.correo ? ` para <strong>${escapeHtml(reg.exito.correo)}</strong>` : ''}. Inicia sesión con tu contraseña; te enviaremos un código de verificación a tu correo.</p>
           <button type="button" id="reg-go-login" class="btn btn-primary btn-lg btn-full">Ir a iniciar sesión</button>
         </div>
       </section>`;

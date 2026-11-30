@@ -78,6 +78,7 @@ class HistorialPagosIntegrationTest {
                 new ClassPathResource("db/migration/V8__roles_y_fecha_registro.sql"),
                 new ByteArrayResource(v13.getBytes(StandardCharsets.UTF_8), "V13__pagos_reales.sql"),
                 new ClassPathResource("db/migration/V14__auth_otp_y_sesion_unica.sql"),
+                new ClassPathResource("db/migration/V15__historial_referencia_enmascarada.sql"),
                 new ClassPathResource("catalogo-postal-prueba.sql")
             ).execute(dataSource);
             return new Object();
@@ -176,108 +177,153 @@ class HistorialPagosIntegrationTest {
             String idTx,
             BigDecimal monto,
             LocalDateTime timestamp) {
+        return insertarOperacion(clienteId, usuarioId, cuentaId, idempotencia, upc, estado, idTx, monto, timestamp, null);
+    }
+
+    private UUID insertarOperacion(
+            long clienteId,
+            long usuarioId,
+            long cuentaId,
+            String idempotencia,
+            String upc,
+            String estado,
+            String idTx,
+            BigDecimal monto,
+            LocalDateTime timestamp,
+            String referenciaEnmascarada) {
         UUID id = UUID.randomUUID();
         Timestamp ts = Timestamp.valueOf(timestamp);
         sql.update("""
             INSERT INTO pago_operaciones(id, cliente_id, usuario_id, cuenta_id, idempotencia, huella, monto, estado, upc,
-                                         id_servicio, id_producto, catalogo_version, payload_cifrado, id_tx, creado_en, actualizado_en)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 78, 219, ?, 'v1.cifrado', ?, ?, ?)
+                                         id_servicio, id_producto, catalogo_version, payload_cifrado, id_tx, creado_en, actualizado_en, referencia_enmascarada)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 78, 219, ?, 'v1.cifrado', ?, ?, ?, ?)
             """,
-            id, clienteId, usuarioId, cuentaId, idempotencia, "a".repeat(64), monto, estado, upc, ts, idTx, ts, ts);
+            id, clienteId, usuarioId, cuentaId, idempotencia, "a".repeat(64), monto, estado, upc, ts, idTx, ts, ts, referenciaEnmascarada);
         return id;
     }
 
     @Test
-    void historialFiltraExclusivamenteCapturadasDePropietarioConPaginacionYDetalleTrazable() throws Exception {
-        UUID capReciente = insertarOperacion(clienteA, usuarioA, cuentaA, "k-1", "100000000000001", "CAPTURED", "TX-9001", new BigDecimal("40.00"), LocalDateTime.of(2026, 11, 21, 10, 30, 0));
+    void historialMuestraTodosLosEstadosPropiosConPaginacionFiltrosYConstanciaDerivadaDelEstadoPersistido() throws Exception {
+        UUID capReciente = insertarOperacion(clienteA, usuarioA, cuentaA, "k-1", "100000000000001", "CAPTURED", "TX-9001", new BigDecimal("40.00"), LocalDateTime.of(2026, 11, 21, 10, 30, 0), "••••4321");
         UUID capMedia = insertarOperacion(clienteA, usuarioA, cuentaA, "k-2", "100000000000002", "CAPTURED", null, new BigDecimal("80.00"), LocalDateTime.of(2026, 11, 21, 9, 15, 0));
         UUID capAntigua = insertarOperacion(clienteA, usuarioA, cuentaA, "k-3", "100000000000003", "CAPTURED", "TX-7003", new BigDecimal("120.00"), LocalDateTime.of(2026, 11, 20, 18, 0, 0));
-
-        // Estados no capturados propios jamás deben listarse en historial ni abrirse en detalle.
-        UUID failedA = insertarOperacion(clienteA, usuarioA, cuentaA, "k-4", "100000000000004", "FAILED", null, new BigDecimal("40.00"), LocalDateTime.of(2026, 11, 21, 11, 0, 0));
+        UUID failedA = insertarOperacion(clienteA, usuarioA, cuentaA, "k-4", "100000000000004", "FAILED", null, new BigDecimal("40.00"), LocalDateTime.of(2026, 11, 21, 11, 0, 0), "••••9999");
         UUID reservedA = insertarOperacion(clienteA, usuarioA, cuentaA, "k-5", "100000000000005", "RESERVED", null, new BigDecimal("40.00"), LocalDateTime.of(2026, 11, 21, 11, 5, 0));
         UUID processingA = insertarOperacion(clienteA, usuarioA, cuentaA, "k-6", "100000000000006", "PROCESSING", null, new BigDecimal("40.00"), LocalDateTime.of(2026, 11, 21, 11, 10, 0));
         UUID unknownA = insertarOperacion(clienteA, usuarioA, cuentaA, "k-7", "100000000000007", "UNKNOWN", null, new BigDecimal("40.00"), LocalDateTime.of(2026, 11, 21, 11, 15, 0));
-
-        // Operación capturada de otro cliente (Bruno): jamás visible para Ana.
+        sql.update("UPDATE pago_operaciones SET revision_manual = TRUE WHERE id = ?", unknownA);
         UUID capturedB = insertarOperacion(clienteB, usuarioB, cuentaB, "kb-1", "200000000000001", "CAPTURED", "TX-B01", new BigDecimal("200.00"), LocalDateTime.of(2026, 11, 21, 11, 20, 0));
+        UUID failedB = insertarOperacion(clienteB, usuarioB, cuentaB, "kb-2", "200000000000002", "FAILED", null, new BigDecimal("40.00"), LocalDateTime.of(2026, 11, 21, 11, 25, 0));
+        UUID unknownB = insertarOperacion(clienteB, usuarioB, cuentaB, "kb-3", "200000000000003", "UNKNOWN", null, new BigDecimal("40.00"), LocalDateTime.of(2026, 11, 21, 11, 30, 0));
 
-        // Página 0 (size=2)
-        String p0Raw = mvc.perform(get("/api/gestopago/pagos/historial?page=0&size=2")
+        // Sin filtro: las 7 operaciones propias (ninguna de Bruno), de la más reciente a la más antigua.
+        String p0Raw = mvc.perform(get("/api/gestopago/pagos/historial?page=0&size=4")
                 .header("Authorization", "Bearer " + tokenA))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("datos.page").value(0))
-            .andExpect(jsonPath("datos.size").value(2))
-            .andExpect(jsonPath("datos.totalElementos").value(3))
+            .andExpect(jsonPath("datos.totalElementos").value(7))
             .andExpect(jsonPath("datos.totalPaginas").value(2))
-            .andExpect(jsonPath("datos.contenido.length()").value(2))
-            .andExpect(jsonPath("datos.contenido[0].id").value(capReciente.toString()))
-            .andExpect(jsonPath("datos.contenido[0].producto").value("Recarga 40"))
-            .andExpect(jsonPath("datos.contenido[0].servicio").value("Oui Movil"))
-            .andExpect(jsonPath("datos.contenido[0].referenciaInternaUpc").value("100000000000001"))
-            .andExpect(jsonPath("datos.contenido[0].folioProveedorIdTx").value("TX-9001"))
-            .andExpect(jsonPath("datos.contenido[0].estado").value("CAPTURED"))
-            .andExpect(jsonPath("datos.contenido[1].id").value(capMedia.toString()))
-            .andExpect(jsonPath("datos.contenido[1].folioProveedorIdTx").value(nullValue()))
+            .andExpect(jsonPath("datos.contenido.length()").value(4))
+            .andExpect(jsonPath("datos.contenido[0].id").value(unknownA.toString()))
+            .andExpect(jsonPath("datos.contenido[0].estado").value("UNKNOWN"))
+            .andExpect(jsonPath("datos.contenido[0].tipoDocumento").value("OPERACION_PENDIENTE"))
+            .andExpect(jsonPath("datos.contenido[0].leyenda").value("Operación pendiente de confirmación — no acredita un pago confirmado"))
+            .andExpect(jsonPath("datos.contenido[0].requiereRevisionManual").value(true))
+            .andExpect(jsonPath("datos.contenido[0].capturadoEn").value(nullValue()))
+            .andExpect(jsonPath("datos.contenido[1].id").value(processingA.toString()))
+            .andExpect(jsonPath("datos.contenido[1].tipoDocumento").value("OPERACION_EN_PROCESO"))
+            .andExpect(jsonPath("datos.contenido[3].id").value(failedA.toString()))
+            .andExpect(jsonPath("datos.contenido[3].leyenda").value("Constancia de intento — no acredita un pago"))
+            .andExpect(jsonPath("datos.contenido[3].folioProveedorIdTx").value(nullValue()))
             .andReturn().getResponse().getContentAsString();
         assertFalse(p0Raw.contains("v1.cifrado"));
-        assertFalse(p0Raw.contains("FAILED"));
+        assertFalse(p0Raw.contains("payload"));
+        assertFalse(p0Raw.contains("evidencia"));
+        assertFalse(p0Raw.contains("200000000000001"), "no debe filtrarse operación de otro cliente");
 
-        // Página 1 (size=2)
-        mvc.perform(get("/api/gestopago/pagos/historial?page=1&size=2")
+        mvc.perform(get("/api/gestopago/pagos/historial?page=1&size=4")
                 .header("Authorization", "Bearer " + tokenA))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("datos.contenido.length()").value(1))
+            .andExpect(jsonPath("datos.contenido.length()").value(3))
+            .andExpect(jsonPath("datos.contenido[0].id").value(capReciente.toString()))
+            .andExpect(jsonPath("datos.contenido[2].id").value(capAntigua.toString()));
+
+        // Filtros por estado
+        mvc.perform(get("/api/gestopago/pagos/historial?estado=CAPTURED").header("Authorization", "Bearer " + tokenA))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("datos.totalElementos").value(3))
+            .andExpect(jsonPath("datos.contenido[0].id").value(capReciente.toString()))
+            .andExpect(jsonPath("datos.contenido[0].tipoDocumento").value("COMPROBANTE_PAGO"))
+            .andExpect(jsonPath("datos.contenido[0].leyenda").value("Comprobante de pago"))
+            .andExpect(jsonPath("datos.contenido[0].referenciaEnmascarada").value("••••4321"))
+            .andExpect(jsonPath("datos.contenido[0].folioProveedorIdTx").value("TX-9001"))
+            .andExpect(jsonPath("datos.contenido[1].folioProveedorIdTx").value(nullValue()));
+        mvc.perform(get("/api/gestopago/pagos/historial?estado=failed").header("Authorization", "Bearer " + tokenA))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("datos.totalElementos").value(1))
+            .andExpect(jsonPath("datos.contenido[0].id").value(failedA.toString()));
+        mvc.perform(get("/api/gestopago/pagos/historial?estado=PENDIENTE").header("Authorization", "Bearer " + tokenA))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("datos.totalElementos").value(3));
+        mvc.perform(get("/api/gestopago/pagos/historial?estado=UNKNOWN").header("Authorization", "Bearer " + tokenA))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("datos.totalElementos").value(1));
+
+        // Filtro por fechas (inclusivo)
+        mvc.perform(get("/api/gestopago/pagos/historial?desde=2026-11-20&hasta=2026-11-20").header("Authorization", "Bearer " + tokenA))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("datos.totalElementos").value(1))
             .andExpect(jsonPath("datos.contenido[0].id").value(capAntigua.toString()));
-
-        // Detalle propio CAPTURED
-        mvc.perform(get("/api/gestopago/pagos/historial/" + capMedia)
-                .header("Authorization", "Bearer " + tokenA))
+        mvc.perform(get("/api/gestopago/pagos/historial?desde=2026-11-21&estado=CAPTURED").header("Authorization", "Bearer " + tokenA))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("datos.id").value(capMedia.toString()))
-            .andExpect(jsonPath("datos.referenciaInternaUpc").value("100000000000002"))
+            .andExpect(jsonPath("datos.totalElementos").value(2));
+
+        // Detalle de cada estado propio
+        mvc.perform(get("/api/gestopago/pagos/historial/" + capReciente).header("Authorization", "Bearer " + tokenA))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("datos.estado").value("CAPTURED"))
+            .andExpect(jsonPath("datos.referenciaInternaUpc").value("100000000000001"))
+            .andExpect(jsonPath("datos.referenciaEnmascarada").value("••••4321"))
+            .andExpect(jsonPath("datos.capturadoEn").exists());
+        mvc.perform(get("/api/gestopago/pagos/historial/" + failedA).header("Authorization", "Bearer " + tokenA))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("datos.tipoDocumento").value("CONSTANCIA_INTENTO"))
+            .andExpect(jsonPath("datos.leyenda").value("Constancia de intento — no acredita un pago"))
+            .andExpect(jsonPath("datos.capturadoEn").value(nullValue()));
+        mvc.perform(get("/api/gestopago/pagos/historial/" + unknownA).header("Authorization", "Bearer " + tokenA))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("datos.tipoDocumento").value("OPERACION_PENDIENTE"))
+            .andExpect(jsonPath("datos.leyenda").value("Operación pendiente de confirmación — no acredita un pago confirmado"));
+        for (UUID enProceso : new UUID[]{reservedA, processingA}) {
+            mvc.perform(get("/api/gestopago/pagos/historial/" + enProceso).header("Authorization", "Bearer " + tokenA))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("datos.tipoDocumento").value("OPERACION_EN_PROCESO"));
+        }
+        mvc.perform(get("/api/gestopago/pagos/historial/" + capMedia).header("Authorization", "Bearer " + tokenA))
+            .andExpect(status().isOk())
             .andExpect(jsonPath("datos.folioProveedorIdTx").value(nullValue()))
-            .andExpect(jsonPath("datos.monto").value(80.00));
+            .andExpect(jsonPath("datos.referenciaEnmascarada").value(nullValue()));
 
-        // Acceso cruzado (operación CAPTURED de Bruno) -> 404 RECURSO_NO_ENCONTRADO
-        mvc.perform(get("/api/gestopago/pagos/historial/" + capturedB)
-                .header("Authorization", "Bearer " + tokenA))
-            .andExpect(status().isNotFound())
-            .andExpect(jsonPath("codigo").value("RECURSO_NO_ENCONTRADO"));
-
-        // Bruno sí puede ver su propia operación
-        mvc.perform(get("/api/gestopago/pagos/historial/" + capturedB)
-                .header("Authorization", "Bearer " + tokenB))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("datos.id").value(capturedB.toString()));
-
-        // Detalle de estados no capturados propios -> 404 RECURSO_NO_ENCONTRADO
-        for (UUID noCapturado : new UUID[]{failedA, reservedA, processingA, unknownA}) {
-            mvc.perform(get("/api/gestopago/pagos/historial/" + noCapturado)
-                    .header("Authorization", "Bearer " + tokenA))
+        // Acceso cruzado en TODOS los estados -> 404 RECURSO_NO_ENCONTRADO (sin distinguir inexistente)
+        for (UUID ajena : new UUID[]{capturedB, failedB, unknownB, UUID.randomUUID()}) {
+            mvc.perform(get("/api/gestopago/pagos/historial/" + ajena).header("Authorization", "Bearer " + tokenA))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("codigo").value("RECURSO_NO_ENCONTRADO"));
         }
+        mvc.perform(get("/api/gestopago/pagos/historial/" + failedB).header("Authorization", "Bearer " + tokenB))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("datos.id").value(failedB.toString()));
 
         // Validación de parámetros
-        mvc.perform(get("/api/gestopago/pagos/historial?page=-1&size=10")
-                .header("Authorization", "Bearer " + tokenA))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("codigo").value("VALIDACION"));
-        mvc.perform(get("/api/gestopago/pagos/historial?page=0&size=51")
-                .header("Authorization", "Bearer " + tokenA))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("codigo").value("VALIDACION"));
+        for (String invalido : new String[]{"page=-1", "size=51", "estado=PAGADO", "desde=2026-13-40", "hasta=ayer", "desde=2026-11-22&hasta=2026-11-21"}) {
+            mvc.perform(get("/api/gestopago/pagos/historial?" + invalido).header("Authorization", "Bearer " + tokenA))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("codigo").value("VALIDACION"));
+        }
 
         // Sin token o tras logout -> 401 NO_AUTENTICADO
-        mvc.perform(get("/api/gestopago/pagos/historial"))
-            .andExpect(status().isUnauthorized());
-
-        mvc.perform(post("/auth/logout").header("Authorization", "Bearer " + tokenA))
-            .andExpect(status().isNoContent());
-
-        mvc.perform(get("/api/gestopago/pagos/historial")
-                .header("Authorization", "Bearer " + tokenA))
+        mvc.perform(get("/api/gestopago/pagos/historial")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/auth/logout").header("Authorization", "Bearer " + tokenA)).andExpect(status().isNoContent());
+        mvc.perform(get("/api/gestopago/pagos/historial").header("Authorization", "Bearer " + tokenA))
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("codigo").value("NO_AUTENTICADO"));
     }

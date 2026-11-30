@@ -92,6 +92,7 @@ class PurchaseController extends ChangeNotifier {
   bool _loadingSaldo = false;
   late DestinoPagoModo _destinoModo;
   bool _isBusy = false;
+  bool _operacionNoRegistrada = false;
   bool _isSubmittingPayment = false;
   ValidacionLocalResponseDto? _validacion;
   SolicitudPagoDto? _solicitudConfirmada;
@@ -110,6 +111,9 @@ class PurchaseController extends ChangeNotifier {
   bool get isLoadingSaldo => _loadingSaldo;
   DestinoPagoModo get destinoModo => _destinoModo;
   bool get isBusy => _isBusy;
+
+  /// El servidor confirmó (404) que nunca registró la clave: se puede confirmar de nuevo con la misma clave.
+  bool get operacionNoRegistrada => _operacionNoRegistrada;
   bool get isSubmittingPayment => _isSubmittingPayment;
   ValidacionLocalResponseDto? get validacion => _validacion;
   SolicitudPagoDto? get solicitudConfirmada => _solicitudConfirmada;
@@ -406,6 +410,7 @@ class PurchaseController extends ChangeNotifier {
     _isBusy = true;
     _isSubmittingPayment = true;
     _error = null;
+    _operacionNoRegistrada = false;
     notifyListeners();
 
     try {
@@ -502,30 +507,27 @@ class PurchaseController extends ChangeNotifier {
     }
   }
 
-  /// Sin UUID (el POST inicial agotó el tiempo): el único mecanismo documentado
-  /// del backend es repetir `POST /api/gestopago/pagos` con la MISMA
-  /// `Idempotency-Key` y el MISMO cuerpo; el servidor devuelve la operación
-  /// existente sin volver a procesarla (OpenAPI de `PagoController.crear`).
-  /// No existe consulta por clave (ver docs/CONTRATO_PENDIENTE_CLIENTE.md):
-  /// si el primer envío nunca llegó, esta llamada lo registra por primera vez.
-  /// Solo se ejecuta por acción explícita de la persona, una a la vez.
+  /// Sin UUID (el POST inicial agotó el tiempo): se CONSULTA con la misma
+  /// `Idempotency-Key` mediante `GET /api/gestopago/pagos/por-clave` (solo
+  /// lectura). Nunca repite el POST de compra. Si el servidor responde 404
+  /// (`RECURSO_NO_ENCONTRADO`), la solicitud nunca se registró: no hay cargo ni
+  /// reserva y la persona puede confirmar de nuevo de forma explícita con la
+  /// misma clave (ver [confirmarYEnviarPago]); la clave protege contra duplicados.
   Future<void> recuperarSinUuid() async {
     if (_operacion != null || _isBusy || _isSubmittingPayment) return;
-    final solicitud = _solicitudConfirmada;
     final key = _idempotencyKey;
     final token = readAccessToken();
-    if (solicitud == null || key == null || token.isEmpty) return;
+    if (key == null || token.isEmpty) return;
 
     _isBusy = true;
-    _isSubmittingPayment = true; // Bloquea doble toque durante la recuperación.
     _error = null;
     notifyListeners();
     try {
-      final op = await _api.crearPagoIdempotente(
+      final op = await _api.consultarPagoPorClave(
         accessToken: token,
         idempotencyKey: key,
-        solicitud: solicitud,
       );
+      _operacionNoRegistrada = false;
       _aplicarOperacionRecibida(op);
       _stage = PurchaseFlowStage.result;
     } on GpagoApiException catch (ex) {
@@ -533,20 +535,17 @@ class PurchaseController extends ChangeNotifier {
         await onUnauthorized(ex);
         return;
       }
-      _error = ex;
-      if (_esIncertidumbreComunicacion(ex)) {
-        _outcomeKind = PurchaseOutcomeKind.uncertainCommunication;
-      } else if (ex.statusCode >= 400 &&
-          ex.statusCode < 500 &&
-          ex.statusCode != 409 &&
-          ex.statusCode != 429) {
-        // El servidor sí evaluó la solicitud y la rechazó.
-        _outcomeKind = PurchaseOutcomeKind.rejected;
+      if (ex.statusCode == 404 && ex.codigo == 'RECURSO_NO_ENCONTRADO') {
+        _operacionNoRegistrada = true;
+        _error = null;
+      } else {
+        _error = ex;
+        if (_esIncertidumbreComunicacion(ex)) {
+          _outcomeKind = PurchaseOutcomeKind.uncertainCommunication;
+        }
       }
-      // 409/429: no se sabe el desenlace; se mantiene "incierto".
     } finally {
       _isBusy = false;
-      _isSubmittingPayment = false;
       notifyListeners();
     }
 
