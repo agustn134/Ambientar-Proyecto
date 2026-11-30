@@ -7,6 +7,7 @@ import '../controllers/history_controller.dart';
 import '../models/auth_models.dart';
 import '../models/catalog_models.dart';
 import '../models/history_models.dart';
+import '../models/registro_models.dart';
 import '../validation/gpago_validators.dart';
 import '../theme/gpago_theme.dart';
 import '../widgets/gpago_motion.dart';
@@ -16,6 +17,7 @@ import 'history_screens.dart';
 import 'home_screens.dart';
 import 'profile_screens.dart';
 import 'purchase_screens.dart';
+import 'registro_screens.dart';
 
 class _CenteredFormShell extends StatelessWidget {
   const _CenteredFormShell({
@@ -93,6 +95,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _correoFocus = FocusNode();
   final _passwordFocus = FocusNode();
   bool _obscurePassword = true;
+  RegistroExitoso? _registroExitoso;
 
   @override
   void initState() {
@@ -126,10 +129,27 @@ class _LoginScreenState extends State<LoginScreen> {
       }
       return;
     }
+    if (_registroExitoso != null) setState(() => _registroExitoso = null);
     await widget.controller.iniciarLogin(
       correo: _correoController.text.trim(),
       password: _passwordController.text,
     );
+  }
+
+  Future<void> _abrirRegistro() async {
+    final resultado = await Navigator.of(context).push<RegistroExitoso>(
+      MaterialPageRoute(
+        builder: (_) => RegistroScreen(apiClient: widget.controller.apiClient),
+      ),
+    );
+    if (!mounted || resultado == null) return;
+    setState(() {
+      _registroExitoso = resultado;
+      // Solo el correo (no es secreto); la contraseña la escribe la persona.
+      if (resultado.correo != null) _correoController.text = resultado.correo!;
+      _passwordController.clear();
+    });
+    _passwordFocus.requestFocus();
   }
 
   @override
@@ -190,6 +210,16 @@ class _LoginScreenState extends State<LoginScreen> {
                           icon: const Icon(Icons.refresh),
                           label: const Text('Reintentar conexión'),
                         ),
+                      ),
+                    ],
+                    if (_registroExitoso != null) ...[
+                      const SizedBox(height: 16),
+                      const GpagoStatusBanner(
+                        key: Key('login_registro_exitoso_banner'),
+                        tone: GpagoBannerTone.success,
+                        title: 'Cuenta creada',
+                        description:
+                            'Ya puedes iniciar sesión con tu correo y la contraseña que elegiste. Te enviaremos un código de verificación a tu correo.',
                       ),
                     ],
                     if (ctrl.hasSessionExpiredNotice) ...[
@@ -262,6 +292,12 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           )
                         : const Text('Continuar'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    key: const Key('login_crear_cuenta_button'),
+                    onPressed: ctrl.isBusy ? null : _abrirRegistro,
+                    child: const Text('¿No tienes cuenta? Crear cuenta'),
                   ),
                 ],
               ),

@@ -80,15 +80,15 @@ function renderIconPng(size) {
         continue;
       }
 
-      // Base primary #17449E with deep #103378 rim
-      let r = 0x17;
-      let g = 0x44;
-      let b = 0x9e;
+      // Base primary #0B6B47 with deep #05402B rim
+      let r = 0x0b;
+      let g = 0x6b;
+      let b = 0x47;
 
       if (!pointInRoundedRect(px, py, innerPad, innerPad, s - innerPad, s - innerPad, radius * 0.72)) {
-        r = 0x10;
-        g = 0x33;
-        b = 0x78;
+        r = 0x05;
+        g = 0x40;
+        b = 0x2b;
       }
 
       // Escudo blanco central y marca de verificación GPago

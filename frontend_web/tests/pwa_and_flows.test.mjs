@@ -65,8 +65,8 @@ test('PWA: manifest.json, iconos PNG 192/512 reales y tokens/accesibilidad HTML/
   assert.equal(manifest.display, 'standalone');
   assert.equal(manifest.start_url, '/');
   assert.equal(manifest.scope, '/');
-  assert.equal(manifest.theme_color, '#17449E');
-  assert.equal(manifest.background_color, '#F4F7FB');
+  assert.equal(manifest.theme_color, '#0B6B47');
+  assert.equal(manifest.background_color, '#F3F8F5');
 
   for (const [file, expectedSize] of [
     ['icons/icon-192.png', 192],
@@ -89,13 +89,13 @@ test('PWA: manifest.json, iconos PNG 192/512 reales y tokens/accesibilidad HTML/
 
   const css = fs.readFileSync(path.join(webRoot, 'styles.css'), 'utf8');
   for (const token of [
-    '#F4F7FB',
+    '#F3F8F5',
     '#FFFFFF',
-    '#17449E',
-    '#103378',
-    '#14233B',
-    '#45566E',
-    '#62738C',
+    '#0B6B47',
+    '#05402B',
+    '#12261C',
+    '#465A4F',
+    '#5F7468',
     '#166534',
     '#DCFCE7',
     '#991B1B',
@@ -116,7 +116,8 @@ test('PWA: manifest.json, iconos PNG 192/512 reales y tokens/accesibilidad HTML/
 });
 
 test('PWA Service Worker: cachea únicamente shell público versionado y nunca auth/datos/pagos', () => {
-  assert.equal(CACHE_NAME, 'gpago-shell-v1');
+  assert.match(CACHE_NAME, /^gpago-shell-[\w.-]+$/);
+  assert.ok(SHELL_ASSETS.includes('/router.mjs') && SHELL_ASSETS.includes('/views.mjs') && SHELL_ASSETS.includes('/environments.mjs'));
   for (const asset of SHELL_ASSETS) {
     assert.equal(isCacheableShellRequest(`https://gpago.local${asset}`, 'GET', null, 'https://gpago.local'), true);
   }

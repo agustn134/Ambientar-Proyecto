@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpago_app/controllers/auth_controller.dart';
@@ -762,6 +763,62 @@ void main() {
         ),
       );
       expect(find.byKey(const Key('logo_attribution')), findsNothing);
+    });
+  });
+
+  group('GpagoApiClient: manejo centralizado de excepciones', () {
+    test('mapea SocketException, HttpException, TlsException y TimeoutException', () async {
+      final casos = <(Exception, String)>[
+        (const SocketException('sin red'), 'ERROR_COMUNICACION'),
+        (const HttpException('conexión cortada'), 'ERROR_COMUNICACION'),
+        (const TlsException('certificado inválido'), 'ERROR_CERTIFICADO'),
+        (TimeoutException('tardó'), 'TIEMPO_AGOTADO'),
+      ];
+
+      for (final (excepcion, codigoEsperado) in casos) {
+        final api = GpagoApiClient(
+          baseUrl: 'https://api.gpago.local',
+          transport: _Router((m, p, h) => throw excepcion),
+        );
+
+        await expectLater(
+          api.comprobarDisponibilidad(),
+          throwsA(
+            isA<GpagoApiException>()
+                .having((e) => e.codigo, 'codigo', codigoEsperado)
+                .having((e) => e.isNetworkError, 'isNetworkError', isTrue),
+          ),
+        );
+
+        await expectLater(
+          api.iniciarLogin(correo: 'a@b.com', password: 'secret'),
+          throwsA(
+            isA<GpagoApiException>()
+                .having((e) => e.codigo, 'codigo', codigoEsperado)
+                .having((e) => e.isNetworkError, 'isNetworkError', isTrue),
+          ),
+        );
+      }
+    });
+
+    test('convierte payloads 200 con forma inesperada en RESPUESTA_INVALIDA', () async {
+      final api = GpagoApiClient(
+        baseUrl: 'https://api.gpago.local',
+        transport: _StubTransport(
+          () => const RawHttpResponse(statusCode: 200, body: '{"datos": []}'),
+        ),
+      );
+
+      await expectLater(
+        api.consultarPerfilAuth(accessToken: 'token'),
+        throwsA(
+          isA<GpagoApiException>().having(
+            (e) => e.codigo,
+            'codigo',
+            'RESPUESTA_INVALIDA',
+          ),
+        ),
+      );
     });
   });
 }

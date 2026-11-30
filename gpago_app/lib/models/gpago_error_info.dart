@@ -20,6 +20,8 @@ enum GpagoErrorKind {
   servidor, // otros 5xx.
   respuestaInvalida,
   limiteLocal,
+  datoDuplicado, // 409 DATO_DUPLICADO al registrarse.
+  registroNoConfirmado, // el alta pudo o no crearse.
   desconocido,
 }
 
@@ -239,6 +241,69 @@ GpagoErrorInfo clasificarErrorGpago(GpagoApiException ex) {
         : 'Ocurrió un problema inesperado. Inténtalo de nuevo.',
     accion: GpagoRecoveryAction.reintentar,
   );
+}
+
+/// Clasificación para el registro público (`POST /clientes`) y los catálogos
+/// que usa. Nunca marca `cierraSesion`: no hay sesión que cerrar, y un 401/403
+/// aquí no debe interpretarse como sesión vencida.
+GpagoErrorInfo clasificarErrorRegistro(GpagoApiException ex) {
+  final sinRespuesta = ex.isNetworkError || ex.statusCode == 0;
+  if (sinRespuesta && ex.codigo == 'ERROR_CERTIFICADO') {
+    return clasificarErrorGpago(ex);
+  }
+  if (sinRespuesta ||
+      ex.statusCode == 502 ||
+      ex.statusCode == 503 ||
+      ex.statusCode == 504 ||
+      (ex.codigo == 'RESPUESTA_INVALIDA' && ex.statusCode >= 500)) {
+    return const GpagoErrorInfo(
+      kind: GpagoErrorKind.registroNoConfirmado,
+      titulo: 'No pudimos confirmar el resultado',
+      mensaje:
+          'No sabemos si tu cuenta llegó a crearse. Tus datos se conservan en pantalla. Intenta iniciar sesión con tu correo y contraseña; si no puedes entrar, vuelve a enviar el formulario.',
+      accion: GpagoRecoveryAction.consultarEstado,
+      resultadoIncierto: true,
+    );
+  }
+  if (ex.statusCode == 401 || ex.statusCode == 403) {
+    return const GpagoErrorInfo(
+      kind: GpagoErrorKind.desconocido,
+      titulo: 'No se pudo completar la operación',
+      mensaje: 'No fue posible completar esta solicitud. Inténtalo de nuevo más tarde.',
+      accion: GpagoRecoveryAction.reintentar,
+    );
+  }
+  if (ex.statusCode == 409) {
+    return const GpagoErrorInfo(
+      kind: GpagoErrorKind.datoDuplicado,
+      titulo: 'No pudimos crear la cuenta con estos datos',
+      mensaje: 'Revisa los datos marcados. Si ya tienes una cuenta, inicia sesión.',
+      accion: GpagoRecoveryAction.corregirDatos,
+    );
+  }
+  if (ex.statusCode == 400 || ex.statusCode == 422) {
+    return const GpagoErrorInfo(
+      kind: GpagoErrorKind.validacion,
+      titulo: 'Revisa los datos',
+      mensaje: 'Alguno de los datos no es válido.',
+      accion: GpagoRecoveryAction.corregirDatos,
+    );
+  }
+  return clasificarErrorGpago(ex);
+}
+
+/// Clasificación para lecturas públicas previas al registro (catálogos y
+/// código postal). Mantiene los mensajes generales y jamás cierra sesión.
+GpagoErrorInfo clasificarErrorConsultaPublica(GpagoApiException ex) {
+  if (ex.statusCode == 401 || ex.statusCode == 403) {
+    return const GpagoErrorInfo(
+      kind: GpagoErrorKind.desconocido,
+      titulo: 'No se pudo cargar la información',
+      mensaje: 'No fue posible cargar estas opciones. Inténtalo de nuevo.',
+      accion: GpagoRecoveryAction.reintentar,
+    );
+  }
+  return clasificarErrorGpago(ex);
 }
 
 extension GpagoApiExceptionInfo on GpagoApiException {
