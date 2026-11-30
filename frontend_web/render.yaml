@@ -1,0 +1,12 @@
+# Blueprint de REFERENCIA para publicar la Web PWA en Render (no se aplica solo).
+# Pasos en docs/DESPLIEGUE_WEB.md. Para usarlo, Render necesita este archivo en la raíz del repo
+# o crear el servicio manualmente con los mismos valores (Root Directory: frontend_web).
+services:
+  - type: web
+    name: gpago-web
+    runtime: docker
+    rootDir: frontend_web
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /
+    autoDeploy: false

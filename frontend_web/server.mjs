@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 5173);
+// En contenedores/hosting HOST=0.0.0.0; en desarrollo solo loopback.
+const host = process.env.HOST || '127.0.0.1';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -17,8 +19,22 @@ const MIME_TYPES = {
 
 const server = http.createServer((req, res) => {
   const reqUrl = new URL(req.url || '/', `http://127.0.0.1:${port}`);
-  let relPath = decodeURIComponent(reqUrl.pathname);
-  if (relPath === '/') relPath = '/index.html';
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Método no permitido');
+    return;
+  }
+  let relPath;
+  try {
+    relPath = decodeURIComponent(reqUrl.pathname);
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Solicitud inválida');
+    return;
+  }
+  // Fallback SPA: rutas de la app sin extensión (/servicios, /historial/abc) sirven index.html
+  // para que el refresco de página y los enlaces directos funcionen. Archivos inexistentes → 404.
+  if (relPath === '/' || (!path.extname(relPath) && !relPath.startsWith('/tests'))) relPath = '/index.html';
 
   const normalized = path.normalize(relPath).replace(/^(\.\.[/\\])+/, '');
   const fullPath = path.join(__dirname, normalized);
@@ -35,24 +51,27 @@ const server = http.createServer((req, res) => {
       return;
     }
     const ext = path.extname(fullPath);
+    const isSw = fullPath.endsWith('sw.js');
     const headers = {
       'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
       'X-Content-Type-Options': 'nosniff',
       'X-Frame-Options': 'DENY',
       'Referrer-Policy': 'no-referrer',
-      'Cache-Control': fullPath.endsWith('sw.js') ? 'no-cache' : 'public, max-age=300',
+      // Siempre revalidar: evita servir versiones antiguas del shell tras un despliegue.
+      'Cache-Control': ext === '.png' ? 'public, max-age=86400' : 'no-cache',
+      'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://ambientar-proyecto.onrender.com https://gpago-simulacion.onrender.com http://localhost:* http://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     };
-    if (fullPath.endsWith('sw.js')) {
+    if (isSw) {
       headers['Service-Worker-Allowed'] = '/';
     }
     res.writeHead(200, headers);
-    res.end(content);
+    res.end(req.method === 'HEAD' ? undefined : content);
   });
 });
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  server.listen(port, '127.0.0.1', () => {
-    console.log(`GPago Web PWA disponible en http://127.0.0.1:${port}`);
+  server.listen(port, host, () => {
+    console.log(`GPago Web PWA disponible en http://${host}:${port}`);
   });
 }
 

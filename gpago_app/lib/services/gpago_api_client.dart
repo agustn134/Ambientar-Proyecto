@@ -5,6 +5,7 @@ import '../models/auth_models.dart';
 import '../models/catalog_models.dart';
 import '../models/history_models.dart';
 import '../models/purchase_models.dart';
+import '../models/registro_models.dart';
 import 'gpago_api_log.dart';
 
 export '../models/auth_models.dart' show GpagoLogRedactor;
@@ -83,12 +84,12 @@ class IoGpagoHttpTransport implements GpagoHttpTransport {
         body: rawBody,
         headers: responseHeaders,
       );
-    } on SocketException {
+    } on TlsException {
       throw const GpagoApiException(
         statusCode: 0,
-        codigo: 'ERROR_COMUNICACION',
+        codigo: 'ERROR_CERTIFICADO',
         mensaje:
-            'No se pudo conectar con el servidor GPago. Verifica tu conexión e intenta de nuevo.',
+            'No se pudo validar la conexión segura HTTPS con el servidor.',
         isNetworkError: true,
       );
     } on TimeoutException {
@@ -99,18 +100,31 @@ class IoGpagoHttpTransport implements GpagoHttpTransport {
             'La solicitud tardó demasiado tiempo. Verifica tu conexión antes de reintentar.',
         isNetworkError: true,
       );
-    } on HandshakeException {
+    } on SocketException {
+      throw _errorComunicacion();
+    } on HttpException {
+      throw _errorComunicacion();
+    } on OSError {
+      throw _errorComunicacion();
+    } on FormatException {
       throw const GpagoApiException(
         statusCode: 0,
-        codigo: 'ERROR_CERTIFICADO',
-        mensaje:
-            'No se pudo validar la conexión segura HTTPS con el servidor.',
+        codigo: 'RESPUESTA_INVALIDA',
+        mensaje: 'El servidor devolvió una respuesta ilegible.',
         isNetworkError: true,
       );
     } finally {
       client.close(force: true);
     }
   }
+
+  static GpagoApiException _errorComunicacion() => const GpagoApiException(
+    statusCode: 0,
+    codigo: 'ERROR_COMUNICACION',
+    mensaje:
+        'No se pudo conectar con el servidor GPago. Verifica tu conexión e intenta de nuevo.',
+    isNetworkError: true,
+  );
 }
 
 class GpagoApiClient {
@@ -178,7 +192,9 @@ class GpagoApiClient {
         'plataforma': plataforma.apiValue,
       },
     );
-    return DesafioOtpDto.fromJson(datos as Map<String, dynamic>);
+    return _parsearRespuesta(
+      () => DesafioOtpDto.fromJson(datos as Map<String, dynamic>),
+    );
   }
 
   Future<LoginTokensDto> verificarOtp({
@@ -194,7 +210,9 @@ class GpagoApiClient {
         'plataforma': plataforma.apiValue,
       },
     );
-    return LoginTokensDto.fromJson(datos as Map<String, dynamic>);
+    return _parsearRespuesta(
+      () => LoginTokensDto.fromJson(datos as Map<String, dynamic>),
+    );
   }
 
   Future<DesafioOtpDto> reenviarOtp({required String desafioId}) async {
@@ -203,7 +221,9 @@ class GpagoApiClient {
       path: '/auth/otp/reenviar',
       body: {'desafioId': desafioId},
     );
-    return DesafioOtpDto.fromJson(datos as Map<String, dynamic>);
+    return _parsearRespuesta(
+      () => DesafioOtpDto.fromJson(datos as Map<String, dynamic>),
+    );
   }
 
   Future<LoginTokensDto> reemplazarSesion({
@@ -220,7 +240,9 @@ class GpagoApiClient {
         'confirmarCierre': confirmarCierre,
       },
     );
-    return LoginTokensDto.fromJson(datos as Map<String, dynamic>);
+    return _parsearRespuesta(
+      () => LoginTokensDto.fromJson(datos as Map<String, dynamic>),
+    );
   }
 
   Future<void> logout({required String accessToken}) async {
@@ -239,7 +261,9 @@ class GpagoApiClient {
       path: '/auth/me',
       accessToken: accessToken,
     );
-    return PerfilAuthDto.fromJson(datos as Map<String, dynamic>);
+    return _parsearRespuesta(
+      () => PerfilAuthDto.fromJson(datos as Map<String, dynamic>),
+    );
   }
 
   Future<ClienteResumenDto> consultarClientePropio({
@@ -250,7 +274,9 @@ class GpagoApiClient {
       path: '/clientes/me',
       accessToken: accessToken,
     );
-    return ClienteResumenDto.fromJson(datos as Map<String, dynamic>);
+    return _parsearRespuesta(
+      () => ClienteResumenDto.fromJson(datos as Map<String, dynamic>),
+    );
   }
 
   Future<List<CuentaPropiaDto>> consultarCuentasPropias({
@@ -261,10 +287,12 @@ class GpagoApiClient {
       path: '/cuentas/me',
       accessToken: accessToken,
     );
-    final list = datos as List<dynamic>;
-    return list
-        .map((item) => CuentaPropiaDto.fromJson(item as Map<String, dynamic>))
-        .toList();
+    return _parsearRespuesta(() {
+      final list = datos as List<dynamic>;
+      return list
+          .map((item) => CuentaPropiaDto.fromJson(item as Map<String, dynamic>))
+          .toList();
+    });
   }
 
   /// Consume únicamente el catálogo local sincronizado en servidor; nunca invoca rutas de cuota externa.
@@ -276,11 +304,13 @@ class GpagoApiClient {
       path: '/api/gestopago/productos',
       accessToken: accessToken,
     );
-    final list = (datos as List<dynamic>?) ?? const [];
-    return list
-        .whereType<Map<String, dynamic>>()
-        .map(ProductoCatalogoDto.fromJson)
-        .toList();
+    return _parsearRespuesta(() {
+      final list = (datos as List<dynamic>?) ?? const [];
+      return list
+          .whereType<Map<String, dynamic>>()
+          .map(ProductoCatalogoDto.fromJson)
+          .toList();
+    });
   }
 
   /// Prevalidación local de contrato en servidor sin cobro ni envío al proveedor.
@@ -294,7 +324,9 @@ class GpagoApiClient {
       accessToken: accessToken,
       body: request.toJson(),
     );
-    return ValidacionLocalResponseDto.fromJson(datos as Map<String, dynamic>);
+    return _parsearRespuesta(
+      () => ValidacionLocalResponseDto.fromJson(datos as Map<String, dynamic>),
+    );
   }
 
   /// Crea o recupera operación financiera real con `Idempotency-Key` estable.
@@ -310,10 +342,12 @@ class GpagoApiClient {
       extraHeaders: {'Idempotency-Key': idempotencyKey},
       body: solicitud.toJson(),
     );
-    return OperacionPagoDto.fromJson(
-      envelope.datos as Map<String, dynamic>,
-      serverTimestamp: envelope.timestamp,
-      serverMessage: envelope.mensaje,
+    return _parsearRespuesta(
+      () => OperacionPagoDto.fromJson(
+        envelope.datos as Map<String, dynamic>,
+        serverTimestamp: envelope.timestamp,
+        serverMessage: envelope.mensaje,
+      ),
     );
   }
 
@@ -326,10 +360,12 @@ class GpagoApiClient {
       path: '/api/gestopago/pagos/$pagoId',
       accessToken: accessToken,
     );
-    return OperacionPagoDto.fromJson(
-      envelope.datos as Map<String, dynamic>,
-      serverTimestamp: envelope.timestamp,
-      serverMessage: envelope.mensaje,
+    return _parsearRespuesta(
+      () => OperacionPagoDto.fromJson(
+        envelope.datos as Map<String, dynamic>,
+        serverTimestamp: envelope.timestamp,
+        serverMessage: envelope.mensaje,
+      ),
     );
   }
 
@@ -342,10 +378,12 @@ class GpagoApiClient {
       path: '/api/gestopago/pagos/$pagoId/conciliar',
       accessToken: accessToken,
     );
-    return OperacionPagoDto.fromJson(
-      envelope.datos as Map<String, dynamic>,
-      serverTimestamp: envelope.timestamp,
-      serverMessage: envelope.mensaje,
+    return _parsearRespuesta(
+      () => OperacionPagoDto.fromJson(
+        envelope.datos as Map<String, dynamic>,
+        serverTimestamp: envelope.timestamp,
+        serverMessage: envelope.mensaje,
+      ),
     );
   }
 
@@ -358,7 +396,9 @@ class GpagoApiClient {
       path: '/api/gestopago/cuentas/$cuentaId/saldo',
       accessToken: accessToken,
     );
-    return SaldoCuentaFinancieraDto.fromJson(datos as Map<String, dynamic>);
+    return _parsearRespuesta(
+      () => SaldoCuentaFinancieraDto.fromJson(datos as Map<String, dynamic>),
+    );
   }
 
   Future<PaginaHistorialDto> consultarHistorialPagos({
@@ -371,7 +411,9 @@ class GpagoApiClient {
       path: '/api/gestopago/pagos/historial?page=$page&size=$size',
       accessToken: accessToken,
     );
-    return PaginaHistorialDto.fromJson(datos as Map<String, dynamic>);
+    return _parsearRespuesta(
+      () => PaginaHistorialDto.fromJson(datos as Map<String, dynamic>),
+    );
   }
 
   Future<ComprobanteHistorialDto> consultarDetalleHistorialPago({
@@ -383,7 +425,9 @@ class GpagoApiClient {
       path: '/api/gestopago/pagos/historial/$pagoId',
       accessToken: accessToken,
     );
-    final dto = ComprobanteHistorialDto.fromJson(datos as Map<String, dynamic>);
+    final dto = _parsearRespuesta(
+      () => ComprobanteHistorialDto.fromJson(datos as Map<String, dynamic>),
+    );
     if (!dto.esCapturada) {
       throw const GpagoApiException(
         statusCode: 404,
@@ -393,6 +437,72 @@ class GpagoApiClient {
     }
     return dto;
   }
+
+  /// Opciones de un catálogo público del registro (listas sin token).
+  Future<List<OpcionCatalogoDto>> consultarOpcionesCatalogo(
+    CatalogoRegistro catalogo,
+  ) async {
+    final datos = await _requestJson(method: 'GET', path: catalogo.ruta);
+    return _listaDe(datos, OpcionCatalogoDto.fromJson);
+  }
+
+  /// Asentamientos de un código postal (`POST` público; el CP va en el cuerpo).
+  Future<List<AsentamientoDto>> consultarAsentamientos(
+    String codigoPostal,
+  ) async {
+    final datos = await _requestJson(
+      method: 'POST',
+      path: '/catalogos/codigos-postales/consultar',
+      body: {'codigoPostal': codigoPostal},
+    );
+    return _listaDe(datos, AsentamientoDto.fromJson);
+  }
+
+  /// Alta pública de cliente (`POST /clientes`, sin token). Espera `201`.
+  /// No se reintenta nunca de forma automática.
+  Future<RegistroClienteResponseDto> registrarCliente(
+    RegistroClienteRequestDto request,
+  ) async {
+    final r = await _requestEnvelope(
+      method: 'POST',
+      path: '/clientes',
+      body: request.toJson(),
+    );
+    if (r.statusCode != 201) {
+      throw GpagoApiException(
+        statusCode: r.statusCode,
+        codigo: 'RESPUESTA_INVALIDA',
+        mensaje: 'El servidor respondió de forma inesperada.',
+      );
+    }
+    return RegistroClienteResponseDto.fromJson(r.datos);
+  }
+
+  List<T> _listaDe<T>(
+    dynamic datos,
+    T Function(Map<String, dynamic>) convertir,
+  ) => _parsearRespuesta(() {
+    if (datos is! List) throw const FormatException('Se esperaba una lista');
+    return datos
+        .map((e) => convertir(e as Map<String, dynamic>))
+        .toList(growable: false);
+  });
+
+  T _parsearRespuesta<T>(T Function() convertir) {
+    try {
+      return convertir();
+    } on FormatException {
+      throw _respuestaIlegible();
+    } on TypeError {
+      throw _respuestaIlegible();
+    }
+  }
+
+  GpagoApiException _respuestaIlegible() => const GpagoApiException(
+    statusCode: 200,
+    codigo: 'RESPUESTA_INVALIDA',
+    mensaje: 'El servidor devolvió una respuesta ilegible.',
+  );
 
   Future<dynamic> _requestJson({
     required String method,
@@ -423,17 +533,16 @@ class GpagoApiClient {
     String? codigoError;
     var exito = false;
     try {
-      final r = await _transport
-          .send(
-            method: 'GET',
-            uri: Uri.parse('$baseUri/catalogos/sexos'),
-            headers: {
-              'Accept': 'application/json',
-              'X-Client-Platform': plataforma.apiValue,
-              'Cache-Control': 'no-store',
-            },
-          )
-          .timeout(timeout);
+      final r = await _enviarTransporte(
+        method: 'GET',
+        uri: Uri.parse('$baseUri/catalogos/sexos'),
+        headers: {
+          'Accept': 'application/json',
+          'X-Client-Platform': plataforma.apiValue,
+          'Cache-Control': 'no-store',
+        },
+        timeout: timeout,
+      );
       status = r.statusCode;
       if (status < 200 || status >= 300) {
         throw GpagoApiException(
@@ -443,14 +552,6 @@ class GpagoApiClient {
         );
       }
       exito = true;
-    } on TimeoutException {
-      codigoError = 'TIEMPO_AGOTADO';
-      throw const GpagoApiException(
-        statusCode: 0,
-        codigo: 'TIEMPO_AGOTADO',
-        mensaje: 'GPago no respondió a tiempo.',
-        isNetworkError: true,
-      );
     } on GpagoApiException catch (ex) {
       status = ex.statusCode;
       codigoError = ex.codigo;
@@ -545,7 +646,7 @@ class GpagoApiClient {
       headers['Authorization'] = 'Bearer $accessToken';
     }
 
-    final response = await _transport.send(
+    final response = await _enviarTransporte(
       method: method,
       uri: uri,
       headers: headers,
@@ -563,6 +664,16 @@ class GpagoApiClient {
     final Map<String, dynamic> parsed;
     try {
       final decoded = jsonDecode(response.body);
+      if (decoded is List &&
+          response.statusCode >= 200 &&
+          response.statusCode < 300) {
+        // Los catálogos públicos pueden responder una lista sin envoltura.
+        return _ApiEnvelopeResult(
+          statusCode: response.statusCode,
+          datos: decoded,
+          headers: response.headers,
+        );
+      }
       if (decoded is! Map<String, dynamic>) {
         throw const FormatException('Estructura JSON inesperada');
       }
@@ -619,5 +730,45 @@ class GpagoApiClient {
       errores: errores,
       conflictoSesion: conflicto,
     );
+  }
+
+  Future<RawHttpResponse> _enviarTransporte({
+    required String method,
+    required Uri uri,
+    required Map<String, String> headers,
+    String? body,
+    Duration? timeout,
+  }) async {
+    try {
+      final future = _transport.send(
+        method: method,
+        uri: uri,
+        headers: headers,
+        body: body,
+      );
+      return timeout == null ? await future : await future.timeout(timeout);
+    } on TlsException {
+      throw const GpagoApiException(
+        statusCode: 0,
+        codigo: 'ERROR_CERTIFICADO',
+        mensaje:
+            'No se pudo validar la conexión segura HTTPS con el servidor.',
+        isNetworkError: true,
+      );
+    } on TimeoutException {
+      throw const GpagoApiException(
+        statusCode: 0,
+        codigo: 'TIEMPO_AGOTADO',
+        mensaje:
+            'La solicitud tardó demasiado tiempo. Verifica tu conexión antes de reintentar.',
+        isNetworkError: true,
+      );
+    } on SocketException {
+      throw IoGpagoHttpTransport._errorComunicacion();
+    } on HttpException {
+      throw IoGpagoHttpTransport._errorComunicacion();
+    } on OSError {
+      throw IoGpagoHttpTransport._errorComunicacion();
+    }
   }
 }

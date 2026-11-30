@@ -1,4 +1,6 @@
-export const DEFAULT_PUBLIC_API_BASE_URL = 'https://ambientar-proyecto.onrender.com';
+import { PRINCIPAL_BASE_URL, entornoDeBaseUrl } from './environments.mjs';
+
+export const DEFAULT_PUBLIC_API_BASE_URL = PRINCIPAL_BASE_URL;
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 const UNSUPPORTED_SYNC_ROUTES = new Set([
@@ -383,6 +385,41 @@ export class GpagoWebApiClient {
     };
   }
 
+  get entorno() {
+    return entornoDeBaseUrl(this.baseUrl);
+  }
+
+  /** Alta pública de cliente. NO es idempotente: el cliente jamás la reenvía solo. */
+  async registrarCliente({ solicitud }) {
+    const env = await this.#requestEnvelope({
+      method: 'POST',
+      path: '/clientes',
+      body: solicitud,
+    });
+    return env.datos;
+  }
+
+  /** Catálogos públicos: sexos | nacionalidades | estados-civiles | paises → [{id, descripcion}]. */
+  async consultarOpcionesCatalogo({ catalogo }) {
+    if (!['sexos', 'nacionalidades', 'estados-civiles', 'paises'].includes(catalogo)) {
+      throw new TypeError('Catálogo no soportado.');
+    }
+    const env = await this.#requestEnvelope({ method: 'GET', path: `/catalogos/${catalogo}` });
+    const lista = Array.isArray(env.datos) ? env.datos : [];
+    return lista.filter((o) => Number.isInteger(o?.id) && typeof o?.descripcion === 'string');
+  }
+
+  /** Asentamientos de un código postal de 5 dígitos. */
+  async consultarAsentamientos({ codigoPostal }) {
+    const env = await this.#requestEnvelope({
+      method: 'POST',
+      path: '/catalogos/codigos-postales/consultar',
+      body: { codigoPostal },
+    });
+    const lista = Array.isArray(env.datos) ? env.datos : [];
+    return lista.filter((a) => Number.isInteger(a?.id) && typeof a?.colonia === 'string');
+  }
+
   async #requestEnvelope({ method, path, body = null, accessToken = null, extraHeaders = {} }) {
     const pathOnly = path.split('?')[0];
     if (UNSUPPORTED_SYNC_ROUTES.has(pathOnly)) {
@@ -390,6 +427,22 @@ export class GpagoWebApiClient {
         statusCode: 403,
         codigo: 'RUTA_OPERATIVA_BLOQUEADA',
         mensaje: 'Las rutas de sincronización sujetas a cuota están prohibidas en clientes.',
+      });
+    }
+    const entorno = entornoDeBaseUrl(this.baseUrl);
+    if (entorno === 'simulacion' && pathOnly.startsWith('/api/gestopago/')) {
+      throw new GpagoWebApiException({
+        statusCode: 403,
+        codigo: 'ENTORNO_SIMULACION_BLOQUEADO',
+        mensaje:
+          'El entorno de simulación no usa los endpoints de pagos reales. La Web no envía operaciones ficticias a /api/gestopago.',
+      });
+    }
+    if (entorno !== 'simulacion' && pathOnly.startsWith('/api/simulacion')) {
+      throw new GpagoWebApiException({
+        statusCode: 403,
+        codigo: 'ENTORNO_PRINCIPAL_BLOQUEADO',
+        mensaje: 'Las rutas /api/simulacion solo se usan en el entorno de simulación.',
       });
     }
     if (typeof this.fetchImpl !== 'function') {
