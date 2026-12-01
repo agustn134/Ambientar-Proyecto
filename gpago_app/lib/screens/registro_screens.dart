@@ -283,6 +283,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
       RegistroCampo.apellidoMaterno,
       'Apellido materno',
       capitalizacion: TextCapitalization.words,
+      ultimo: true,
     ),
   ];
   List<Widget> _pasoNacimiento() => [
@@ -322,7 +323,13 @@ class _RegistroScreenState extends State<RegistroScreen> {
   ];
 
   List<Widget> _pasoIdentificadores() => [
-    Text(_ctrl.ayudaIdentificadores),
+    GpagoStatusBanner(
+      key: const Key('registro_identificadores_banner'),
+      tone: GpagoBannerTone.pending,
+      title: 'Revisa tus datos de identificación',
+      description: _ctrl.ayudaIdentificadores,
+    ),
+    const SizedBox(height: 16),
     _texto(
       RegistroCampo.curp,
       'CURP',
@@ -336,6 +343,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
       hint: '12 o 13 caracteres',
       capitalizacion: TextCapitalization.characters,
       ayuda: '12 o 13 caracteres, con homoclave.',
+      ultimo: true,
     ),
   ];
   Future<void> _elegirFecha() async {
@@ -448,6 +456,8 @@ class _RegistroScreenState extends State<RegistroScreen> {
       RegistroCampo.telefonoAlternativo,
       'Teléfono alternativo',
       teclado: TextInputType.phone,
+      ayuda: '10 dígitos, sin espacios.',
+      ultimo: true,
     ),
   ];
   // ── Paso 3: información laboral y seguridad ────────────────────────────
@@ -458,6 +468,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
       RegistroCampo.ocupacion,
       'Ocupación',
       capitalizacion: TextCapitalization.sentences,
+      ayuda: 'Elige una sugerencia o escribe tu ocupación.',
     ),
     _texto(
       RegistroCampo.empresa,
@@ -470,6 +481,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
       hint: 'Ej. 12500.50',
       teclado: const TextInputType.numberWithOptions(decimal: true),
       ayuda: 'Solo números, hasta 2 decimales. Ej. 12500.50',
+      ultimo: true,
     ),
   ];
   List<Widget> _pasoSeguridad() => [
@@ -541,9 +553,19 @@ class _RegistroScreenState extends State<RegistroScreen> {
       seccion('Nacimiento y nacionalidad', 1, [
         ('Fecha de nacimiento', v(RegistroCampo.fechaNacimiento)),
         ('Sexo', _ctrl.descripcionDe(RegistroCampo.sexoId) ?? ''),
+        if ((_ctrl.descripcionDe(RegistroCampo.estadoNacimiento) ?? '')
+            .isNotEmpty)
+          (
+            'Entidad de nacimiento',
+            _ctrl.descripcionDe(RegistroCampo.estadoNacimiento)!,
+          ),
         (
           'Nacionalidad',
           _ctrl.descripcionDe(RegistroCampo.nacionalidadId) ?? '',
+        ),
+        (
+          'Estado civil',
+          _ctrl.descripcionDe(RegistroCampo.estadoCivilId) ?? '',
         ),
       ]),
       seccion('CURP y RFC', 2, [
@@ -551,6 +573,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
         ('RFC', RegistroNormalizador.rfc(v(RegistroCampo.rfc))),
       ]),
       seccion('Domicilio', 3, [
+        ('País', _ctrl.descripcionDe(RegistroCampo.paisId) ?? ''),
         (
           'Calle y número',
           '${v(RegistroCampo.calle)} ${v(RegistroCampo.numeroExterior)} ${v(RegistroCampo.numeroInterior)}',
@@ -617,6 +640,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
                         .items
                         .isNotEmpty,
                     tooltip: 'Sugerencias de ocupación',
+                    icon: const Icon(Icons.arrow_drop_down_rounded),
                     onSelected: (v) => _ctrl.cambiar(campo, v),
                     itemBuilder: (_) => _ctrl
                         .catalogo(CatalogoRegistro.ocupaciones)
