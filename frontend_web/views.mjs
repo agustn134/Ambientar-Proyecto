@@ -7,7 +7,7 @@ import {
   maskAccount,
 } from './api-client.mjs';
 import { GpagoWebController } from './controller.mjs';
-import { ENTORNOS, etiquetaEntorno, resolverBaseUrlInicial } from './environments.mjs';
+import { resolverBaseUrlInicial } from './environments.mjs';
 import { NAV_ITEMS, ROUTES, parseRoute, pathFor, resolverRuta, sanitizarNext, tabParaRuta } from './router.mjs';
 import { WebSecureSessionStore } from './session-store.mjs';
 import {
@@ -19,12 +19,6 @@ import {
 import { renderMisAbonosDemostracion, viewFondeo } from './views-fondeo.mjs';
 import { viewGestion } from './views-gestion.mjs';
 import { viewRestablecimiento } from './views-restablecimiento.mjs';
-
-const SIM_NOTICE = () => `
-  <div class="status-banner status-simulacion" role="status">
-    <div class="status-header"><span class="status-icon">${icon('flask')}</span><h2>Entorno de simulación con dinero ficticio</h2></div>
-    <p>Las compras descuentan saldo ficticio y generan tickets de demostración. No se envían pagos a GestoPago.</p>
-  </div>`;
 
 const hasActiveAccount = (c) => c.cuentas.some((x) => x.cuentaId > 0 && String(x.estatus).toUpperCase() === 'ACTIVA');
 
@@ -42,7 +36,7 @@ function viewHome({ controller, doc, appEl, state }) {
         <div><p class="help-text">Hola,</p><h1 id="home-heading" tabindex="-1">${escapeHtml(nombre || 'bienvenido')}</h1></div>
       </div>
       ${renderBanner(controller.feedback)}
-      ${controller.esSimulacion ? SIM_NOTICE() : ''}
+
       <div class="home-grid">
         <div class="stack-lg">
           <div class="balance-panel" role="group" aria-label="${cuenta ? `Saldo en cuenta ${state.balanceHidden ? 'oculto' : formatMxn(cuenta.saldo)}` : 'Saldo no disponible: sin cuenta activa'}">
@@ -200,7 +194,7 @@ function viewPurchase({ controller, doc, win, appEl }) {
       <section class="form-shell stack-lg" aria-labelledby="purchase-review-heading">
         <div class="card stack-md">
           <h1 id="purchase-review-heading" tabindex="-1">Confirmar y pagar</h1>
-          <p class="help-text">${controller.esSimulacion ? 'Revisa tus datos. Al confirmar, el servidor validará y descontará saldo ficticio; no se enviará el pago a GestoPago.' : 'Revisa los datos validados por el servidor antes de confirmar. Al confirmar se envía el pago una sola vez.'}</p>
+          <p class="help-text">Revisa los datos validados por el servidor antes de confirmar. Al confirmar se envía el pago una sola vez.</p>
           ${renderBanner(controller.feedback)}
           <div class="summary-box">
             <div class="summary-row"><span>Producto</span><strong>${escapeHtml(p.producto)}</strong></div>
@@ -224,7 +218,7 @@ function viewPurchase({ controller, doc, win, appEl }) {
     if (ps.outcomeKind === 'captured' && op) {
       out = `
         <div class="receipt stack-md" data-testid="receipt">
-          <div class="receipt-head">${icon('check')}<h2>${controller.esSimulacion ? 'Compra simulada completada' : 'Pago confirmado'}</h2><p class="help-text">${controller.esSimulacion ? 'Se descontó saldo ficticio. No acredita un pago real. El ticket se enviará al correo registrado.' : 'El servidor confirmó tu pago.'}</p></div>
+          <div class="receipt-head">${icon('check')}<h2>Pago confirmado</h2><p class="help-text">El servidor confirmó tu pago. El ticket se enviará al correo registrado.</p></div>
           <div class="amount" style="text-align:center">${escapeHtml(formatMxn(op.monto))}</div>
           <div class="summary-box">
             <div class="summary-row"><span>Servicio</span><strong>${escapeHtml(p.producto)}</strong></div>
@@ -432,7 +426,6 @@ function viewProfile({ controller, doc, appEl, state }) {
         <div class="amount" style="font-size:24px;line-height:32px">${escapeHtml(formatMxn(c.saldo))}</div>
       </div>`).join('')
     : '<p class="help-text">No hay cuentas propias asociadas.</p>';
-  const ent = controller.entorno;
   appEl.innerHTML = `
     <section class="stack-lg" aria-labelledby="profile-heading">
       <div class="section-title"><div><h1 id="profile-heading" tabindex="-1">Perfil</h1><p class="help-text">Tu sesión está activa en este navegador</p></div>
@@ -444,9 +437,7 @@ function viewProfile({ controller, doc, appEl, state }) {
           <p class="help-text">${escapeHtml(controller.perfil?.correo)}</p>
           <div class="actions-wrap"><span class="badge badge-neutral">Rol: ${escapeHtml(controller.perfil?.rol)}</span>
             <span class="badge badge-success">${icon('check', { cls: 'icon-sm' })}Estatus: ${escapeHtml(controller.cliente?.estatus || 'ACTIVO')}</span></div></article>
-        ${ent === 'simulacion' ? `<article class="card stack-sm"><h2>Entorno</h2>
-          <p><span class="env-pill env-pill-simulacion">${icon('flask', { cls: 'icon-sm' })}${escapeHtml(etiquetaEntorno(ent))}</span></p>
-          <p class="help-text">${escapeHtml(ENTORNOS.simulacion.descripcion)}</p></article>` : ''}
+        <!-- Tarjeta de entorno oculta para la demostración; ent/ENTORNOS siguen disponibles si se necesita restaurarla. -->
         <article class="card stack-md" style="grid-column: 1 / -1"><div class="section-title"><h2>Cuentas propias</h2>
           <button type="button" id="toggle-accounts" class="btn btn-text" aria-pressed="${state.showAccounts ? 'true' : 'false'}">${state.showAccounts ? 'Ocultar números' : 'Mostrar números'}</button></div>${cuentas}</article>
       </div>
@@ -577,17 +568,10 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
   }
 
   function renderEnv() {
-    const ent = controller.entorno;
-    const visible = ent === 'simulacion' || ent === 'local';
-    if (envPill) {
-      envPill.className = `env-pill env-pill-${ent === 'simulacion' ? 'simulacion' : 'local'}${visible ? '' : ' hidden'}`;
-      envPill.innerHTML = visible ? `${icon(ent === 'simulacion' ? 'flask' : 'shield', { cls: 'icon-sm' })}<span>${escapeHtml(etiquetaEntorno(ent))}</span>` : '';
-    }
-    if (envBanner) {
-      const show = ent === 'simulacion';
-      envBanner.classList.toggle('hidden', !show);
-      envBanner.innerHTML = show ? `<div class="status-banner status-simulacion" role="status"><div class="status-header"><span class="status-icon">${icon('flask')}</span><h2>Simulación: dinero ficticio</h2></div><p>Estás en un entorno de práctica. Los movimientos no son pagos reales ni afectan tu saldo real.</p></div>` : '';
-    }
+    // El aviso visible de entorno se mantiene desactivado para la demostración; el
+    // enrutamiento real/simulación (controller.esSimulacion) sigue sin cambios.
+    if (envPill) { envPill.className = 'env-pill hidden'; envPill.innerHTML = ''; }
+    if (envBanner) { envBanner.classList.add('hidden'); envBanner.innerHTML = ''; }
   }
 
   function syncUrl() {
