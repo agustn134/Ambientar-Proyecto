@@ -23,6 +23,7 @@ public class OtpCorreoService {
     private final String remitente;
     private final boolean buzonLocalPruebas;
     private final long templateId;
+    private final boolean renderLocal;
     private final ObjectMapper mapper;
     private final Map<String, String> ultimoCodigoPorCorreo = new ConcurrentHashMap<>();
 
@@ -32,6 +33,7 @@ public class OtpCorreoService {
             @Value("${gpago.mail.from:${spring.mail.username:no-reply@gpago.local}}") String remitente,
             @Value("${auth.otp.buzon-local-pruebas:false}") boolean buzonLocalPruebas,
             @Value("${gpago.mail.template-id:0}") long templateId,
+            @Value("${gpago.mail.render-local:true}") boolean renderLocal,
             ObjectMapper mapper) {
         this.mailSenderProvider = mailSenderProvider;
         this.mailHost = mailHost == null ? "" : mailHost.trim();
@@ -39,6 +41,7 @@ public class OtpCorreoService {
         this.buzonLocalPruebas = buzonLocalPruebas;
         if (templateId < 0) throw new IllegalArgumentException("ID de plantilla inválido");
         this.templateId = templateId;
+        this.renderLocal = renderLocal;
         this.mapper = mapper;
     }
 
@@ -57,26 +60,31 @@ public class OtpCorreoService {
                 mensaje.setText("Tu código de verificación de un solo uso es: " + codigoOtp
                     + "\n\nVálido durante " + minutos + " minutos para iniciar sesión en " + plataforma
                     + ".\nSi no reconoces este intento, no compartas este código y cambia tu contraseña.");
-                if (templateId > 0) {
+                if (renderLocal || templateId > 0) {
                     var mime = sender.createMimeMessage();
-                    var helper = new MimeMessageHelper(mime, "UTF-8");
+                    var helper = new MimeMessageHelper(mime, renderLocal, "UTF-8");
                     helper.setFrom(remitente, "GPago");
                     helper.setTo(normalizado);
                     helper.setSubject(mensaje.getSubject());
-                    helper.setText(mensaje.getText());
-                    mime.setHeader("X-MJ-TemplateID", Long.toString(templateId));
-                    mime.setHeader("X-MJ-TemplateLanguage", "true");
-                    mime.setHeader("X-MJ-TemplateErrorDeliver", "0");
                     mime.setHeader("X-Mailjet-TrackOpen", "0");
                     mime.setHeader("X-Mailjet-TrackClick", "0");
-                    mime.setHeader("X-MJ-Vars", mapper.writeValueAsString(Map.of(
-                        "codigoOtp", codigoOtp, "minutos", minutos,
-                        "ttlSeconds", ttlSeconds, "plataforma", plataforma)));
+                    if (renderLocal) {
+                        helper.setText(mensaje.getText(), htmlOtp(codigoOtp, minutos, plataforma));
+                        mime.setHeader("X-GPago-Message-Version", "otp-inline-v1");
+                    } else {
+                        helper.setText(mensaje.getText());
+                        mime.setHeader("X-MJ-TemplateID", Long.toString(templateId));
+                        mime.setHeader("X-MJ-TemplateLanguage", "true");
+                        mime.setHeader("X-MJ-TemplateErrorDeliver", "0");
+                        mime.setHeader("X-MJ-Vars", mapper.writeValueAsString(Map.of(
+                            "codigoOtp", codigoOtp, "minutos", minutos,
+                            "ttlSeconds", ttlSeconds, "plataforma", plataforma)));
+                    }
                     sender.send(mime);
                 } else {
                     sender.send(mensaje);
                 }
-                log.info("Código OTP enviado por correo para inicio en plataforma={}", plataforma);
+                log.info("OTP entregado a SMTP render={} plataforma={}", renderLocal ? "inline-v1" : "mailjet-template", plataforma);
                 if (buzonLocalPruebas) {
                     ultimoCodigoPorCorreo.put(normalizado, codigoOtp);
                 }
@@ -95,6 +103,29 @@ public class OtpCorreoService {
         log.warn("Envío de OTP rechazado: servidor SMTP no configurado");
         throw new OtpException(503, "SERVICIO_CORREO_NO_DISPONIBLE",
             "El servicio de correo para envío de OTP no está configurado");
+    }
+
+    /** HTML ya resuelto en el servidor. El proveedor recibe el código, nunca una expresión de plantilla. */
+    static String htmlOtp(String codigo, long minutos, String plataforma) {
+        String code = org.springframework.web.util.HtmlUtils.htmlEscape(codigo);
+        String platform = org.springframework.web.util.HtmlUtils.htmlEscape(plataforma);
+        return """
+            <!doctype html><html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+            <body style="margin:0;padding:24px 12px;background:#f4f4f4;font-family:Arial,Helvetica,sans-serif;color:#272f36">
+            <table role="presentation" width="100%%" cellspacing="0" cellpadding="0"><tr><td align="center">
+            <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#fff">
+            <tr><td style="padding:16px 24px;background:#547f5c;color:#fff;font-weight:bold">GPago · Acceso seguro</td></tr>
+            <tr><td align="center" style="padding:40px 24px">
+            <h1 style="font-size:28px;margin:0 0 24px">GPago · Verifica tu acceso</h1>
+            <p style="font-size:16px;line-height:1.6">Ingresa este código en GPago para confirmar tu inicio de sesión. Es personal y de un solo uso.</p>
+            <p style="font-size:36px;letter-spacing:8px;font-weight:bold;padding:24px 8px;background:#f4f6f8;border-radius:12px">%s</p>
+            <p style="font-size:14px;line-height:1.6">Válido durante %d minutos para iniciar sesión en %s.</p>
+            <h2 style="font-size:24px;margin-top:32px">Protege tu cuenta</h2>
+            <p style="line-height:1.6">Nunca compartas este código. Si no solicitaste iniciar sesión, ignora este correo.</p>
+            </td></tr></table>
+            <p style="max-width:600px;font-size:12px;line-height:1.5;color:#526078">Este correo se generó por una solicitud de acceso a GPago. Nunca te pediremos compartir tu código ni tu contraseña.</p>
+            </td></tr></table></body></html>
+            """.formatted(code, minutos, platform);
     }
 
     /** Reutiliza la misma infraestructura de correo transaccional que el OTP de inicio de

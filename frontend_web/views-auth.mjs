@@ -100,12 +100,9 @@ const CORREO_RE = /^[^\s@]+@[^\s@]+$/;
 /* ───────────── Landing pública ("/") ───────────── */
 
 export function viewLanding({ controller, appEl, win }) {
-  const simulacion = controller.esSimulacion
-    ? `<div class="status-banner status-simulacion" role="status">
-         <div class="status-header"><span class="status-icon">${icon('flask')}</span><h2>Entorno de simulación</h2></div>
-         <p>Estás en un entorno de práctica con dinero ficticio. Las operaciones no realizan cargos reales.</p>
-       </div>`
-    : '';
+  // El aviso de entorno de simulación se mantiene oculto para la demostración;
+  // controller.esSimulacion sigue determinando el enrutamiento real/simulación sin cambios.
+  const simulacion = '';
   appEl.innerHTML = `
     <div class="landing-page">
       ${simulacion}
