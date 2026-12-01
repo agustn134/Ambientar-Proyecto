@@ -1,103 +1,17 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
+
 import '../models/catalog_categories.dart';
 import '../theme/gpago_theme.dart';
 
-/// Logos de servicios mediante el endpoint de imágenes de Logo.dev.
-///
-/// El contrato de `GET /api/gestopago/productos` NO incluye imagen ni URL de
-/// logo (docs/API_CONTRACTS.md). Reglas de esta integración:
-///  * Endpoint: `https://img.logo.dev/{dominio}?token=pk_...`. Solo se acepta
-///    una clave PUBLICABLE (`pk_`), pensada para uso en cliente; una clave
-///    secreta (`sk_`) se rechaza y nunca se usa.
-///  * La clave se configura en `.env` como `LOGO_DEV_PUBLISHABLE_KEY` (el
-///    archivo está fuera de Git). Sin clave válida no se hace ninguna petición
-///    de imagen y se muestra el respaldo.
-///  * El dominio sale únicamente de [dominioPorIdServicio], llave `idServicio`
-///    del catálogo. Cada entrada debe estar verificada en el sitio oficial del
-///    servicio y registrada en `docs/LOGOS_PROCEDENCIA.md`. NO se generan
-///    dominios a partir del nombre ni se asignan por coincidencias dudosas.
-///  * `fallback=404` evita el monograma genérico de Logo.dev: ante error se
-///    usa el respaldo propio (icono de categoría o iniciales).
-///
-/// Está vacío a propósito: hoy ningún dominio está verificado (ver docs).
+/// Logos públicos según getServiceLogo de GestoPago; sin claves en el cliente.
 abstract final class GpagoServiceLogos {
-  static const Map<int, String> dominioPorIdServicio = {};
-
-  static const String claveEnv = 'LOGO_DEV_PUBLISHABLE_KEY';
-  static const String atribucionTexto = 'Logos por Logo.dev';
-  static const String atribucionUrl = 'https://logo.dev';
-
-  static final RegExp _clavePublicable = RegExp(r'^pk_[A-Za-z0-9_\-]{8,}$');
-  static final RegExp _dominio = RegExp(
-    r'^(?:[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$',
-  );
-
-  static String? _claveParaPruebas;
-  static Map<int, String>? _dominiosParaPruebas;
-  static bool _usarSoloPruebas = false;
-
-  /// Solo para pruebas: sustituye clave y mapeo sin tocar `.env`.
-  @visibleForTesting
-  static void configurarParaPruebas({
-    String? clave,
-    Map<int, String>? dominios,
-  }) {
-    _usarSoloPruebas = true;
-    _claveParaPruebas = clave;
-    _dominiosParaPruebas = dominios;
-  }
-
-  @visibleForTesting
-  static void restablecerPruebas() {
-    _usarSoloPruebas = false;
-    _claveParaPruebas = null;
-    _dominiosParaPruebas = null;
-  }
-
-  static String? _leerClave() {
-    if (_usarSoloPruebas) return _claveParaPruebas;
-    try {
-      if (!dotenv.isInitialized) return null;
-      return dotenv.maybeGet(claveEnv);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  /// Clave publicable válida o `null` (falta, vacía o con otro formato).
-  static String? get clavePublicable {
-    final v = _leerClave()?.trim();
-    if (v == null || !_clavePublicable.hasMatch(v)) return null;
-    return v;
-  }
-
-  static bool get integracionActiva => clavePublicable != null;
-
-  static Map<int, String> get _mapeo =>
-      _usarSoloPruebas
-      ? (_dominiosParaPruebas ?? const {})
-      : dominioPorIdServicio;
-
-  /// Dominio verificado para el servicio, o `null` si no hay correspondencia.
-  static String? dominioDe(int? idServicio) {
-    if (idServicio == null) return null;
-    final d = _mapeo[idServicio];
-    if (d == null || !_dominio.hasMatch(d)) return null;
-    return d;
-  }
-
-  /// URL de imagen, o `null` si falta la clave o la correspondencia.
+  static bool get integracionActiva => true;
   static Uri? urlDe(int? idServicio, {required int px}) {
-    final clave = clavePublicable;
-    final dominio = dominioDe(idServicio);
-    if (clave == null || dominio == null) return null;
-    return Uri.https('img.logo.dev', '/$dominio', {
-      'token': clave,
-      'size': '${px.clamp(32, 256)}',
-      'format': 'png',
-      'fallback': '404',
-    });
+    if (idServicio == null || idServicio <= 0) return null;
+    return Uri.https(
+      'gestopago.portalventas.net',
+      '/sistema/images/gestopago/servicios/$idServicio.png',
+    );
   }
 }
 
@@ -106,7 +20,9 @@ abstract final class GpagoServiceLogos {
 String gpagoIniciales(String nombre) {
   final palabras = nombre
       .split(RegExp(r'\s+'))
-      .where((p) => p.isNotEmpty && RegExp(r'[A-Za-zÁÉÍÓÚÑáéíóúñ0-9]').hasMatch(p))
+      .where(
+        (p) => p.isNotEmpty && RegExp(r'[A-Za-zÁÉÍÓÚÑáéíóúñ0-9]').hasMatch(p),
+      )
       .toList();
   if (palabras.isEmpty) return '?';
   String primera(String p) {
@@ -169,9 +85,11 @@ class GpagoServiceVisual extends StatelessWidget {
                   child: Image.network(
                     url.toString(),
                     fit: BoxFit.contain,
-                    cacheWidth:
-                        (lado * MediaQuery.devicePixelRatioOf(context)).round(),
+                    cacheWidth: (lado * MediaQuery.devicePixelRatioOf(context))
+                        .round(),
                     filterQuality: FilterQuality.medium,
+                    frameBuilder: (context, child, frame, synchronous) =>
+                        frame == null ? respaldo : child,
                     // 404 (sin logo), sin red o formato inválido: respaldo propio.
                     errorBuilder: (_, _, _) => respaldo,
                     // Mientras carga se muestra el respaldo, sin saltos de tamaño.
@@ -234,7 +152,7 @@ class GpagoLogoAttribution extends StatelessWidget {
       key: Key('logo_attribution'),
       padding: EdgeInsets.symmetric(vertical: 12),
       child: SelectableText(
-        '${GpagoServiceLogos.atribucionTexto} · logo.dev',
+        'Logos de servicios proporcionados por GestoPago',
         textAlign: TextAlign.center,
         style: GpagoTokens.helpStyle,
       ),

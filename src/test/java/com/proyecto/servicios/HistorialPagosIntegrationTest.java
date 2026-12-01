@@ -81,6 +81,7 @@ class HistorialPagosIntegrationTest {
                 new ClassPathResource("db/migration/V15__historial_referencia_enmascarada.sql"),
                 new ClassPathResource("db/migration/V16__fondeo_demo.sql"),
                 new ClassPathResource("db/migration/V17__gestion_clientes_usuarios.sql"),
+                new ClassPathResource("db/migration/V18__tickets_correo_y_leyenda.sql"),
                 new ClassPathResource("catalogo-postal-prueba.sql")
             ).execute(dataSource);
             return new Object();
@@ -108,6 +109,7 @@ class HistorialPagosIntegrationTest {
         sql.update("DELETE FROM pago_eventos");
         sql.update("DELETE FROM pago_movimientos");
         sql.update("DELETE FROM pago_outbox");
+        sql.update("DELETE FROM pago_correos_ticket");
         sql.update("DELETE FROM pago_operaciones");
         sql.update("DELETE FROM gestopago_productos");
         sql.update("DELETE FROM usuario_desafios_otp");

@@ -1,5 +1,9 @@
 import 'package:flutter/foundation.dart';
 
+import 'dart:async';
+
+import '../validation/identificadores_sugeridos.dart';
+
 import '../models/auth_models.dart';
 import '../models/gpago_error_info.dart';
 import '../models/registro_models.dart';
@@ -79,7 +83,7 @@ class RegistroController extends ChangeNotifier {
         RegistroCampo.correoElectronico,
       }.contains(campo);
 
-  static const int totalPasos = 3;
+  static const int totalPasos = 7;
   static const String _mensajeCodigoPostalSinResultados =
       'No encontramos asentamientos para este código postal';
 
@@ -103,6 +107,13 @@ class RegistroController extends ChangeNotifier {
 
   int get paso => _paso;
   bool get esUltimoPaso => _paso == totalPasos - 1;
+  String _prefijoRfc = '', _prefijoCurp = '';
+  bool verificandoCorreo = false;
+  String _correoVerificado = '';
+  bool? _correoDisponible;
+  int _secuenciaCorreo = 0;
+  String get ayudaIdentificadores =>
+      'Sugerencia parcial: completa los últimos 3 caracteres del RFC y los últimos 2 de la CURP según tus documentos. Revisa la información; no es una consulta oficial.';
   bool get enviando => _enviando;
   bool get exitoso => _exitoso;
   GpagoErrorInfo? get errorGeneral => _errorGeneral;
@@ -174,7 +185,37 @@ class RegistroController extends ChangeNotifier {
   void cambiar(RegistroCampo campo, String texto) {
     final anterior = _valores[campo] ?? '';
     _valores[campo] = texto;
-    _errores.remove(campo);
+    if (!esEdicion) {
+      final prefijos = IdentificadoresSugeridos.sugerir(
+        nombre: valor(RegistroCampo.nombre),
+        segundoNombre: valor(RegistroCampo.segundoNombre),
+        paterno: valor(RegistroCampo.apellidoPaterno),
+        materno: valor(RegistroCampo.apellidoMaterno),
+        fecha: valor(RegistroCampo.fechaNacimiento),
+        sexo: valor(RegistroCampo.sexoId),
+        entidad: valor(RegistroCampo.estadoNacimiento),
+      );
+      if (prefijos.rfc.isNotEmpty &&
+          (valor(RegistroCampo.rfc).isEmpty ||
+              valor(RegistroCampo.rfc) == _prefijoRfc)) {
+        _valores[RegistroCampo.rfc] = prefijos.rfc;
+      }
+      if (prefijos.curp.isNotEmpty &&
+          (valor(RegistroCampo.curp).isEmpty ||
+              valor(RegistroCampo.curp) == _prefijoCurp)) {
+        _valores[RegistroCampo.curp] = prefijos.curp;
+      }
+      _prefijoRfc = prefijos.rfc;
+      _prefijoCurp = prefijos.curp;
+    }
+    if (valor(campo).isNotEmpty || _errores.containsKey(campo)) {
+      _aplicarValidacion(campo);
+    }
+    if (campo == RegistroCampo.correoElectronico) {
+      _correoVerificado = '';
+      _correoDisponible = null;
+      _secuenciaCorreo++;
+    }
     _errorGeneral = null;
     if (campo == RegistroCampo.password) {
       _errores.remove(RegistroCampo.confirmacionPassword);
@@ -195,12 +236,73 @@ class RegistroController extends ChangeNotifier {
       _aplicarValidacion(campo);
     }
     _notificar();
+    if (campo == RegistroCampo.correoElectronico &&
+        !esEdicion &&
+        RegistroValidators.correo(valor(campo)) == null) {
+      unawaited(verificarCorreo());
+    }
+  }
+
+  Future<bool> verificarCorreo() async {
+    if (esEdicion) return true;
+    final correo = valor(RegistroCampo.correoElectronico).trim().toLowerCase();
+    if (_correoVerificado == correo && _correoDisponible != null) {
+      if (!_correoDisponible!) {
+        _errores[RegistroCampo.correoElectronico] =
+            'Este correo ya está registrado. Usa otro o inicia sesión.';
+      }
+      return _correoDisponible!;
+    }
+    if (RegistroValidators.correo(correo) != null) return false;
+    final secuencia = ++_secuenciaCorreo;
+    verificandoCorreo = true;
+    _notificar();
+    try {
+      final disponible = await _api.consultarDisponibilidadCorreo(correo);
+      if (_disposed || secuencia != _secuenciaCorreo) return false;
+      _correoVerificado = correo;
+      _correoDisponible = disponible;
+      if (!disponible) {
+        _errores[RegistroCampo.correoElectronico] =
+            'Este correo ya está registrado. Usa otro o inicia sesión.';
+      } else {
+        _errores.remove(RegistroCampo.correoElectronico);
+      }
+      return disponible;
+    } on GpagoApiException {
+      if (!_disposed) {
+        _errorGeneral = const GpagoErrorInfo(
+          kind: GpagoErrorKind.sinConexion,
+          titulo: 'No se pudo verificar el correo',
+          mensaje: 'Intenta nuevamente antes de continuar.',
+          accion: GpagoRecoveryAction.reintentar,
+        );
+      }
+      return false;
+    } finally {
+      verificandoCorreo = false;
+      _notificar();
+    }
+  }
+
+  Future<RegistroCampo?> avanzar() async {
+    if (verificandoCorreo) return RegistroCampo.correoElectronico;
+    if (_paso == 4 && !esEdicion) {
+      if (_correoVerificado !=
+          valor(RegistroCampo.correoElectronico).trim().toLowerCase()) {
+        if (!await verificarCorreo()) return RegistroCampo.correoElectronico;
+      } else if (_correoDisponible != true) {
+        return RegistroCampo.correoElectronico;
+      }
+    }
+    return siguiente();
   }
 
   bool esObligatorio(RegistroCampo campo) => switch (campo) {
     RegistroCampo.segundoNombre ||
     RegistroCampo.telefonoAlternativo ||
     RegistroCampo.numeroInterior => false,
+    RegistroCampo.estadoNacimiento => false,
     _ => true,
   };
 
@@ -225,6 +327,14 @@ class RegistroController extends ChangeNotifier {
     }
     final v = valor(campo);
     return switch (campo) {
+      RegistroCampo.estadoNacimiento =>
+        v.isEmpty
+            ? null
+            : RegistroValidators.seleccion(
+                v,
+                _ids(CatalogoRegistro.entidadesNacimiento),
+                etiqueta: 'entidad de nacimiento',
+              ),
       RegistroCampo.nombre => RegistroValidators.nombre(v),
       RegistroCampo.segundoNombre => RegistroValidators.segundoNombre(v),
       RegistroCampo.apellidoPaterno => RegistroValidators.apellidoPaterno(v),
@@ -251,7 +361,10 @@ class RegistroController extends ChangeNotifier {
         _ids(CatalogoRegistro.estadosCiviles),
         etiqueta: 'estado civil',
       ),
-      RegistroCampo.correoElectronico => RegistroValidators.correo(v),
+      RegistroCampo.correoElectronico =>
+        _correoDisponible == false && _correoVerificado == v.trim().toLowerCase()
+            ? 'Este correo ya está registrado. Usa otro o inicia sesión.'
+            : RegistroValidators.correo(v),
       RegistroCampo.telefonoMovil => RegistroValidators.telefonoMovil(v),
       RegistroCampo.telefonoAlternativo =>
         RegistroValidators.telefonoAlternativo(v),
@@ -289,6 +402,7 @@ class RegistroController extends ChangeNotifier {
     RegistroCampo.nacionalidadId => CatalogoRegistro.nacionalidades,
     RegistroCampo.estadoCivilId => CatalogoRegistro.estadosCiviles,
     RegistroCampo.paisId => CatalogoRegistro.paises,
+    RegistroCampo.estadoNacimiento => CatalogoRegistro.entidadesNacimiento,
     _ => null,
   };
 
@@ -418,6 +532,7 @@ class RegistroController extends ChangeNotifier {
       _valores[RegistroCampo.confirmacionPassword] = '';
     } on GpagoApiException catch (ex) {
       if (esEdicion && ex.statusCode == 401) onUnauthorized?.call();
+      if(ex.statusCode==409) {_correoVerificado='';_correoDisponible=null;}
       campoConError = _registrarErrorDelServidor(ex);
     } finally {
       _enviando = false;
@@ -487,7 +602,9 @@ class RegistroController extends ChangeNotifier {
     final afectados = <RegistroCampo>{};
     var sinCampo = false;
     for (final e in ex.errores) {
-      final campo = RegistroCampo.desdeApi(e.campo.replaceFirst(RegExp(r'^datos\.'), ''));
+      final campo = RegistroCampo.desdeApi(
+        e.campo.replaceFirst(RegExp(r'^datos\.'), ''),
+      );
       if (campo == null || e.mensaje.isEmpty) {
         sinCampo = true;
         continue;

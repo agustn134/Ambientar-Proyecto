@@ -52,7 +52,7 @@ public class HistorialPagoRepository {
     private static final String COLUMNAS = """
             SELECT po.id, po.cuenta_id, po.id_servicio, gp.servicio, po.id_producto, gp.producto,
                    po.monto, po.estado, po.upc, po.id_tx, po.creado_en, po.actualizado_en,
-                   po.referencia_enmascarada, po.revision_manual
+                   po.referencia_enmascarada, po.revision_manual, po.legend_producto, po.codigo_proveedor
             """;
 
     private final JdbcTemplate sql;
@@ -179,7 +179,9 @@ public class HistorialPagoRepository {
                 tipo,
                 leyenda,
                 r.getBoolean("revision_manual"),
-                actualizado
+                actualizado,
+                r.getString("legend_producto"),
+                r.getString("codigo_proveedor")
         );
     }
 

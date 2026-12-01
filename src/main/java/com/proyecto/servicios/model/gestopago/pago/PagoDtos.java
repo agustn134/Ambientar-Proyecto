@@ -12,7 +12,9 @@ public final class PagoDtos {
     public record Solicitud(@NotNull @Positive Long cuentaId, @NotNull @Valid CrearPagoRequest pago) {
         @Override public String toString() { return "Solicitud[pago protegido]"; }
     }
-    public record Pago(UUID id, long cuentaId, BigDecimal monto, Estado estado, boolean revisionManual) {}
+    public record Pago(UUID id, long cuentaId, BigDecimal monto, Estado estado, boolean revisionManual,String codigoProveedor) {
+        public Pago(UUID id,long cuentaId,BigDecimal monto,Estado estado,boolean revisionManual){this(id,cuentaId,monto,estado,revisionManual,null);}
+    }
     public record Saldo(long cuentaId, BigDecimal contabilizado, BigDecimal reservado, BigDecimal disponible) {}
     public record ComprobanteHistorial(
             UUID id,
@@ -31,7 +33,9 @@ public final class PagoDtos {
             String tipoDocumento,
             String leyenda,
             boolean requiereRevisionManual,
-            LocalDateTime actualizadoEn) {}
+            LocalDateTime actualizadoEn,
+            String leyendaProducto,
+            String codigoProveedor) {}
     /** Filtros de historial: cada valor de {@code estado} del API se traduce a estados persistidos. */
     public enum FiltroHistorial {
         CAPTURED("po.estado = 'CAPTURED'"),

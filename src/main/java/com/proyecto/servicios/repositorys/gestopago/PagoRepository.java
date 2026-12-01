@@ -31,7 +31,7 @@ public class PagoRepository {
     private record Operacion(Pago pago,long usuario,int producto,int servicio,LocalDateTime version,String cifrado,boolean enviado) {}
     private Operacion leer(UUID id) {
         return sql.query("SELECT * FROM pago_operaciones WHERE id=?",(r,n)->new Operacion(
-                new Pago(id,r.getLong("cuenta_id"),r.getBigDecimal("monto"),Estado.valueOf(r.getString("estado")),r.getBoolean("revision_manual")),
+                new Pago(id,r.getLong("cuenta_id"),r.getBigDecimal("monto"),Estado.valueOf(r.getString("estado")),r.getBoolean("revision_manual"),r.getString("codigo_proveedor")),
                 r.getLong("usuario_id"),r.getInt("id_producto"),r.getInt("id_servicio"),
                 r.getTimestamp("catalogo_version").toLocalDateTime(),r.getString("payload_cifrado"),r.getTimestamp("enviado_en")!=null),id)
                 .stream().findFirst().orElseThrow(()->new PagoException(404,"RECURSO_NO_ENCONTRADO"));
@@ -111,8 +111,8 @@ public class PagoRepository {
             sql.update("UPDATE cuentas SET saldo_reservado=saldo_reservado+? WHERE id=?",monto,cuenta);
             sql.update("""
                 INSERT INTO pago_operaciones(id,cliente_id,usuario_id,cuenta_id,idempotencia,huella,monto,estado,upc,
-                id_servicio,id_producto,catalogo_version,payload_cifrado,referencia_enmascarada) VALUES(?,?,?,?,?,?,?,'RESERVED',?,?,?,?,?,?)
-                """,id,cliente,usuario,cuenta,key,huella,monto,upc,servicio,producto,Timestamp.valueOf(version),cifrado,referenciaEnmascarada);
+                id_servicio,id_producto,catalogo_version,payload_cifrado,referencia_enmascarada,legend_producto) VALUES(?,?,?,?,?,?,?,'RESERVED',?,?,?,?,?,?,(SELECT legend FROM gestopago_productos WHERE id_producto=?))
+                """,id,cliente,usuario,cuenta,key,huella,monto,upc,servicio,producto,Timestamp.valueOf(version),cifrado,referenciaEnmascarada,producto);
             sql.update("INSERT INTO pago_outbox(pago_id) VALUES(?)",id);
             movimiento(leer(id).pago,"RESERVA");evento(id,"RESERVED",null,null);
             return leer(id).pago;
@@ -203,6 +203,7 @@ public class PagoRepository {
         if(estado==Estado.CAPTURED){
             sql.update("UPDATE cuentas SET saldo=saldo-?,saldo_reservado=saldo_reservado-? WHERE id=?",p.monto(),p.monto(),p.cuentaId());
             movimiento(p,"CAPTURA");
+            sql.update("INSERT INTO pago_correos_ticket(pago_id) VALUES(?)",p.id());
         }else if(estado==Estado.FAILED){
             sql.update("UPDATE cuentas SET saldo_reservado=saldo_reservado-? WHERE id=?",p.monto(),p.cuentaId());
             movimiento(p,"LIBERACION");

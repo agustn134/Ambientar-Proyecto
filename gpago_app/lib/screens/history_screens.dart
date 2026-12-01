@@ -743,6 +743,7 @@ class HistoryDetailSheet extends StatelessWidget {
                   ),
                 ),
                 if (!detail.esCapturada) ...[
+                  if(detail.codigoProveedor == '-1') const Text('GestoPago respondió con el código -1. El pago no está confirmado; consulta su estado antes de volver a pagar.'),
                   const SizedBox(height: 12),
                   Text(
                     '${detail.leyendaVisible}.',
@@ -751,6 +752,8 @@ class HistoryDetailSheet extends StatelessWidget {
                   ),
                 ],
                 const SizedBox(height: 20),
+                if(detail.leyendaProducto?.trim().isNotEmpty == true) Padding(
+                  padding: const EdgeInsets.only(bottom:16), child: Text(detail.leyendaProducto!)),
                 if (detail.esPendiente) ...[
                   OutlinedButton.icon(
                     key: const Key('history_detail_refresh_button'),

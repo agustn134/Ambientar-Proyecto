@@ -237,7 +237,7 @@ function viewPurchase({ controller, doc, win, appEl }) {
     }
     appEl.innerHTML = `
       <section class="form-shell stack-lg" aria-labelledby="purchase-result-heading">
-        <div class="card stack-md"><h1 id="purchase-result-heading" tabindex="-1">Resultado de la operación</h1>${out}
+        <div class="card stack-md"><h1 id="purchase-result-heading" tabindex="-1">Resultado de la operación</h1>${op?.codigoProveedor === '-1' ? '<p role="alert">GestoPago respondió con el código -1. El pago no está confirmado. Consulta su estado antes de volver a pagar.</p>' : ''}${out}
           <div class="actions-stack no-print"><a class="btn btn-secondary btn-full" href="${ROUTES.historial.path}" data-route>Ver historial</a>
           <a class="btn btn-secondary btn-full" href="${ROUTES.servicios.path}" data-route>Volver a servicios</a></div></div>
       </section>`;
@@ -395,6 +395,8 @@ function viewReceipt({ controller, doc, win, appEl }) {
           ${d.referenciaEnmascarada ? `<div class="summary-row"><span>Referencia</span><span class="folio">${escapeHtml(d.referenciaEnmascarada)}</span></div>` : ''}
           ${d.referenciaInternaUpc ? `<div class="summary-row"><span>Referencia interna (UPC)</span><span class="folio">${escapeHtml(d.referenciaInternaUpc)}</span></div>` : ''}
           ${folio ? `<div class="summary-row"><span>Folio del proveedor</span><span class="folio">${escapeHtml(folio)}</span></div>` : ''}
+          ${d.leyendaProducto ? `<p class="help-text">${escapeHtml(d.leyendaProducto)}</p>` : ''}
+          ${d.codigoProveedor === '-1' ? '<p role="status">GestoPago respondió con el código -1. La operación no está confirmada; consulta su estado antes de volver a pagar.</p>' : ''}
         </div>
         ${esPago ? '' : `<p class="help-text">${escapeHtml(leyenda)}.</p>`}
         <div class="actions-wrap no-print">
@@ -453,6 +455,10 @@ function viewNotFound({ appEl, controller }) {
 
 /* ───────────── Montaje, rutas, PWA ───────────── */
 export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.window) {
+  doc.addEventListener?.('error',e=>{if(e.target?.matches?.('img[data-service-logo]')) e.target.hidden=true;},true);
+  doc.addEventListener?.('load',e=>{if(e.target?.matches?.('img[data-service-logo]')) {
+    const fallback=e.target.parentElement?.querySelector('[data-logo-fallback]');if(fallback) fallback.hidden=true;
+  }},true);
   if (!doc || !win) return null;
   const appEl = doc.getElementById('gpago-app');
   if (!appEl) return null;

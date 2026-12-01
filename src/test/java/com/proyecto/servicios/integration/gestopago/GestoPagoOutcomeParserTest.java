@@ -17,6 +17,8 @@ class GestoPagoOutcomeParserTest {
         assertEquals(UNKNOWN,parse(200,xml("01","40").replace("</RESPONSE>","<CODIGO>01</CODIGO></RESPONSE>")).state());
     }
     @Test void distingueExpiracionDePermisosSinReenviar() {
+        var negativo=parse(200,xml("-1","40"));
+        assertEquals(UNKNOWN,negativo.state());assertEquals("-1",negativo.code());
         assertTrue(parse(403,"{\"token\":\"EXPIRED\"}").tokenExpired());
         assertFalse(parse(403,"{\"message\":\"Forbidden\"}").tokenExpired());
     }
