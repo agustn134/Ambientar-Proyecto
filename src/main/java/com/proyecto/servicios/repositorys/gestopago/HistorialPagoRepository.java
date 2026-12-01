@@ -40,6 +40,15 @@ public class HistorialPagoRepository {
             LEFT JOIN gestopago_productos gp ON gp.id_producto = po.id_producto
             WHERE po.cliente_id = c.cliente_id
             """;
+    // Variante por cliente (para consulta administrativa del historial ajeno). No exige
+    // que el llamador sea titular de la cuenta: la autorización (permiso específico +
+    // auditoría) se resuelve en el servicio que invoca este repositorio, nunca aquí.
+    private static final String FILTRO_POR_CLIENTE = """
+            FROM pago_operaciones po
+            JOIN cuentas c ON c.id = po.cuenta_id
+            LEFT JOIN gestopago_productos gp ON gp.id_producto = po.id_producto
+            WHERE c.cliente_id = ?
+            """;
     private static final String COLUMNAS = """
             SELECT po.id, po.cuenta_id, po.id_servicio, gp.servicio, po.id_producto, gp.producto,
                    po.monto, po.estado, po.upc, po.id_tx, po.creado_en, po.actualizado_en,
@@ -60,6 +69,41 @@ public class HistorialPagoRepository {
         StringBuilder where = new StringBuilder(FILTRO_PROPIETARIO);
         List<Object> params = new ArrayList<>();
         params.add(usuarioId);
+        if (filtro != null) {
+            where.append(" AND ").append(filtro.sql()).append('\n');
+        }
+        if (desde != null) {
+            where.append(" AND po.creado_en >= ?\n");
+            params.add(Timestamp.valueOf(desde.atStartOfDay()));
+        }
+        if (hasta != null) {
+            where.append(" AND po.creado_en < ?\n");
+            params.add(Timestamp.valueOf(hasta.plusDays(1).atStartOfDay()));
+        }
+        Long totalObj = sql.queryForObject("SELECT COUNT(*) " + where, Long.class, params.toArray());
+        long totalElementos = totalObj != null ? totalObj : 0L;
+        int totalPaginas = size > 0 ? (int) ((totalElementos + size - 1) / size) : 0;
+        long offset = (long) page * size;
+
+        List<Object> paramsPagina = new ArrayList<>(params);
+        paramsPagina.add(size);
+        paramsPagina.add(offset);
+        List<ComprobanteHistorial> contenido = sql.query(
+                COLUMNAS + where + " ORDER BY po.creado_en DESC, po.id DESC LIMIT ? OFFSET ?",
+                (r, n) -> mapear(r), paramsPagina.toArray());
+        return new Pagina<>(contenido, page, size, totalElementos, totalPaginas);
+    }
+
+    /** Historial de TODAS las operaciones de un cliente (cualquiera de sus cuentas), para
+     * uso administrativo exclusivo. El llamador ya validó permiso_historial_ajeno y debe
+     * registrar la auditoría correspondiente. */
+    public Pagina<ComprobanteHistorial> listarPorCliente(long clienteId, int page, int size,
+                                                          FiltroHistorial filtro, LocalDate desde, LocalDate hasta) {
+        Integer existe = sql.queryForObject("SELECT COUNT(*) FROM clientes WHERE id=?", Integer.class, clienteId);
+        if (existe == null || existe == 0) throw new RecursoNoEncontradoException();
+        StringBuilder where = new StringBuilder(FILTRO_POR_CLIENTE);
+        List<Object> params = new ArrayList<>();
+        params.add(clienteId);
         if (filtro != null) {
             where.append(" AND ").append(filtro.sql()).append('\n');
         }

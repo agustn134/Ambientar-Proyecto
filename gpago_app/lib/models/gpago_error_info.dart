@@ -246,8 +246,18 @@ GpagoErrorInfo clasificarErrorGpago(GpagoApiException ex) {
 /// Clasificación para el registro público (`POST /clientes`) y los catálogos
 /// que usa. Nunca marca `cierraSesion`: no hay sesión que cerrar, y un 401/403
 /// aquí no debe interpretarse como sesión vencida.
-GpagoErrorInfo clasificarErrorRegistro(GpagoApiException ex) {
+GpagoErrorInfo clasificarErrorRegistro(GpagoApiException ex, {bool edicion=false}) {
   final sinRespuesta = ex.isNetworkError || ex.statusCode == 0;
+  if(ex.codigo == 'CONFLICTO_VERSION') {
+    return const GpagoErrorInfo(kind:GpagoErrorKind.desconocido,
+      titulo:'El expediente cambió', mensaje:'Otra persona guardó cambios. Sal del formulario y consulta el expediente actualizado antes de editar de nuevo.',
+      accion:GpagoRecoveryAction.consultarEstado);
+  }
+  if(edicion && (sinRespuesta || ex.statusCode >= 500)) {
+    return const GpagoErrorInfo(kind:GpagoErrorKind.registroNoConfirmado,
+      titulo:'No confirmamos la actualización', mensaje:'Consulta de nuevo el expediente para comprobar si se guardaron los cambios. No los reenviaremos automáticamente.',
+      accion:GpagoRecoveryAction.consultarEstado, resultadoIncierto:true);
+  }
   if (sinRespuesta && ex.codigo == 'ERROR_CERTIFICADO') {
     return clasificarErrorGpago(ex);
   }

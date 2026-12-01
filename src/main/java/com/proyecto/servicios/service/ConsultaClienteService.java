@@ -24,6 +24,7 @@ public class ConsultaClienteService {
     private final ClienteRepository clientes;
     private final CuentaRepository cuentas;
     private final UsuarioSesionService sesiones;
+    private final com.proyecto.servicios.service.gestion.PermisoAdministrativoService permisos;
 
     public Pagina<ResumenCliente> listar(FiltroClientes filtro,long usuarioId) {
         exigirEjecutivo(usuarioId);
@@ -41,6 +42,7 @@ public class ConsultaClienteService {
             invalido("busqueda","Indica CURP, RFC, correo o número de cuenta");
         }
         var sesion=sesiones.consultar(usuarioId);
+        if(sesion.rol()==RolUsuario.EJECUTIVO) exigirEjecutivo(usuarioId);
         LocalDate desde=fecha(f.getDesde(),"desde"),hasta=fecha(f.getHasta(),"hasta");
         if (desde!=null && hasta!=null && desde.isAfter(hasta)) invalido("desde","Desde no puede ser posterior a hasta");
         Specification<Cliente> spec=filtrarClientes(f,desde,hasta);
@@ -51,6 +53,7 @@ public class ConsultaClienteService {
     public DetalleCliente porId(long clienteId,long usuarioId) {
         var sesion=sesiones.consultar(usuarioId);
         if (sesion.rol()!=RolUsuario.EJECUTIVO && sesion.clienteId()!=clienteId) throw new RecursoNoEncontradoException();
+        if(!sesion.clienteId().equals(clienteId)) exigirEjecutivo(usuarioId);
         return detalle(clientes.findById(clienteId).orElseThrow(RecursoNoEncontradoException::new));
     }
 
@@ -67,6 +70,7 @@ public class ConsultaClienteService {
         var sesion=sesiones.consultar(usuarioId);
         Cuenta cuenta=cuentas.findByNumeroCuenta(numeroCuenta).orElseThrow(RecursoNoEncontradoException::new);
         if (sesion.rol()!=RolUsuario.EJECUTIVO && !sesion.clienteId().equals(cuenta.getCliente().getId())) throw new RecursoNoEncontradoException();
+        if(!sesion.clienteId().equals(cuenta.getCliente().getId())) exigirEjecutivo(usuarioId);
         return cuenta(cuenta);
     }
 
@@ -84,6 +88,7 @@ public class ConsultaClienteService {
 
     private void exigirEjecutivo(long usuarioId) {
         if (sesiones.consultar(usuarioId).rol()!=RolUsuario.EJECUTIVO) throw new AccessDeniedException("Acceso no disponible");
+        permisos.exigir(usuarioId, com.proyecto.servicios.service.gestion.PermisoAdministrativoService.Permiso.CONSULTA_CLIENTES);
     }
 
     private Specification<Cliente> filtrarClientes(FiltroClientes f,LocalDate desde,LocalDate hasta) {
@@ -123,7 +128,7 @@ public class ConsultaClienteService {
     private void invalido(String campo,String mensaje) { throw new RegistroClienteException(campo,mensaje,400); }
 
     private ResumenCliente resumen(Cliente c) {
-        return new ResumenCliente(c.getId(),c.getNombre(),c.getSegundoNombre(),c.getApellidoPaterno(),c.getApellidoMaterno(),c.getCurp(),c.getRfc(),c.getCorreoElectronico(),c.getEstatus(),c.getFechaRegistro());
+        return new ResumenCliente(c.getId(),c.getNombre(),c.getSegundoNombre(),c.getApellidoPaterno(),c.getApellidoMaterno(),c.getCurp(),c.getRfc(),c.getCorreoElectronico(),c.getEstatus(),c.getFechaRegistro(),c.getVersion());
     }
 
     private DetalleCliente detalle(Cliente c) {
@@ -133,5 +138,5 @@ public class ConsultaClienteService {
             l==null?null:new Laboral(l.getOcupacion(),l.getEmpresa(),l.getIngresoMensual()),cuentas.findAllByClienteIdOrderByIdAsc(c.getId()).stream().map(this::cuenta).toList());
     }
 
-    private ConsultasResponse.Cuenta cuenta(Cuenta c) { return new ConsultasResponse.Cuenta(c.getId(),c.getNumeroCuenta(),c.getCliente().getId(),c.getSaldo(),c.getEstatus(),c.getFechaCreacion()); }
+    private ConsultasResponse.Cuenta cuenta(Cuenta c) { return new ConsultasResponse.Cuenta(c.getId(),c.getNumeroCuenta(),c.getCliente().getId(),c.getSaldo(),c.getEstatus(),c.getFechaCreacion(),c.isSaldoDemostracion()); }
 }

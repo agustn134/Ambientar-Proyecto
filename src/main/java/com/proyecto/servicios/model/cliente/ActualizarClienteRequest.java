@@ -69,7 +69,26 @@ public record ActualizarClienteRequest(
     @Null(message = "El número de cuenta no se puede modificar") String numeroCuenta,
     @Null(message = "El rol no se modifica por esta petición") String rol,
     @Null(message = "El estatus no se modifica por esta petición") String estatus,
-    @Null(message = "Usa el endpoint de cambio de contraseña") String password
+    @Null(message = "Usa el endpoint de cambio de contraseña") String password,
+    @Null(message = "El saldo no se modifica por esta petición") Object saldo,
+    @Null(message = "La reserva no se modifica por esta petición") Object saldoReservado,
+    @Null(message = "La marca de demostración no se modifica por esta petición") Object saldoDemostracion,
+    @Null(message = "Las credenciales no se modifican por esta petición") Object passwordHash,
+    @Null(message = "El propietario no se modifica por esta petición") Object clienteId,
+    @Null(message = "El propietario no se modifica por esta petición") Object usuarioId,
+    @Null(message = "El propietario no se modifica por esta petición") Object propietarioId,
+    @Null(message = "La sesión no se modifica por esta petición") Object versionToken,
+    @Null(message = "Los permisos no se modifican por esta petición") Object permisoConsultaClientes,
+    @Null(message = "Los permisos no se modifican por esta petición") Object permisoEdicionClientes,
+    @Null(message = "Los permisos no se modifican por esta petición") Object permisoHistorialAjeno,
+    @Null(message = "Los permisos no se modifican por esta petición") Object permisoFondeoDemo,
+    @Null(message = "Los permisos no se modifican por esta petición") Object permisoRestablecimiento,
+    @Null(message = "Los permisos no se modifican por esta petición") Object permisoGestionRoles,
+
+    /** Concurrencia optimista: la versión que el llamador leyó antes de editar. Si no
+     * coincide con la persistida, la actualización se rechaza con 409 en lugar de
+     * sobrescribir en silencio el cambio de otro ejecutivo. */
+    @NotNull(message = "La versión es obligatoria; vuelve a consultar el cliente") Long version
 ) {
     public ActualizarClienteRequest {
         if (correoElectronico != null) correoElectronico = correoElectronico.toLowerCase(Locale.ROOT);

@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+
 import '../models/auth_models.dart';
 import '../models/gpago_error_info.dart';
 import '../models/registro_models.dart';
@@ -46,8 +47,37 @@ class RegistroController extends ChangeNotifier {
   RegistroController({
     required GpagoApiClient apiClient,
     DateTime Function()? ahora,
+    this.edicion,
+    this.accessToken,
+    this.onUnauthorized,
   }) : _api = apiClient,
-       _ahora = ahora ?? DateTime.now;
+       _ahora = ahora ?? DateTime.now {
+    if (edicion != null) {
+      final c = Map<String, dynamic>.from(edicion!['cliente'] as Map);
+      final datos = <String, dynamic>{
+        ...edicion!,
+        ...c,
+        ...?edicion!['domicilio'] as Map<String, dynamic>?,
+        ...?edicion!['informacionLaboral'] as Map<String, dynamic>?,
+        'correoElectronico': c['correo'],
+      };
+      for (final campo in RegistroCampo.values) {
+        _valores[campo] = datos[campo.name]?.toString() ?? '';
+      }
+    }
+  }
+
+  final Map<String, dynamic>? edicion;
+  final String? accessToken;
+  final VoidCallback? onUnauthorized;
+  bool get esEdicion => edicion != null;
+  bool inmutable(RegistroCampo campo) =>
+      esEdicion &&
+      {
+        RegistroCampo.curp,
+        RegistroCampo.rfc,
+        RegistroCampo.correoElectronico,
+      }.contains(campo);
 
   static const int totalPasos = 3;
   static const String _mensajeCodigoPostalSinResultados =
@@ -80,8 +110,7 @@ class RegistroController extends ChangeNotifier {
   EstadoAsentamientos get asentamientos => _asentamientos;
 
   /// Hay datos escritos que se perderían al salir.
-  bool get hayCambios =>
-      !_exitoso && _valores.values.any((v) => v.isNotEmpty);
+  bool get hayCambios => !_exitoso && _valores.values.any((v) => v.isNotEmpty);
 
   String valor(RegistroCampo campo) => _valores[campo] ?? '';
   String? error(RegistroCampo campo) => _errores[campo];
@@ -130,7 +159,9 @@ class RegistroController extends ChangeNotifier {
       final items = await _api.consultarOpcionesCatalogo(catalogo);
       _catalogos[catalogo] = EstadoCatalogo(items: items, cargado: true);
     } on GpagoApiException catch (ex) {
-      _catalogos[catalogo] = EstadoCatalogo(error: clasificarErrorConsultaPublica(ex));
+      _catalogos[catalogo] = EstadoCatalogo(
+        error: clasificarErrorConsultaPublica(ex),
+      );
     }
     _notificar();
   }
@@ -183,6 +214,15 @@ class RegistroController extends ChangeNotifier {
   }
 
   String? _mensajeDe(RegistroCampo campo) {
+    if (esEdicion &&
+        {
+          RegistroCampo.curp,
+          RegistroCampo.rfc,
+          RegistroCampo.password,
+          RegistroCampo.confirmacionPassword,
+        }.contains(campo)) {
+      return null;
+    }
     final v = valor(campo);
     return switch (campo) {
       RegistroCampo.nombre => RegistroValidators.nombre(v),
@@ -241,7 +281,8 @@ class RegistroController extends ChangeNotifier {
     };
   }
 
-  Iterable<int> _ids(CatalogoRegistro c) => _catalogos[c]!.items.map((o) => o.id);
+  Iterable<int> _ids(CatalogoRegistro c) =>
+      _catalogos[c]!.items.map((o) => o.id);
 
   CatalogoRegistro? _catalogoDe(RegistroCampo campo) => switch (campo) {
     RegistroCampo.sexoId => CatalogoRegistro.sexos,
@@ -280,7 +321,8 @@ class RegistroController extends ChangeNotifier {
       if (secuencia != _secuenciaCodigoPostal) return; // respuesta atrasada
       _asentamientos = EstadoAsentamientos(codigoPostal: cp, items: items);
       if (items.isEmpty) {
-        _errores[RegistroCampo.codigoPostal] = _mensajeCodigoPostalSinResultados;
+        _errores[RegistroCampo.codigoPostal] =
+            _mensajeCodigoPostalSinResultados;
       }
     } on GpagoApiException catch (ex) {
       if (secuencia != _secuenciaCodigoPostal) return;
@@ -352,13 +394,30 @@ class RegistroController extends ChangeNotifier {
     _notificar();
     RegistroCampo? campoConError;
     try {
-      await _api.registrarCliente(request);
+      if (esEdicion) {
+        final datos = request.toJson()
+          ..remove('curp')
+          ..remove('rfc')
+          ..remove('password');
+        datos['version'] = (edicion!['cliente'] as Map)['version'];
+        await _api.gestion(
+          accion: 'editar',
+          accessToken: accessToken!,
+          datos: {
+            'id': (edicion!['cliente'] as Map)['clienteId'],
+            'datos': datos,
+          },
+        );
+      } else {
+        await _api.registrarCliente(request);
+      }
       _exitoso = true;
       _resultado = RegistroExitoso(correo: request.correoElectronico);
       // Las contraseñas no se conservan ni un instante más de lo necesario.
       _valores[RegistroCampo.password] = '';
       _valores[RegistroCampo.confirmacionPassword] = '';
     } on GpagoApiException catch (ex) {
+      if (esEdicion && ex.statusCode == 401) onUnauthorized?.call();
       campoConError = _registrarErrorDelServidor(ex);
     } finally {
       _enviando = false;
@@ -424,11 +483,11 @@ class RegistroController extends ChangeNotifier {
   /// Traduce la respuesta de error a mensajes por campo y un aviso general.
   /// Devuelve el primer campo afectado (en el orden del formulario).
   RegistroCampo? _registrarErrorDelServidor(GpagoApiException ex) {
-    final info = clasificarErrorRegistro(ex);
+    final info = clasificarErrorRegistro(ex, edicion: esEdicion);
     final afectados = <RegistroCampo>{};
     var sinCampo = false;
     for (final e in ex.errores) {
-      final campo = RegistroCampo.desdeApi(e.campo);
+      final campo = RegistroCampo.desdeApi(e.campo.replaceFirst(RegExp(r'^datos\.'), ''));
       if (campo == null || e.mensaje.isEmpty) {
         sinCampo = true;
         continue;

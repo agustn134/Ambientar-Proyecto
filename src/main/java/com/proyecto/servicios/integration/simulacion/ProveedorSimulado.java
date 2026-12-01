@@ -44,9 +44,10 @@ public class ProveedorSimulado {
     }
     private synchronized String token() {
         if(vence.isBefore(Instant.now().plusSeconds(60))){
-            vence=Instant.now().plusSeconds(86400);
+            Instant emitido=Instant.now();
+            vence=emitido.plusSeconds(86400);
             token=JWT.create().withIssuer("simulacion-local").withAudience("simulacion")
-                    .withIssuedAt(Instant.now()).withExpiresAt(vence).sign(firma);
+                    .withIssuedAt(emitido).withExpiresAt(vence).sign(firma);
         }
         return token;
     }

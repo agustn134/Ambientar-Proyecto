@@ -18,12 +18,15 @@ public class MantenimientoUsuarioService {
     private final UsuarioRepository usuarios;
     private final UsuarioSesionService sesiones;
     private final PasswordEncoder passwords;
+    private final com.proyecto.servicios.service.gestion.PermisoAdministrativoService permisos;
+    private final com.proyecto.servicios.repositorys.usuario.UsuarioSesionActivaRepository sesionesActivas;
     @PersistenceContext(unitName="sfDatasource") private EntityManager entityManager;
 
     @Transactional(value="sfTransactionManager",readOnly=true)
     public com.proyecto.servicios.model.cliente.ConsultasResponse.Pagina<UsuarioResponse> buscar(
             com.proyecto.servicios.model.usuario.BuscarUsuariosRequest filtro,long actorId) {
         var actor=sesiones.consultar(actorId);
+        if(actor.rol()==RolUsuario.EJECUTIVO) permisos.exigir(actorId, com.proyecto.servicios.service.gestion.PermisoAdministrativoService.Permiso.CONSULTA_CLIENTES);
         if(filtro.id()!=null) consultar(filtro.id(),actorId);
         org.springframework.data.jpa.domain.Specification<com.proyecto.servicios.entity.usuario.Usuario> especificacion=(root,query,cb)-> {
             var condiciones=new java.util.ArrayList<jakarta.persistence.criteria.Predicate>();
@@ -35,15 +38,21 @@ public class MantenimientoUsuarioService {
             return cb.and(condiciones.toArray(jakarta.persistence.criteria.Predicate[]::new));
         };
         var pagina=usuarios.findAll(especificacion,org.springframework.data.domain.PageRequest.of(filtro.page(),filtro.size(),org.springframework.data.domain.Sort.by("id")));
-        var contenido=pagina.getContent().stream().map(u->new UsuarioResponse(u.getId(),u.getCliente().getId(),u.getCorreo(),u.isActivo(),u.getRol(),u.getFechaCreacion(),u.getFechaActualizacion())).toList();
+        var contenido=pagina.getContent().stream().map(this::responder).toList();
         return new com.proyecto.servicios.model.cliente.ConsultasResponse.Pagina<>(contenido,pagina.getNumber(),pagina.getSize(),pagina.getTotalElements(),pagina.getTotalPages());
     }
     @Transactional(value="sfTransactionManager",readOnly=true)
     public UsuarioResponse consultar(long id,long actorId) {
         var sesion=sesiones.consultar(actorId);
         if (sesion.rol()!=RolUsuario.EJECUTIVO && id!=actorId) throw new RecursoNoEncontradoException();
+        if(id!=actorId) permisos.exigir(actorId, com.proyecto.servicios.service.gestion.PermisoAdministrativoService.Permiso.CONSULTA_CLIENTES);
         var u=usuarios.findById(id).orElseThrow(RecursoNoEncontradoException::new);
-        return new UsuarioResponse(u.getId(),u.getCliente().getId(),u.getCorreo(),u.isActivo(),u.getRol(),u.getFechaCreacion(),u.getFechaActualizacion());
+        return responder(u);
+    }
+
+    private UsuarioResponse responder(com.proyecto.servicios.entity.usuario.Usuario u) {
+        return new UsuarioResponse(u.getId(),u.getCliente().getId(),u.getCorreo(),u.isActivo(),u.getRol(),u.getFechaCreacion(),u.getFechaActualizacion(),
+                u.isPermisoEdicionClientes(),u.isPermisoHistorialAjeno(),u.isPermisoFondeoDemo(),u.isPermisoRestablecimiento(),u.isPermisoGestionRoles(),u.isPermisoConsultaClientes());
     }
 
     @Transactional("sfTransactionManager")
@@ -59,5 +68,6 @@ public class MantenimientoUsuarioService {
         u.setPasswordHash(passwords.encode(r.passwordNueva()));
         u.setVersionToken(u.getVersionToken()+1);
         usuarios.saveAndFlush(u);
+        sesionesActivas.buscarPorUsuarioIdParaModificar(id).ifPresent(s -> { s.setActiva(false); sesionesActivas.save(s); });
     }
 }

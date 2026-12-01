@@ -334,9 +334,17 @@ export function construirSolicitudRegistro(v) {
 }
 
 /** Clasifica el resultado de `POST /clientes` (sin reintentos automáticos: no es idempotente). */
-export function clasificarErrorRegistro(err) {
+export function clasificarErrorRegistro(err, {edicion=false}={}) {
   const sinRespuesta = !err || err.isNetworkError || err.statusCode === 0;
   const s = err?.statusCode;
+  if(err?.codigo === 'CONFLICTO_VERSION') return {
+    kind:'version',tone:'pending',title:'El expediente cambió',
+    description:'Otra persona guardó cambios. Sal del formulario y consulta el expediente actualizado antes de editar de nuevo.',
+  };
+  if(edicion && (sinRespuesta || s >= 500)) return {
+    kind:'no-confirmado',tone:'network',title:'No confirmamos la actualización',
+    description:'Consulta de nuevo el expediente para comprobar si se guardaron los cambios. No los reenviaremos automáticamente.',
+  };
   if (sinRespuesta || s === 502 || s === 503 || s === 504 || (err?.codigo === 'RESPUESTA_INVALIDA' && s >= 500)) {
     return {
       kind: 'no-confirmado',

@@ -41,6 +41,9 @@ class _FakeTransport implements GpagoHttpTransport {
           : const RawHttpResponse(statusCode: 200, body: '[]');
     }
     final fullPath = uri.hasQuery ? '${uri.path}?${uri.query}' : uri.path;
+    if (method == 'GET' && uri.path == '/abonos/me') {
+      return _okJson({'contenido': [], 'page': 0, 'size': 5, 'totalElementos': 0, 'totalPaginas': 0});
+    }
     calls.add('$method $fullPath');
     final decoded = body != null
         ? jsonDecode(body) as Map<String, dynamic>

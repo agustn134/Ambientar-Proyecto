@@ -122,6 +122,7 @@ export function viewLogin({ controller, doc, appEl, state }) {
         </form>
         <p class="help-text" style="text-align:center">¿Aún no tienes cuenta?</p>
         <a class="btn btn-secondary btn-full" href="${ROUTES.registro.path}" data-route>Crear cuenta</a>
+        <a href="${ROUTES.restablecimiento.path}" data-route>¿Olvidaste tu contraseña?</a>
       </div>
     </section>`;
 
@@ -251,8 +252,8 @@ function registroPaso(reg, paso) {
         ${fieldHtml({ id: 'reg-apellidoPaterno', label: 'Apellido paterno', value: v.apellidoPaterno, error: e.apellidoPaterno, required: true, autocomplete: 'family-name', maxlength: 60 })}
         ${fieldHtml({ id: 'reg-apellidoMaterno', label: 'Apellido materno', value: v.apellidoMaterno, error: e.apellidoMaterno, required: true, maxlength: 60 })}
         ${fieldHtml({ id: 'reg-fechaNacimiento', label: 'Fecha de nacimiento', type: 'date', value: v.fechaNacimiento, error: e.fechaNacimiento, required: true, autocomplete: 'bday', hint: 'Formato AAAA-MM-DD. Debes tener al menos 18 años.', extra: `max="${maxFecha}"` })}
-        ${fieldHtml({ id: 'reg-curp', label: 'CURP', value: v.curp, error: e.curp, required: true, maxlength: 18, autocomplete: 'off', extra: 'autocapitalize="characters" spellcheck="false"', hint: '18 caracteres; se envía en mayúsculas.' })}
-        ${fieldHtml({ id: 'reg-rfc', label: 'RFC', value: v.rfc, error: e.rfc, required: true, maxlength: 13, autocomplete: 'off', extra: 'autocapitalize="characters" spellcheck="false"', hint: '12 o 13 caracteres; se envía en mayúsculas.' })}
+      ${fieldHtml({ id: 'reg-curp', label: 'CURP', value: v.curp, error: e.curp, readonly: Boolean(reg.edicion), required: true, maxlength: 18, autocomplete: 'off', extra: 'autocapitalize="characters" spellcheck="false"', hint: '18 caracteres; se envía en mayúsculas.' })}
+        ${fieldHtml({ id: 'reg-rfc', readonly: Boolean(reg.edicion), label: 'RFC', value: v.rfc, error: e.rfc, required: true, maxlength: 13, autocomplete: 'off', extra: 'autocapitalize="characters" spellcheck="false"', hint: '12 o 13 caracteres; se envía en mayúsculas.' })}
         ${selectHtml({ id: 'reg-sexoId', label: 'Sexo', options: cat.sexos.items, value: v.sexoId, error: e.sexoId, state: cat.sexos })}
         ${selectHtml({ id: 'reg-nacionalidadId', label: 'Nacionalidad', options: cat.nacionalidades.items, value: v.nacionalidadId, error: e.nacionalidadId, state: cat.nacionalidades })}
         ${selectHtml({ id: 'reg-estadoCivilId', label: 'Estado civil', options: cat.estadosCiviles.items, value: v.estadoCivilId, error: e.estadoCivilId, state: cat.estadosCiviles })}
@@ -270,7 +271,7 @@ function registroPaso(reg, paso) {
           : '';
     const col = reg.asentamientoSeleccionado;
     return `<div class="form-grid two">
-        ${fieldHtml({ id: 'reg-correoElectronico', label: 'Correo electrónico', type: 'email', value: v.correoElectronico, error: e.correoElectronico, required: true, autocomplete: 'email', maxlength: 100 })}
+        ${fieldHtml({ id: 'reg-correoElectronico', readonly: Boolean(reg.edicion), label: 'Correo electrónico', type: 'email', value: v.correoElectronico, error: e.correoElectronico, required: true, autocomplete: 'email', maxlength: 100 })}
         ${fieldHtml({ id: 'reg-telefonoMovil', label: 'Teléfono móvil', type: 'tel', value: v.telefonoMovil, error: e.telefonoMovil, required: true, autocomplete: 'tel-national', inputmode: 'numeric', maxlength: 10, hint: '10 dígitos, sin espacios.' })}
         ${fieldHtml({ id: 'reg-telefonoAlternativo', label: 'Teléfono alternativo', type: 'tel', value: v.telefonoAlternativo, error: e.telefonoAlternativo, inputmode: 'numeric', maxlength: 10 })}
         ${selectHtml({ id: 'reg-paisId', label: 'País', options: cat.paises.items, value: v.paisId, error: e.paisId, state: cat.paises })}
@@ -289,8 +290,8 @@ function registroPaso(reg, paso) {
       ${fieldHtml({ id: 'reg-ingresoMensual', label: 'Ingreso mensual (MXN)', value: v.ingresoMensual, error: e.ingresoMensual, required: true, inputmode: 'decimal', hint: 'Solo números, hasta 2 decimales. Ejemplo: 12500.50' })}
     </div>
     <div class="form-grid two">
-      ${fieldHtml({ id: 'reg-password', label: 'Contraseña', type: 'password', value: v.password, error: e.password, required: true, autocomplete: 'new-password', hint: 'Mínimo 8 caracteres, sin espacios, con mayúscula, minúscula, número y un carácter especial.', rightAction: passwordToggle('reg-password') })}
-      ${fieldHtml({ id: 'reg-confirmacionPassword', label: 'Confirmar contraseña', type: 'password', value: v.confirmacionPassword, error: e.confirmacionPassword, required: true, autocomplete: 'new-password' })}
+      ${reg.edicion ? '' : fieldHtml({ id: 'reg-password', label: 'Contraseña', type: 'password', value: v.password, error: e.password, required: true, autocomplete: 'new-password', hint: 'Mínimo 8 caracteres, sin espacios, con mayúscula, minúscula, número y un carácter especial.', rightAction: passwordToggle('reg-password') })}
+      ${reg.edicion ? '' : fieldHtml({ id: 'reg-confirmacionPassword', label: 'Confirmar contraseña', type: 'password', value: v.confirmacionPassword, error: e.confirmacionPassword, required: true, autocomplete: 'new-password' })}
     </div>
     ${resumenRegistro(reg)}`;
 }
@@ -302,9 +303,9 @@ export function viewRegistro({ controller, doc, appEl, state, rerender }) {
       <section class="form-shell stack-lg" aria-labelledby="reg-ok-heading">
         <div class="card stack-md state-block">
           ${icon('check')}
-          <h1 id="reg-ok-heading" tabindex="-1">Cuenta creada</h1>
-          <p>Registramos tu cuenta${reg.exito.correo ? ` para <strong>${escapeHtml(reg.exito.correo)}</strong>` : ''}. Inicia sesión con tu contraseña; te enviaremos un código de verificación a tu correo.</p>
-          <button type="button" id="reg-go-login" class="btn btn-primary btn-lg btn-full">Ir a iniciar sesión</button>
+          <h1 id="reg-ok-heading" tabindex="-1">${reg.edicion ? 'Cliente actualizado' : 'Cuenta creada'}</h1>
+          <p>${reg.edicion ? 'Se guardaron los datos permitidos del cliente. El correo de acceso y los identificadores permanecen iguales.' : 'Registramos tu cuenta'}${reg.exito.correo ? ` para <strong>${escapeHtml(reg.exito.correo)}</strong>` : ''}. Inicia sesión con tu contraseña; te enviaremos un código de verificación a tu correo.</p>
+          <button type="button" id="reg-go-login" class="btn btn-primary btn-lg btn-full">${reg.edicion ? 'Volver a Gestión' : 'Continuar'}</button>
         </div>
       </section>`;
     doc.getElementById('reg-go-login')?.addEventListener('click', () => controller.finalizarRegistro());
@@ -323,7 +324,7 @@ export function viewRegistro({ controller, doc, appEl, state, rerender }) {
     <section class="wide-shell stack-lg" aria-labelledby="reg-heading">
       <div class="card stack-md">
         <div class="stack-sm">
-          <h1 id="reg-heading" tabindex="-1">Crear cuenta</h1>
+          <h1 id="reg-heading" tabindex="-1">${reg.edicion ? 'Editar cliente' : 'Crear cuenta'}</h1>
           <p class="help-text">Paso ${reg.paso + 1} de ${PASOS.length}: ${escapeHtml(PASOS[reg.paso])}. Los campos con <span aria-hidden="true">*</span><span class="sr-only">asterisco</span> son obligatorios.</p>
           <ol class="stepper" aria-label="Progreso del registro">${steps}</ol>
         </div>
@@ -335,7 +336,7 @@ export function viewRegistro({ controller, doc, appEl, state, rerender }) {
             <button type="button" id="reg-cancel" class="btn btn-text" ${reg.isSubmitting ? 'disabled' : ''}>Cancelar</button>
             <div class="actions-wrap">
               ${reg.paso > 0 ? `<button type="button" id="reg-prev" class="btn btn-secondary" ${reg.isSubmitting ? 'disabled' : ''}>Anterior</button>` : ''}
-              <button type="submit" class="btn btn-primary btn-lg" ${reg.isSubmitting || !controller.isOnline ? 'disabled' : ''}>${reg.isSubmitting ? 'Creando cuenta…' : ultimo ? 'Crear cuenta' : 'Continuar'}</button>
+              <button type="submit" class="btn btn-primary btn-lg" ${reg.isSubmitting || !controller.isOnline ? 'disabled' : ''}>${reg.isSubmitting ? 'Guardando…' : ultimo ? (reg.edicion ? 'Guardar cambios' : 'Crear cuenta') : 'Continuar'}</button>
             </div>
           </div>
         </form>
