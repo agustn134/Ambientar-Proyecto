@@ -1,23 +1,24 @@
 import 'package:flutter/material.dart';
+
 import '../models/gpago_money.dart';
 import '../widgets/gpago_motion.dart';
 
 /// Tokens oficiales del sistema visual GPago (`gpago_app/DESIGN.md`).
 abstract final class GpagoTokens {
-  static const Color canvas = Color(0xFFF3F8F5);
+  static const Color canvas = Color(0xFFF6F8FC);
   static const Color surface = Color(0xFFFFFFFF);
-  static const Color primary = Color(0xFF0B6B47);
-  static const Color primaryPressed = Color(0xFF084F35);
-  static const Color ink = Color(0xFF12261C);
-  static const Color muted = Color(0xFF465A4F);
-  static const Color outline = Color(0xFF5F7468);
+  static const Color primary = Color(0xFF005BE2);
+  static const Color primaryPressed = Color(0xFF0047B3);
+  static const Color ink = Color(0xFF14213D);
+  static const Color muted = Color(0xFF526078);
+  static const Color outline = Color(0xFF77849A);
 
-  // Identidad GPago (rediseño móvil): verde profundo + menta de acento.
-  static const Color primaryDeep = Color(0xFF05402B);
-  static const Color primarySoft = Color(0xFFE2F4EA);
-  static const Color accent = Color(0xFF2EE59D);
-  static const Color hairline = Color(0xFFD8E5DD);
-  static const Color surfaceSoft = Color(0xFFEDF4EF);
+  // Identidad GPago: azul intenso, blanco y superficies suaves.
+  static const Color primaryDeep = Color(0xFF003582);
+  static const Color primarySoft = Color(0xFFEAF2FF);
+  static const Color accent = Color(0xFF9CC4FF);
+  static const Color hairline = Color(0xFFDEE5F0);
+  static const Color surfaceSoft = Color(0xFFF0F4FC);
 
   static const Color successInk = Color(0xFF166534);
   static const Color successBg = Color(0xFFDCFCE7);
@@ -32,7 +33,7 @@ abstract final class GpagoTokens {
   static const Color networkBg = Color(0xFFEDE9FE);
 
   static const double radiusControl = 12;
-  static const double radiusCard = 16;
+  static const double radiusCard = 24;
   static const double radiusPanel = 24;
   static const double minTouchTarget = 48;
   static const double maxFormWidth = 480;
@@ -103,8 +104,18 @@ abstract final class GpagoTokens {
   }
 
   static const List<String> _meses = [
-    'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio',
-    'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
+    'enero',
+    'febrero',
+    'marzo',
+    'abril',
+    'mayo',
+    'junio',
+    'julio',
+    'agosto',
+    'septiembre',
+    'octubre',
+    'noviembre',
+    'diciembre',
   ];
 
   /// "28 de noviembre de 2026" (es-MX, hora local).
@@ -155,10 +166,7 @@ abstract final class GpagoTokens {
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         iconTheme: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
-          return IconThemeData(
-            color: selected ? primary : muted,
-            size: 26,
-          );
+          return IconThemeData(color: selected ? primary : muted, size: 26);
         }),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
@@ -178,9 +186,7 @@ abstract final class GpagoTokens {
           fontSize: 14,
           fontWeight: FontWeight.w500,
         ),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(999),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
       ),
       dividerTheme: const DividerThemeData(color: hairline, space: 1),
       snackBarTheme: SnackBarThemeData(
@@ -260,22 +266,29 @@ abstract final class GpagoTokens {
           }),
           foregroundColor: const WidgetStatePropertyAll(Colors.white),
           shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(radiusControl),
-            ),
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
           ),
           textStyle: const WidgetStatePropertyAll(
             TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
           ),
         ),
       ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(minTouchTarget, minTouchTarget),
+          backgroundColor: primary,
+          foregroundColor: Colors.white,
+          shape: const StadiumBorder(),
+          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
+      ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(minTouchTarget, minTouchTarget),
-          foregroundColor: ink,
-          side: const BorderSide(color: outline),
+          foregroundColor: primary,
+          side: const BorderSide(color: primary),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(radiusControl),
+            borderRadius: BorderRadius.circular(999),
           ),
           textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
         ),
@@ -368,14 +381,9 @@ class GpagoStatusBanner extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               description,
-              style: GpagoTokens.helpStyle.copyWith(
-                color: GpagoTokens.ink,
-              ),
+              style: GpagoTokens.helpStyle.copyWith(color: GpagoTokens.ink),
             ),
-            if (action != null) ...[
-              const SizedBox(height: 12),
-              action!,
-            ],
+            if (action != null) ...[const SizedBox(height: 12), action!],
           ],
         ),
       ),

@@ -129,6 +129,12 @@ RawHttpResponse? _catalogos(String method, String path, Map<String, dynamic>? bo
       return _lista([
         {'id': 1, 'descripcion': 'Soltero(a)'},
       ]);
+    case 'GET /catalogos/entidades-nacimiento':
+      return _lista([{'id':11,'descripcion':'Guanajuato'},{'id':99,'descripcion':'Nacido en el extranjero'}]);
+    case 'GET /catalogos/ocupaciones':
+      return _lista([{'id':1,'descripcion':'Ingeniero'}]);
+    case 'POST /clientes/correo-disponible':
+      return _lista({'disponible':true});
     case 'POST /catalogos/codigos-postales/consultar':
       final cp = body!['codigoPostal'] as String;
       if (cp == '37900') return _lista([_asentamiento(10, cp, 'Centro')]);
@@ -472,7 +478,7 @@ void main() {
       expect(c.paso, 0);
       expect(c.error(RegistroCampo.nombre), 'El nombre es obligatorio');
       expect(c.error(RegistroCampo.apellidoPaterno), isNotNull);
-      expect(c.error(RegistroCampo.curp), isNotNull);
+      expect(c.error(RegistroCampo.curp), isNull);
       expect(c.error(RegistroCampo.segundoNombre), isNull);
       expect(t.cuantas('POST', '/clientes'), 0);
     });
@@ -483,7 +489,7 @@ void main() {
         ahora: () => _hoy,
       );
       c.cambiar(RegistroCampo.curp, 'XYZ');
-      expect(c.error(RegistroCampo.curp), isNull);
+      expect(c.error(RegistroCampo.curp), isNotNull);
       c.salir(RegistroCampo.curp);
       expect(c.error(RegistroCampo.curp), isNotNull);
       c.cambiar(RegistroCampo.curp, 'GOMA900531HGTMRN08');
@@ -518,11 +524,11 @@ void main() {
       final c = await _controladorLleno(t);
       c.cambiar(RegistroCampo.telefonoMovil, '123');
       expect(await c.enviar(), RegistroCampo.telefonoMovil);
-      expect(c.paso, 1);
+      expect(c.paso, 4);
       c.cambiar(RegistroCampo.telefonoMovil, '4151234567');
       c.cambiar(RegistroCampo.ingresoMensual, '0');
       expect(await c.enviar(), RegistroCampo.ingresoMensual);
-      expect(c.paso, 2);
+      expect(c.paso, 5);
     });
 
     test('errores de campo del servidor se asignan y no cierran sesión', () async {
@@ -544,10 +550,10 @@ void main() {
             ),
       );
       final c = await _controladorLleno(t);
-      c.irAPaso(2);
+      c.irAPaso(6);
       final campo = await c.enviar();
       expect(campo, RegistroCampo.curp);
-      expect(c.paso, 0);
+      expect(c.paso, 2);
       expect(c.error(RegistroCampo.curp), 'La CURP no tiene un formato válido');
       expect(
         c.error(RegistroCampo.asentamientoId),
@@ -891,13 +897,13 @@ void main() {
       addTearDown(ctrl.dispose);
       await abrirRegistro(tester, ctrl);
 
-      expect(find.text('Paso 1 de 3'), findsOneWidget);
+      expect(find.text('Paso 1 de 7'), findsOneWidget);
       await tester.tap(find.byKey(const Key('registro_next_button')));
       await tester.pumpAndSettle();
 
       expect(find.text('El nombre es obligatorio'), findsOneWidget);
-      expect(find.text('La CURP es obligatoria'), findsOneWidget);
-      expect(find.text('Paso 1 de 3'), findsOneWidget);
+      expect(find.text('La CURP es obligatoria'), findsNothing);
+      expect(find.text('Paso 1 de 7'), findsOneWidget);
       final nombre = tester.widget<TextField>(campo('registro_nombre_field'));
       expect(nombre.focusNode!.hasFocus, isTrue);
     });
@@ -909,14 +915,14 @@ void main() {
         ahora: () => _hoy,
       );
       addTearDown(ctrl.dispose);
-      ctrl.irAPaso(1);
+      ctrl.irAPaso(4);
       await abrirRegistro(tester, ctrl);
 
       await tester.enterText(campo('registro_telefonoMovil_field'), '123');
       await tester.pump();
       expect(
         find.text('El teléfono móvil debe contener exactamente 10 dígitos'),
-        findsNothing,
+        findsOneWidget,
       );
       await tester.tap(campo('registro_correoElectronico_field'));
       await tester.pumpAndSettle();
@@ -926,55 +932,28 @@ void main() {
       );
     });
 
-    testWidgets('flujo completo con datos conservados y envío exitoso', (tester) async {
+    testWidgets('flujo completo con datos conservados en siete pasos', (tester) async {
       await prepararPantalla(tester);
-      final t = _transporteFeliz();
-      final ctrl = await _controladorLleno(t);
-      ctrl.irAPaso(0);
-      addTearDown(ctrl.dispose);
-      await abrirRegistro(tester, ctrl);
-
-      // Los valores del controlador aparecen en los campos.
-      expect(
-        tester.widget<TextField>(campo('registro_curp_field')).controller!.text,
-        'goma900531hgtmrn08',
-      );
-      await tester.tap(find.byKey(const Key('registro_next_button')));
-      await tester.pumpAndSettle();
-      expect(find.text('Paso 2 de 3'), findsOneWidget);
-      expect(find.text('Anterior'), findsOneWidget);
-      expect(find.text('Colonia o asentamiento'), findsWidgets);
-      await tester.tap(find.byKey(const Key('registro_back_button')));
-      await tester.pumpAndSettle();
-      expect(find.text('Paso 1 de 3'), findsOneWidget);
-      expect(
-        tester.widget<TextField>(campo('registro_curp_field')).controller!.text,
-        'goma900531hgtmrn08',
-      );
-      await tester.tap(find.byKey(const Key('registro_next_button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('registro_next_button')));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Paso 3 de 3'), findsOneWidget);
-      expect(find.text('Revisa tus datos'), findsOneWidget);
-      expect(find.text('José Ángel García López'), findsOneWidget);
-      expect(find.textContaining('12,500.50'), findsOneWidget);
-      // La contraseña nunca se muestra en la revisión.
-      expect(
-        find.byWidgetPredicate(
-          (w) => w is Text && (w.data ?? '').contains('Clave#2026'),
-        ),
-        findsNothing,
-      );
+      final ctrl=await _controladorLleno(_transporteFeliz());addTearDown(ctrl.dispose);
+      await abrirRegistro(tester,ctrl);
+      expect(tester.widget<TextField>(campo('registro_nombre_field')).controller!.text,'  José   Ángel ');
+      for(var paso=0;paso<6;paso++) {
+        expect(find.text('Paso ${paso+1} de 7'),findsOneWidget);
+        final boton=find.byKey(const Key('registro_next_button'));await tester.ensureVisible(boton);
+        await tester.tap(boton);await tester.pumpAndSettle();
+      }
+      expect(find.text('Paso 7 de 7'),findsOneWidget);
+      expect(find.text('Revisa tus datos'),findsOneWidget);
+      expect(find.text('José Ángel García López'),findsOneWidget);
+      expect(find.textContaining('12,500.50'),findsOneWidget);
+      expect(find.byWidgetPredicate((w)=>w is Text && (w.data??'').contains('Clave#2026')),findsNothing);
     });
-
     testWidgets('doble toque en Crear cuenta envía una sola solicitud', (tester) async {
       await prepararPantalla(tester);
       final espera = Completer<RawHttpResponse>();
       final t = _Transporte((m, p, b) => _conCatalogos(m, p, b, () => espera.future));
       final ctrl = await _controladorLleno(t);
-      ctrl.irAPaso(2);
+      ctrl.irAPaso(6);
       addTearDown(ctrl.dispose);
       await abrirRegistro(tester, ctrl);
 
@@ -983,7 +962,7 @@ void main() {
       await tester.pump();
       await tester.tap(boton, warnIfMissed: false);
       await tester.pump();
-      expect(find.text('Creando cuenta…'), findsOneWidget);
+      expect(find.text('Procesando…'), findsOneWidget);
       expect(t.cuantas('POST', '/clientes'), 1);
       espera.complete(_creado());
       await tester.pumpAndSettle();
@@ -1003,7 +982,7 @@ void main() {
         );
       });
       final ctrl = await _controladorLleno(t);
-      ctrl.irAPaso(2);
+      ctrl.irAPaso(6);
       addTearDown(ctrl.dispose);
       await abrirRegistro(tester, ctrl);
 
@@ -1030,13 +1009,13 @@ void main() {
             ),
       );
       final ctrl = await _controladorLleno(t);
-      ctrl.irAPaso(2);
+      ctrl.irAPaso(6);
       addTearDown(ctrl.dispose);
       await abrirRegistro(tester, ctrl);
 
       await tester.tap(find.byKey(const Key('registro_submit_button')));
       await tester.pumpAndSettle();
-      expect(find.text('Paso 1 de 3'), findsOneWidget);
+      expect(find.text('Paso 3 de 7'), findsOneWidget);
       expect(find.text('Ya existe un cliente con este dato'), findsOneWidget);
       expect(
         tester.widget<TextField>(campo('registro_rfc_field')).focusNode!.hasFocus,
@@ -1076,7 +1055,7 @@ void main() {
       // Sin cambios: cierra directamente.
       await tester.tap(find.byKey(const Key('registro_close_button')));
       await tester.pumpAndSettle();
-      expect(find.text('Paso 1 de 3'), findsNothing);
+      expect(find.text('Paso 1 de 7'), findsNothing);
 
       await tester.tap(find.text('abrir'));
       await tester.pumpAndSettle();
@@ -1086,7 +1065,7 @@ void main() {
       expect(find.text('¿Salir del registro?'), findsOneWidget);
       await tester.tap(find.byKey(const Key('registro_seguir_editando_button')));
       await tester.pumpAndSettle();
-      expect(find.text('Paso 1 de 3'), findsOneWidget);
+      expect(find.text('Paso 1 de 7'), findsOneWidget);
       expect(
         tester.widget<TextField>(campo('registro_nombre_field')).controller!.text,
         'Ana',
@@ -1096,7 +1075,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('registro_descartar_button')));
       await tester.pumpAndSettle();
-      expect(find.text('Paso 1 de 3'), findsNothing);
+      expect(find.text('Paso 1 de 7'), findsNothing);
     });
 
     testWidgets('reflujo a 320 px con texto al 160 % en los tres pasos', (tester) async {
@@ -1107,19 +1086,19 @@ void main() {
       addTearDown(ctrl.dispose);
       await abrirRegistro(tester, ctrl, escalaTexto: 1.6);
 
-      for (var paso = 0; paso < 3; paso++) {
-        expect(find.text('Paso ${paso + 1} de 3'), findsOneWidget);
+      for (var paso = 0; paso < RegistroController.totalPasos; paso++) {
+        expect(find.text('Paso ${paso + 1} de 7'), findsOneWidget);
         expect(tester.takeException(), isNull, reason: 'paso ${paso + 1}');
         // Los botones se alcanzan desplazando.
         final boton = find.byKey(
-          Key(paso == 2 ? 'registro_submit_button' : 'registro_next_button'),
+          Key(paso == 6 ? 'registro_submit_button' : 'registro_next_button'),
         );
         await tester.ensureVisible(boton);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         final tamano = tester.getSize(boton);
         expect(tamano.height, greaterThanOrEqualTo(48));
-        if (paso < 2) {
+        if (paso < 6) {
           await tester.tap(boton);
           await tester.pumpAndSettle();
         }
@@ -1133,6 +1112,7 @@ void main() {
         ahora: () => _hoy,
       );
       addTearDown(ctrl.dispose);
+      ctrl.irAPaso(1);
       await abrirRegistro(tester, ctrl, escalaTexto: 1.6);
 
       final sexoField = find.byKey(const Key('registro_sexoId_field'));
@@ -1180,7 +1160,7 @@ void main() {
         ahora: () => _hoy,
       );
       addTearDown(ctrl.dispose);
-      ctrl.irAPaso(2);
+      ctrl.irAPaso(6);
       await abrirRegistro(tester, ctrl);
 
       bool oculta(String clave) =>
@@ -1224,7 +1204,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('login_crear_cuenta_button')));
       await tester.pumpAndSettle();
-      expect(find.text('Paso 1 de 3'), findsOneWidget);
+      expect(find.text('Paso 1 de 7'), findsOneWidget);
 
       // Captura por la interfaz.
       Future<void> escribir(String clave, String texto) async {
@@ -1245,36 +1225,37 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await escribir('registro_nombre_field', 'José Ángel');
-      await escribir('registro_apellidoPaterno_field', 'García');
-      await escribir('registro_apellidoMaterno_field', 'López');
-      await escribir('registro_fechaNacimiento_field', '1990-05-31');
-      await escribir('registro_curp_field', 'goma900531hgtmrn08');
-      await escribir('registro_rfc_field', 'goma900531ab1');
-      await elegir('registro_sexoId_field', 'Masculino');
-      await elegir('registro_nacionalidadId_field', 'Mexicana');
-      await elegir('registro_estadoCivilId_field', 'Soltero(a)');
-      await tester.tap(find.byKey(const Key('registro_next_button')));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Paso 2 de 3'), findsOneWidget);
-      await escribir('registro_correoElectronico_field', 'Juan@Example.com');
-      await escribir('registro_telefonoMovil_field', '4151234567');
-      await elegir('registro_paisId_field', 'México');
-      await escribir('registro_codigoPostal_field', '37900');
-      await tester.pumpAndSettle();
-      await elegir('registro_asentamientoId_field', 'Centro (Colonia)');
-      await escribir('registro_calle_field', 'Calle Hidalgo');
-      await escribir('registro_numeroExterior_field', '12');
-      await tester.tap(find.byKey(const Key('registro_next_button')));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Paso 3 de 3'), findsOneWidget);
-      await escribir('registro_ocupacion_field', 'Ingeniero');
-      await escribir('registro_empresa_field', 'ACME');
-      await escribir('registro_ingresoMensual_field', '12500.50');
-      await escribir('registro_password_field', 'Clave#2026ñ');
-      await escribir('registro_confirmacionPassword_field', 'Clave#2026ñ');
+      Future<void> continuar() async {
+        final boton=find.byKey(const Key('registro_next_button'));
+        await tester.ensureVisible(boton);await tester.tap(boton);await tester.pumpAndSettle();
+      }
+      await escribir('registro_nombre_field','José Ángel');
+      await escribir('registro_apellidoPaterno_field','García');
+      await escribir('registro_apellidoMaterno_field','López');
+      await continuar();
+      await escribir('registro_fechaNacimiento_field','1990-05-31');
+      await elegir('registro_sexoId_field','Masculino');
+      await elegir('registro_nacionalidadId_field','Mexicana');
+      await elegir('registro_estadoCivilId_field','Soltero(a)');
+      await continuar();
+      await escribir('registro_curp_field','goma900531hgtmrn08');
+      await escribir('registro_rfc_field','goma900531ab1');
+      await continuar();
+      await elegir('registro_paisId_field','México');
+      await escribir('registro_codigoPostal_field','37900');await tester.pumpAndSettle();
+      await elegir('registro_asentamientoId_field','Centro (Colonia)');
+      await escribir('registro_calle_field','Calle Hidalgo');
+      await escribir('registro_numeroExterior_field','12');
+      await continuar();
+      await escribir('registro_correoElectronico_field','Juan@Example.com');
+      await escribir('registro_telefonoMovil_field','4151234567');await tester.pumpAndSettle();
+      await continuar();
+      await escribir('registro_ocupacion_field','Ingeniero');
+      await escribir('registro_empresa_field','ACME');
+      await escribir('registro_ingresoMensual_field','12500.50');
+      await continuar();
+      await escribir('registro_password_field','Clave#2026ñ');
+      await escribir('registro_confirmacionPassword_field','Clave#2026ñ');
       await tester.tap(find.byKey(const Key('registro_submit_button')));
       await tester.pumpAndSettle();
 

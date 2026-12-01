@@ -156,9 +156,9 @@ class PagoHttpYMigracionesTest {
             .load();
 
         var infos = flyway.info().all();
-        assertEquals(17, infos.length, "Deben existir exactamente 17 migraciones V1..V17 sin colisiones");
+        assertEquals(18, infos.length, "Deben existir exactamente 18 migraciones V1..V18 sin colisiones");
         var versiones = Arrays.stream(infos).map(m -> m.getVersion().getVersion()).toList();
-        assertEquals(List.of("1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17"), versiones);
+        assertEquals(List.of("1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18"), versiones);
 
         var sql = new JdbcTemplate(ds);
         try {
@@ -178,7 +178,8 @@ class PagoHttpYMigracionesTest {
                 new ClassPathResource("db/migration/V14__auth_otp_y_sesion_unica.sql"),
                 new ClassPathResource("db/migration/V15__historial_referencia_enmascarada.sql"),
                 new ClassPathResource("db/migration/V16__fondeo_demo.sql"),
-                new ClassPathResource("db/migration/V17__gestion_clientes_usuarios.sql")
+                new ClassPathResource("db/migration/V17__gestion_clientes_usuarios.sql"),
+                new ClassPathResource("db/migration/V18__tickets_correo_y_leyenda.sql")
             ).execute(ds);
 
             assertEquals(1, sql.queryForObject("SELECT COUNT(*) FROM gestopago_catalogo_consultas", Integer.class));

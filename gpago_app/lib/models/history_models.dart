@@ -17,6 +17,8 @@ class ComprobanteHistorialDto {
     this.leyenda,
     this.requiereRevisionManual = false,
     this.actualizadoEn,
+    this.leyendaProducto,
+    this.codigoProveedor,
   });
 
   final String id;
@@ -38,6 +40,8 @@ class ComprobanteHistorialDto {
   final String? leyenda;
   final bool requiereRevisionManual;
   final DateTime? actualizadoEn;
+  final String? leyendaProducto;
+  final String? codigoProveedor;
 
   String get estadoNormalizado => estado.trim().toUpperCase();
   bool get esCapturada => estadoNormalizado == 'CAPTURED';
@@ -106,6 +110,8 @@ class ComprobanteHistorialDto {
       monto: (json['monto'] as num?)?.toDouble() ?? 0.0,
       estado: json['estado']?.toString() ?? '',
       referenciaInternaUpc: json['referenciaInternaUpc']?.toString() ?? '',
+      leyendaProducto: json['leyendaProducto']?.toString(),
+      codigoProveedor: json['codigoProveedor']?.toString(),
       folioProveedorIdTx: json['folioProveedorIdTx']?.toString(),
       creadoEn: json['creadoEn'] != null
           ? DateTime.tryParse(json['creadoEn'].toString())

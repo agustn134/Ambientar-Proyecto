@@ -183,6 +183,8 @@ export function normalizarOperacionHistorial(item) {
     folioExternoDisponible: texto(item?.folioProveedorIdTx),
     tipoDocumento: texto(item?.tipoDocumento),
     leyenda: texto(item?.leyenda),
+    leyendaProducto: texto(item?.leyendaProducto),
+    codigoProveedor: texto(item?.codigoProveedor),
     requiereRevisionManual: item?.requiereRevisionManual === true,
     creadoEn: item?.creadoEn ?? null,
     capturadoEn: item?.capturadoEn ?? null,
@@ -280,6 +282,11 @@ export class GpagoWebApiClient {
       accessToken,
     });
     return env.datos?.cliente ?? env.datos;
+  }
+
+  async consultarDisponibilidadCorreo({correo}) {
+    const r=await this.#requestEnvelope({method:'POST',path:'/clientes/correo-disponible',body:{correo}});
+    return r.datos?.disponible === true;
   }
 
   async consultarCuentasPropias({ accessToken }) {
@@ -635,7 +642,7 @@ export class GpagoWebApiClient {
 
   /** Catálogos públicos: sexos | nacionalidades | estados-civiles | paises → [{id, descripcion}]. */
   async consultarOpcionesCatalogo({ catalogo }) {
-    if (!['sexos', 'nacionalidades', 'estados-civiles', 'paises'].includes(catalogo)) {
+    if (!['sexos', 'nacionalidades', 'estados-civiles', 'paises','entidades-nacimiento','ocupaciones'].includes(catalogo)) {
       throw new TypeError('Catálogo no soportado.');
     }
     const env = await this.#requestEnvelope({ method: 'GET', path: `/catalogos/${catalogo}` });

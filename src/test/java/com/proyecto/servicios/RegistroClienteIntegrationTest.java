@@ -36,6 +36,8 @@ class RegistroClienteIntegrationTest {
     @SpringBootConfiguration
     @EnableAutoConfiguration
     @Import({ConfigDB.class, RegistroClienteService.class, ClienteController.class,
+        com.proyecto.servicios.service.DisponibilidadCorreoService.class,
+        com.proyecto.servicios.controller.DisponibilidadCorreoController.class,
         com.proyecto.servicios.repositorys.cliente.CatalogoRepository.class,com.proyecto.servicios.controller.CatalogoController.class,
         com.proyecto.servicios.service.ConsultaClienteService.class,com.proyecto.servicios.controller.CuentaController.class,
         com.proyecto.servicios.service.ValidacionDatosCliente.class,com.proyecto.servicios.service.MantenimientoClienteService.class, com.proyecto.servicios.service.gestion.PermisoAdministrativoService.class, com.proyecto.servicios.service.gestion.AuditoriaService.class, com.proyecto.servicios.service.gestion.GestionControlService.class,
@@ -71,6 +73,19 @@ class RegistroClienteIntegrationTest {
     @Autowired org.springframework.security.oauth2.jwt.JwtEncoder jwtEncoder;
     @Autowired org.springframework.security.oauth2.jwt.JwtDecoder jwtDecoder;
     @Autowired com.proyecto.servicios.service.OtpCorreoService otpCorreo;
+
+    @Test void compruebaCorreoEnElPasoSinExponerDatosDelUsuario() throws Exception {
+        alta(valido());
+        String correo=valido().get("correoElectronico").asText().toUpperCase(java.util.Locale.ROOT);
+        mvc.perform(post("/clientes/correo-disponible").contentType("application/json").content(mapper.createObjectNode().put("correo",correo).toString()))
+            .andExpect(status().isOk()).andExpect(jsonPath("datos.disponible").value(false))
+            .andExpect(jsonPath("datos.passwordHash").doesNotExist()).andExpect(jsonPath("datos.usuarioId").doesNotExist());
+        mvc.perform(post("/clientes/correo-disponible").contentType("application/json").content("{\"correo\":\"nuevo@example.com\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("datos.disponible").value(true));
+        mvc.perform(post("/clientes/correo-disponible").contentType("application/json").content("{\"correo\":\"incorrecto\"}"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(get("/catalogos/ocupaciones")).andExpect(status().isOk()).andExpect(jsonPath("datos[0].descripcion").isNotEmpty());
+    }
 
     ObjectNode editable(ObjectNode registro) {
         ObjectNode body=registro.deepCopy();body.remove(java.util.List.of("curp","rfc","password"));body.put("version",0);return body;

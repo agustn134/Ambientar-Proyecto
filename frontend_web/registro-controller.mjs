@@ -8,16 +8,20 @@ import {
   construirSolicitudRegistro,
   validarPaso,
 } from './registro.mjs';
+import {sugerirIdentificadores} from './identificadores.mjs';
 
 const CATALOGOS = Object.freeze({
   sexos: 'sexos',
   nacionalidades: 'nacionalidades',
   estadosCiviles: 'estados-civiles',
   paises: 'paises',
+  entidadesNacimiento:'entidades-nacimiento',
+  ocupaciones:'ocupaciones',
 });
 
 const valoresIniciales = () => ({
   nombre: '', segundoNombre: '', apellidoPaterno: '', apellidoMaterno: '',
+  estadoNacimiento:'',
   fechaNacimiento: '', curp: '', rfc: '', sexoId: '', nacionalidadId: '', estadoCivilId: '',
   correoElectronico: '', telefonoMovil: '', telefonoAlternativo: '',
   paisId: '', codigoPostal: '', asentamientoId: '', calle: '', numeroExterior: '', numeroInterior: '',
@@ -53,12 +57,16 @@ export class GpagoRegistroController {
       nacionalidades: estadoCatalogoVacio(),
       estadosCiviles: estadoCatalogoVacio(),
       paises: estadoCatalogoVacio(),
+      entidadesNacimiento:estadoCatalogoVacio(),
+      ocupaciones:estadoCatalogoVacio(),
     };
     this.asentamientos = { items: [], loading: false, error: null, consultado: false, codigoPostal: '' };
     this.isSubmitting = false;
     this.feedback = null;
     this.exito = null; // { correo }
     this.#secuenciaCp = 0;
+    this.prefijos={rfc:'',curp:''};
+    this.correoVerificado='';this.correoDisponible=null;this.verificandoCorreo=false;
     if (this.edicion) {
       const d = this.edicion.detalle; const c = d.cliente;
       this.valores = { ...this.valores, ...c, ...d.domicilio, ...d.informacionLaboral,
@@ -77,6 +85,7 @@ export class GpagoRegistroController {
       nacionalidades: this.catalogos.nacionalidades.items,
       estadosCiviles: this.catalogos.estadosCiviles.items,
       paises: this.catalogos.paises.items,
+      entidadesNacimiento:this.catalogos.entidadesNacimiento.items,
       asentamientos: this.asentamientos.items,
     };
   }
@@ -114,10 +123,51 @@ export class GpagoRegistroController {
   setValor(campo, valor) {
     if (!(campo in this.valores)) return;
     this.valores[campo] = String(valor ?? '');
-    delete this.errores[campo];
+    if(!this.edicion) {
+      const anterior=this.prefijos;
+      const nuevos=sugerirIdentificadores(this.valores);
+      for(const k of ['rfc','curp']) {
+        if(nuevos[k] && (!this.valores[k] || this.valores[k]===anterior[k])) this.valores[k]=nuevos[k];
+      }
+      this.prefijos=nuevos;
+    }
+    if(this.valores[campo] || this.errores[campo]) this.validarCampo(campo);
+    else delete this.errores[campo];
+    if(campo==='correoElectronico') {this.correoVerificado='';this.correoDisponible=null;}
     if (campo === 'password' && this.valores.confirmacionPassword) {
       delete this.errores.confirmacionPassword;
     }
+  }
+
+  async verificarCorreo() {
+    if(this.edicion) return true;
+    if(this.validarCampo('correoElectronico')) return false;
+    const correo=this.valores.correoElectronico.trim().toLowerCase();
+    if(this.correoVerificado===correo && this.correoDisponible!==null) {
+      if(!this.correoDisponible)this.errores.correoElectronico='Este correo ya está registrado. Usa otro o inicia sesión.';
+      return this.correoDisponible;
+    }
+    this.verificandoCorreo=true;this.#notify();
+    try {
+      const disponible=await this.api.consultarDisponibilidadCorreo({correo});
+      if(correo!==this.valores.correoElectronico.trim().toLowerCase())return false;
+      this.correoVerificado=correo;this.correoDisponible=disponible;
+      if(!disponible)this.errores.correoElectronico='Este correo ya está registrado. Usa otro o inicia sesión.';
+      else delete this.errores.correoElectronico;
+      return disponible;
+    } catch {
+      this.feedback={tone:'network',title:'No se pudo verificar el correo',description:'Intenta nuevamente antes de continuar.'};return false;
+    } finally {this.verificandoCorreo=false;this.#notify();}
+  }
+
+  async avanzar() {
+    if(this.verificandoCorreo)return null;
+    if(this.paso===4 && !this.edicion) {
+      if(this.correoVerificado!==this.valores.correoElectronico.trim().toLowerCase()) {
+        if(!await this.verificarCorreo())return 'correoElectronico';
+      } else if(!this.correoDisponible) return 'correoElectronico';
+    }
+    return this.siguiente();
   }
 
   /** Cambio del código postal: invalida colonias y consulta al llegar a 5 dígitos. */
@@ -160,6 +210,9 @@ export class GpagoRegistroController {
 
   /** Valida un campo suelto (al salir de él) sin tocar el resto. */
   validarCampo(campo) {
+    if(campo==='correoElectronico' && this.correoDisponible===false && this.correoVerificado===this.valores.correoElectronico.trim().toLowerCase()) {
+      this.errores[campo]='Este correo ya está registrado. Usa otro o inicia sesión.';return this.errores[campo];
+    }
     if (this.edicion && ['curp','rfc','password','confirmacionPassword'].includes(campo)) return null;
     const mapa = validarPaso(CAMPOS[campo].paso, this.valores, this.opciones, this.hoy);
     if (mapa[campo]) this.errores[campo] = mapa[campo];
@@ -233,6 +286,7 @@ export class GpagoRegistroController {
       this.errores = {};
     } catch (err) {
       const info = clasificarErrorRegistro(err, {edicion: Boolean(this.edicion)});
+      if(err?.statusCode===409){this.correoVerificado='';this.correoDisponible=null;}
       this.feedback = { tone: info.tone, title: info.title, description: info.description };
       if (info.kind === 'validacion' || info.kind === 'duplicado') {
         let menorPaso = null;

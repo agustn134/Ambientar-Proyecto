@@ -106,6 +106,10 @@ export function iniciales(texto) {
 /** Visual de servicio: icono de categoría documentada o iniciales. */
 export function serviceVisual(producto) {
   const catId = producto?.idCatTipoServicio;
+  const id=Number(producto?.idServicio);
+  if(Number.isSafeInteger(id) && id>0) {
+    return `<span class="service-visual service-logo" aria-hidden="true"><span data-logo-fallback>${icon(CATEGORY_ICONS[catId] ?? 'tag')}</span><img data-service-logo loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="" width="44" height="44" src="https://gestopago.portalventas.net/sistema/images/gestopago/servicios/${id}.png"></span>`;
+  }
   if (catId !== null && catId !== undefined && CATEGORY_ICONS[catId]) {
     return `<span class="service-visual">${icon(CATEGORY_ICONS[catId])}</span>`;
   }

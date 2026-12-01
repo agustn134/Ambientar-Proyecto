@@ -485,6 +485,11 @@ class GpagoApiClient {
   }
 
   /// Alta pública de cliente (`POST /clientes`, sin token). Espera `201`.
+  Future<bool> consultarDisponibilidadCorreo(String correo) async {
+    final r=await _requestJson(method:'POST',path:'/clientes/correo-disponible',body:{'correo':correo});
+    return r is Map && r['disponible']==true;
+  }
+
   /// No se reintenta nunca de forma automática.
   Future<RegistroClienteResponseDto> registrarCliente(
     RegistroClienteRequestDto request,

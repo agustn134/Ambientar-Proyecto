@@ -80,15 +80,15 @@ function renderIconPng(size) {
         continue;
       }
 
-      // Base primary #0B6B47 with deep #05402B rim
-      let r = 0x0b;
-      let g = 0x6b;
-      let b = 0x47;
+      // Identidad azul GPago, compartida con web y Flutter.
+      let r = 0x00;
+      let g = 0x5b;
+      let b = 0xe2;
 
       if (!pointInRoundedRect(px, py, innerPad, innerPad, s - innerPad, s - innerPad, radius * 0.72)) {
-        r = 0x05;
-        g = 0x40;
-        b = 0x2b;
+        r = 0x00;
+        g = 0x35;
+        b = 0x82;
       }
 
       // Escudo blanco central y marca de verificación GPago
@@ -106,9 +106,9 @@ function renderIconPng(size) {
       const d1 = distToSegment(px, py, s * 0.34, s * 0.51, s * 0.46, s * 0.63);
       const d2 = distToSegment(px, py, s * 0.46, s * 0.63, s * 0.67, s * 0.39);
       if (Math.min(d1, d2) <= s * 0.055) {
-        r = 0xdc;
-        g = 0xfc;
-        b = 0xe7;
+        r = 0xff;
+        g = 0xff;
+        b = 0xff;
       }
 
       raw[idx] = r;

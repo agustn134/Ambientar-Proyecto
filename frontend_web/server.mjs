@@ -62,7 +62,7 @@ const server = http.createServer((req, res) => {
       'Referrer-Policy': 'no-referrer',
       // Siempre revalidar: evita servir versiones antiguas del shell tras un despliegue.
       'Cache-Control': ext === '.png' ? 'public, max-age=86400' : 'no-cache',
-      'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://ambientar-proyecto.onrender.com https://gpago-simulacion.onrender.com http://localhost:* http://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://gestopago.portalventas.net; connect-src 'self' https://ambientar-proyecto.onrender.com https://gpago-simulacion.onrender.com http://localhost:* http://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     };
     if (isSw) {
       headers['Service-Worker-Allowed'] = '/';

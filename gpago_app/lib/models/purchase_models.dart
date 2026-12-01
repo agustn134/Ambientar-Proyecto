@@ -132,6 +132,7 @@ class OperacionPagoDto {
     required this.revisionManual,
     this.serverTimestamp,
     this.serverMessage,
+    this.codigoProveedor,
   });
 
   final String id;
@@ -141,6 +142,7 @@ class OperacionPagoDto {
   final bool revisionManual;
   final DateTime? serverTimestamp;
   final String? serverMessage;
+  final String? codigoProveedor;
 
   factory OperacionPagoDto.fromJson(
     Map<String, dynamic> json, {
@@ -153,6 +155,7 @@ class OperacionPagoDto {
       monto: (json['monto'] as num).toDouble(),
       estado: EstadoOperacionPago.fromApi(json['estado']?.toString()),
       revisionManual: json['revisionManual'] == true,
+        codigoProveedor: json['codigoProveedor']?.toString(),
       serverTimestamp: serverTimestamp,
       serverMessage: serverMessage,
     );

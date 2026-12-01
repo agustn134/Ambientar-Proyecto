@@ -97,8 +97,10 @@ class FondeoDemoIntegrationTest {
                 new ClassPathResource("db/migration/V8__roles_y_fecha_registro.sql"),
                 new ByteArrayResource(v13.getBytes(StandardCharsets.UTF_8), "V13__pagos_reales.sql"),
                 new ClassPathResource("db/migration/V14__auth_otp_y_sesion_unica.sql"),
+                new ClassPathResource("db/migration/V15__historial_referencia_enmascarada.sql"),
                 new ClassPathResource("db/migration/V16__fondeo_demo.sql"),
                 new ClassPathResource("db/migration/V17__gestion_clientes_usuarios.sql"),
+                new ClassPathResource("db/migration/V18__tickets_correo_y_leyenda.sql"),
                 new ClassPathResource("catalogo-postal-prueba.sql")
             ).execute(dataSource);
             return new Object();
@@ -130,6 +132,7 @@ class FondeoDemoIntegrationTest {
         sql.update("DELETE FROM pago_movimientos");
         sql.update("DELETE FROM pago_eventos");
         sql.update("DELETE FROM pago_outbox");
+        sql.update("DELETE FROM pago_correos_ticket");
         sql.update("DELETE FROM pago_operaciones");
         sql.update("DELETE FROM usuario_desafios_otp");
         sql.update("DELETE FROM usuario_sesiones_activas");
@@ -579,6 +582,20 @@ class FondeoDemoIntegrationTest {
             assertEquals(1L,sql.queryForObject("SELECT count(*) FROM pago_abonos_demo_reversiones",Long.class));
             assertTrue(sql.queryForObject("SELECT saldo_demostracion FROM cuentas WHERE id=?",Boolean.class,cuentaA));
         } finally { pool.shutdownNow(); }
+    }
+
+    @Test void capturaConfirmadaEncolaUnSoloTicketAunqueLaRespuestaSeRepita() {
+        UUID id=insertarOperacion("PROCESSING"),owner=UUID.randomUUID();
+        sql.update("UPDATE cuentas SET saldo_reservado=10 WHERE id=?",cuentaA);
+        sql.update("UPDATE pago_operaciones SET legend_producto='Conserva tu comprobante' WHERE id=?",id);
+        var repo=new PagoRepository(dataSource,transactionManager);
+        var tarea=new PagoRepository.Trabajo(id,owner,false,"cifrado-no-utilizado",new BigDecimal("10.00"));
+        repo.finalizar(tarea,com.proyecto.servicios.model.gestopago.pago.PagoDtos.Estado.CAPTURED,"01","99",null);
+        repo.finalizar(tarea,com.proyecto.servicios.model.gestopago.pago.PagoDtos.Estado.CAPTURED,"01","99",null);
+        assertEquals(new BigDecimal("90.00"),saldoActual(cuentaA));
+        assertEquals(1L,sql.queryForObject("SELECT count(*) FROM pago_correos_ticket WHERE pago_id=?",Long.class,id));
+        var ticket=new com.proyecto.servicios.repositorys.gestopago.TicketCorreoRepository(dataSource).leer(id);
+        assertEquals("Conserva tu comprobante",ticket.leyenda());assertEquals("ana.fondeo@example.com",ticket.correo());
     }
 
     private UUID insertarOperacion(String estado) {
