@@ -383,12 +383,47 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                       child: const Text('¿Olvidaste tu contraseña?'),
                     ),
+                    const SizedBox(height: 16),
+                    const _WelcomeSummaryCard(),
                   ],
                 ),
               ),
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _WelcomeSummaryCard extends StatelessWidget {
+  const _WelcomeSummaryCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('login_welcome_summary'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: GpagoTokens.surfaceSoft,
+        borderRadius: BorderRadius.circular(GpagoTokens.radiusCard),
+        border: Border.all(color: GpagoTokens.hairline),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Pagos de servicios y recargas en un solo lugar',
+            style: GpagoTokens.bodyStyle.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            '• Catálogo sincronizado y prevalidación antes de confirmar.\n'
+            '• Verificación en dos pasos y clave de idempotencia.\n'
+            '• Historial por estado y comprobantes con UPC y leyenda.',
+            style: GpagoTokens.helpStyle,
+          ),
+        ],
       ),
     );
   }

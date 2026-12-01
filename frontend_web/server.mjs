@@ -9,7 +9,7 @@ const port = Number(process.env.PORT || 5173);
 const host = process.env.HOST || '127.0.0.1';
 // Entorno de este despliegue: 'principal' (predeterminado) o 'simulacion'. Es configuración del
 // servidor; el navegador solo recibe el valor ya resuelto dentro de index.html.
-const entornoDespliegue = process.env.GPAGO_ENTORNO === 'simulacion' ? 'simulacion' : 'principal';
+const entornoDespliegue = process.env.GPAGO_ENTORNO === 'principal' ? 'principal' : 'simulacion';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -18,6 +18,7 @@ const MIME_TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/manifest+json; charset=utf-8',
   '.png': 'image/png',
+  '.mp4': 'video/mp4',
 };
 
 const server = http.createServer((req, res) => {
@@ -70,7 +71,7 @@ const server = http.createServer((req, res) => {
     let body = content;
     if (path.basename(fullPath) === 'index.html') {
       body = Buffer.from(content.toString('utf-8').replace(
-        '<meta name="gpago-entorno" content="principal" />',
+        /<meta name="gpago-entorno" content="[^"]*"\s*\/>/,
         `<meta name="gpago-entorno" content="${entornoDespliegue}" />`,
       ));
     }

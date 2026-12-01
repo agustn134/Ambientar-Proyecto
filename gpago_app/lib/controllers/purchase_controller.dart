@@ -1,5 +1,7 @@
 import 'dart:math';
+
 import 'package:flutter/foundation.dart';
+
 import '../models/auth_models.dart';
 import '../models/catalog_models.dart';
 import '../models/gpago_money.dart';
@@ -9,12 +11,8 @@ import '../validation/gpago_validators.dart';
 
 enum PurchaseFlowStage { capture, review, result }
 
-/// Reglas de destino que el BACKEND entregue de forma explícita para un
-/// producto. Hoy `GET /api/gestopago/productos` y `POST /pagos/validar` no las
-/// incluyen (ver docs/CONTRATO_PENDIENTE_CLIENTE.md), por eso el cliente solo
-/// aplica el límite general del DTO (referencia ≤100). Cuando el contrato las
-/// exponga, se pasan aquí y el formulario las aplica sin deducir nada del
-/// nombre del servicio ni de `tipoFront`.
+/// Límites adicionales compatibles con integraciones anteriores.
+/// La política de captura y habilitación viene en producto.reglasCompra.
 class ReglasDestinoProducto {
   const ReglasDestinoProducto({
     this.referenciaMin,
@@ -30,12 +28,7 @@ class ReglasDestinoProducto {
 /// Campos del formulario de captura que pueden mostrar error propio.
 enum PurchaseField { destino, monto }
 
-enum PurchaseOutcomeKind {
-  captured,
-  rejected,
-  pending,
-  uncertainCommunication,
-}
+enum PurchaseOutcomeKind { captured, rejected, pending, uncertainCommunication }
 
 String generateUuidV4Key() {
   final random = Random.secure();
@@ -78,11 +71,12 @@ class PurchaseController extends ChangeNotifier {
   final List<CuentaPropiaDto> _cuentas;
   final String Function() readAccessToken;
   final Future<void> Function(GpagoApiException) onUnauthorized;
-  final void Function(int cuentaId, double saldoContabilizado)? onBalanceUpdated;
+  final void Function(int cuentaId, double saldoContabilizado)?
+  onBalanceUpdated;
   final String Function() _generateKey;
   final int maxBoundedPolls;
 
-  /// `null` mientras el backend no entregue reglas por producto.
+  /// Límites opcionales; la política publicada por el servidor tiene prioridad.
   final ReglasDestinoProducto? reglasDestino;
 
   PurchaseFlowStage _stage = PurchaseFlowStage.capture;
@@ -139,6 +133,7 @@ class PurchaseController extends ChangeNotifier {
       notifyListeners();
     }
   }
+
   int get pollAttempts => _pollAttempts;
   bool get canPollMore => _pollAttempts < maxBoundedPolls;
 
@@ -146,21 +141,34 @@ class PurchaseController extends ChangeNotifier {
       _selectedCuenta != null && _selectedCuenta!.cuentaId > 0;
 
   bool get esMontoFijoCatalogo =>
+      producto.reglasCompra?['montoFijo'] != null &&
       producto.precio != null &&
       GpagoMoney.fromServerNumber(producto.precio!).esPositivo;
 
+  bool get compraHabilitada =>
+      producto.reglasCompra?['habilitado'] == true &&
+      [
+        'TELEFONO',
+        'REFERENCIA',
+        'FIJO',
+        'FIJO_ESPECIAL',
+      ].contains(producto.reglasCompra?['destino']);
+  bool get requiereReferenciaAdicional =>
+      compraHabilitada &&
+      destinoModo == DestinoPagoModo.telefono &&
+      producto.reglasCompra?['requiereReferencia'] == true;
+  String referenciaAdicional = '';
+
   static DestinoPagoModo _inferInitialDestinoModo(ProductoCatalogoDto item) {
-    final front = item.tipoFront?.trim();
-    final refType = item.tipoReferencia?.trim() ?? '';
-    if (front == '4') {
+    final regla = item.reglasCompra;
+    if (regla?['destino'] == 'TELEFONO') {
+      return DestinoPagoModo.telefono;
+    }
+    if (regla?['destino'] == 'REFERENCIA' ||
+        regla?['requiereReferencia'] == true) {
       return DestinoPagoModo.referencia;
     }
-    if (front == '2') {
-      return refType.isNotEmpty
-          ? DestinoPagoModo.referencia
-          : DestinoPagoModo.sinDestino;
-    }
-    return DestinoPagoModo.telefono;
+    return DestinoPagoModo.sinDestino;
   }
 
   Future<void> cargarSaldoFinanciero({int? cuentaId}) async {
@@ -192,7 +200,9 @@ class PurchaseController extends ChangeNotifier {
   }
 
   Future<void> seleccionarCuenta(CuentaPropiaDto cuenta) async {
-    if (_isBusy || _isSubmittingPayment || _stage != PurchaseFlowStage.capture) {
+    if (_isBusy ||
+        _isSubmittingPayment ||
+        _stage != PurchaseFlowStage.capture) {
       return;
     }
     _selectedCuenta = cuenta;
@@ -203,9 +213,13 @@ class PurchaseController extends ChangeNotifier {
   }
 
   void seleccionarDestinoModo(DestinoPagoModo modo) {
-    if (_isBusy || _isSubmittingPayment || _stage != PurchaseFlowStage.capture) {
+    if (_isBusy ||
+        _isSubmittingPayment ||
+        _stage != PurchaseFlowStage.capture) {
       return;
     }
+    // The product policy cannot be changed by a client-side selection.
+    if (modo != _inferInitialDestinoModo(producto)) return;
     _destinoModo = modo;
     _localValidationError = null;
     _fieldErrors.clear();
@@ -244,6 +258,13 @@ class PurchaseController extends ChangeNotifier {
       return;
     }
 
+    if (!compraHabilitada) {
+      _localValidationError =
+          'Este producto todavía no tiene una regla de compra habilitada.';
+      notifyListeners();
+      return;
+    }
+
     // Destino: la regla fina por producto la aplica el servidor; aquí solo
     // se comprueba la forma para dar el error junto al campo.
     String? telefono;
@@ -260,8 +281,12 @@ class PurchaseController extends ChangeNotifier {
       case DestinoPagoModo.referencia:
         final e = GpagoValidators.referencia(
           cleanDestino,
-          min: reglasDestino?.referenciaMin ?? 1,
+          min:
+              (producto.reglasCompra?['referenciaMinima'] as num?)?.toInt() ??
+              reglasDestino?.referenciaMin ??
+              1,
           max:
+              (producto.reglasCompra?['referenciaMaxima'] as num?)?.toInt() ??
               reglasDestino?.referenciaMax ??
               GpagoValidators.referenciaMaxDefault,
         );
@@ -272,6 +297,21 @@ class PurchaseController extends ChangeNotifier {
         }
       case DestinoPagoModo.sinDestino:
         break;
+    }
+
+    if (requiereReferenciaAdicional) {
+      final error = GpagoValidators.referencia(
+        referenciaAdicional.trim(),
+        min: (producto.reglasCompra?['referenciaMinima'] as num?)?.toInt() ?? 1,
+        max:
+            (producto.reglasCompra?['referenciaMaxima'] as num?)?.toInt() ??
+            100,
+      );
+      if (error != null) {
+        _fieldErrors[PurchaseField.destino] = error;
+      } else {
+        referencia = referenciaAdicional.trim();
+      }
     }
 
     // Importe en centavos enteros; el monto fijo del catálogo no se edita.
@@ -363,10 +403,8 @@ class PurchaseController extends ChangeNotifier {
         'El servidor no aceptó este teléfono. Revísalo e inténtalo de nuevo.',
       'TELEFONO_NO_PERMITIDO' =>
         'Este producto no usa teléfono. Cambia el tipo de destino.',
-      'REFERENCIA_INVALIDA' =>
-        'El servidor no reconoció esta referencia. Revísala e inténtalo de nuevo.',
-      'REFERENCIA_NO_PERMITIDA' =>
-        'Este producto no admite esta referencia.',
+      'REFERENCIA_INVALIDA' => 'El servidor no reconoció esta referencia. Revísala e inténtalo de nuevo.',
+      'REFERENCIA_NO_PERMITIDA' => 'Este producto no admite esta referencia.',
       'DESTINO_NO_SOPORTADO' =>
         'El servidor no acepta este destino o su longitud para el producto.',
       _ => null,
@@ -471,8 +509,7 @@ class PurchaseController extends ChangeNotifier {
       _error = const GpagoApiException(
         statusCode: 0,
         codigo: 'LIMITE_CONSULTAS_LOCAL',
-        mensaje:
-            'Se alcanzó el límite acotado de consultas en esta pantalla. Tu operación mantiene su UUID y protección en el servidor.',
+        mensaje: 'Se alcanzó el límite acotado de consultas en esta pantalla. Tu operación mantiene su UUID y protección en el servidor.',
       );
       notifyListeners();
       return;

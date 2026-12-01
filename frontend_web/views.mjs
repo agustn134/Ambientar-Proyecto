@@ -1,3 +1,4 @@
+import { reglasCompra } from './purchase-rules.mjs';
 import {
   DEFAULT_PUBLIC_API_BASE_URL,
   GpagoWebApiClient,
@@ -10,10 +11,10 @@ import { ENTORNOS, etiquetaEntorno, resolverBaseUrlInicial } from './environment
 import { NAV_ITEMS, ROUTES, parseRoute, pathFor, resolverRuta, sanitizarNext, tabParaRuta } from './router.mjs';
 import { WebSecureSessionStore } from './session-store.mjs';
 import {
-  createToaster, escapeHtml, icon, iconoCategoria, nombreCategoria, renderBanner, renderEmpty, renderLoading, serviceVisual,
+  bindPagination, createToaster, escapeHtml, icon, iconoCategoria, nombreCategoria, renderBanner, renderEmpty, renderLoading, renderPagination, serviceVisual,
 } from './ui.mjs';
 import {
-  applyFieldError, bindPasswordToggles, fieldHtml, viewConflict, viewLogin, viewOtp, viewRegistro,
+  applyFieldError, bindPasswordToggles, fieldHtml, viewConflict, viewLanding, viewLogin, viewOtp, viewRegistro,
 } from './views-auth.mjs';
 import { renderMisAbonosDemostracion, viewFondeo } from './views-fondeo.mjs';
 import { viewGestion } from './views-gestion.mjs';
@@ -22,7 +23,7 @@ import { viewRestablecimiento } from './views-restablecimiento.mjs';
 const SIM_NOTICE = () => `
   <div class="status-banner status-simulacion" role="status">
     <div class="status-header"><span class="status-icon">${icon('flask')}</span><h2>Entorno de simulación con dinero ficticio</h2></div>
-    <p>Esta sección todavía no está disponible en el entorno de práctica. Aquí no se realizan pagos reales ni se muestran servicios reales.</p>
+    <p>Las compras descuentan saldo ficticio y generan tickets de demostración. No se envían pagos a GestoPago.</p>
   </div>`;
 
 const hasActiveAccount = (c) => c.cuentas.some((x) => x.cuentaId > 0 && String(x.estatus).toUpperCase() === 'ACTIVA');
@@ -41,7 +42,6 @@ function viewHome({ controller, doc, appEl, state }) {
         <div><p class="help-text">Hola,</p><h1 id="home-heading" tabindex="-1">${escapeHtml(nombre || 'bienvenido')}</h1></div>
       </div>
       ${renderBanner(controller.feedback)}
-      ${cuenta?.saldoDemostracion ? '<p role="note">Saldo de demostración: dinero ficticio. Esta cuenta no puede usarse para pagos reales.</p>' : ''}
       ${controller.esSimulacion ? SIM_NOTICE() : ''}
       <div class="home-grid">
         <div class="stack-lg">
@@ -51,6 +51,7 @@ function viewHome({ controller, doc, appEl, state }) {
             <p class="balance-amount">${escapeHtml(monto)}</p>
             <p class="balance-meta">${cuenta ? `Cuenta ${escapeHtml(maskAccount(cuenta.numeroCuenta))}${cuentas.length > 1 ? ` · ${cuentas.length} cuentas` : ''}` : 'El servidor no entregó una cuenta propia.'}</p>
           </div>
+          ${cuenta?.saldoDemostracion ? renderBanner({ tone: 'simulacion', title: 'Saldo de demostración', description: 'Dinero ficticio. Esta cuenta no puede usarse para pagos reales.' }) : ''}
           <a class="btn btn-primary btn-lg btn-full" href="${ROUTES.servicios.path}" data-route>${icon('receipt')}Pagar un servicio</a>
         </div>
         <div class="stack-md">
@@ -75,18 +76,28 @@ function priceText(p) {
 function viewCatalog({ controller, doc, appEl }) {
   const cats = controller.catalogCategorias;
   const list = controller.catalogFiltrados;
+  const pagina = controller.catalogPaginaProductos;
   const cs = controller.catalog;
   const chips = [
     `<button type="button" class="chip" data-cat="ALL" aria-pressed="${cs.filterAll ? 'true' : 'false'}">Todas (${cs.productos.length})</button>`,
     ...cats.map((cat) => `<button type="button" class="chip" data-cat="${escapeHtml(cat.idCatTipoServicio ?? 'NONE')}" aria-pressed="${!cs.filterAll && cs.selectedCategoryId === cat.idCatTipoServicio ? 'true' : 'false'}">${escapeHtml(nombreCategoria(cat.idCatTipoServicio))} (${cat.productos.length})</button>`),
   ].join('');
   let body;
-  if (controller.esSimulacion) body = SIM_NOTICE();
-  else if (cs.isLoading && !cs.hasLoaded) body = renderLoading('Cargando servicios…');
+  if (cs.isLoading && !cs.hasLoaded) body = renderLoading('Cargando servicios…');
   else if (cs.error) body = `<div class="stack-md">${renderBanner(cs.error)}<button type="button" id="catalog-retry-btn" class="btn btn-primary">Reintentar</button></div>`;
-  else if (list.length === 0) body = renderEmpty({ titulo: 'Sin servicios disponibles', descripcion: 'No se encontraron servicios con el filtro actual.', iconName: 'search', accion: '<button type="button" id="catalog-retry-btn" class="btn btn-secondary">Consultar nuevamente</button>' });
+  else if (list.length === 0) {
+    const tieneFiltro = Boolean(cs.searchQuery.trim() || !cs.filterAll);
+    body = renderEmpty({
+      titulo: 'Sin servicios disponibles',
+      descripcion: 'No se encontraron servicios con el filtro actual.',
+      iconName: 'search',
+      accion: tieneFiltro
+        ? '<button type="button" id="catalog-clear-filters-btn" class="btn btn-secondary">Limpiar filtros</button>'
+        : '<button type="button" id="catalog-retry-btn" class="btn btn-secondary">Consultar nuevamente</button>',
+    });
+  }
   else {
-    body = `<div class="grid-cards">${list.map((p) => `
+    body = `<div class="grid-cards" id="catalog-results">${pagina.map((p) => `
       <a class="card service-card" href="${pathFor('detalle', { id: p.idProducto })}" data-route>
         <div class="service-head">${serviceVisual(p)}<div><h2>${escapeHtml(p.producto)}</h2><p class="help-text">${escapeHtml(p.servicio)}</p></div></div>
         <div class="actions-wrap actions-between">
@@ -99,15 +110,25 @@ function viewCatalog({ controller, doc, appEl }) {
   appEl.innerHTML = `
     <section class="stack-lg" aria-labelledby="catalog-heading">
       <div class="section-title"><div><h1 id="catalog-heading" tabindex="-1">Servicios</h1><p class="help-text">Catálogo sincronizado en el servidor.</p></div>
-        <button type="button" id="catalog-refresh-btn" class="btn btn-secondary" ${cs.isLoading || !controller.isOnline || controller.esSimulacion ? 'disabled' : ''}>${icon('sync', { cls: 'icon-sm' })}Actualizar</button></div>
+        <button type="button" id="catalog-refresh-btn" class="btn btn-secondary" ${cs.isLoading || !controller.isOnline  ? 'disabled' : ''}>${icon('sync', { cls: 'icon-sm' })}Actualizar</button></div>
       ${controller.feedback && !controller.esSimulacion ? renderBanner(controller.feedback) : ''}
       <div class="field-group"><label class="field-label" for="catalog-search-input">Buscar servicio o producto</label>
-        <input id="catalog-search-input" type="search" class="input-control" value="${escapeHtml(cs.searchQuery)}" placeholder="Nombre del servicio, producto o ID" ${controller.esSimulacion ? 'disabled' : ''} /></div>
+        <input id="catalog-search-input" type="search" class="input-control" value="${escapeHtml(cs.searchQuery)}" placeholder="Nombre del servicio, producto o ID"  /></div>
       <div class="chip-row" role="group" aria-label="Filtrar por categoría">${chips}</div>
+      <p class="help-text" role="status">${list.length ? `Mostrando ${controller.catalogPaginaActual * cs.pageSize + 1}–${Math.min((controller.catalogPaginaActual + 1) * cs.pageSize, list.length)} de ${list.length} servicios` : '0 servicios'}</p>
       ${body}
+      ${!cs.error ? renderPagination({page: controller.catalogPaginaActual, totalPages: controller.catalogTotalPaginas, busy: cs.isLoading, idPrefix: 'catalog', label: 'Paginación de servicios'}) : ''}
     </section>`;
+  bindPagination(doc, 'catalog', {page: controller.catalogPaginaActual, totalPages: controller.catalogTotalPaginas, onPage: (page) => {
+    controller.cambiarPaginaCatalogo(page);
+    doc.getElementById(`catalog-page-${controller.catalogPaginaActual}`)?.focus();
+  }});
   doc.getElementById('catalog-refresh-btn')?.addEventListener('click', () => controller.cargarCatalogo());
   doc.getElementById('catalog-retry-btn')?.addEventListener('click', () => controller.cargarCatalogo());
+  doc.getElementById('catalog-clear-filters-btn')?.addEventListener('click', () => {
+    controller.seleccionarTodasCategoriasCatalogo();
+    controller.actualizarBusquedaCatalogo('');
+  });
   doc.getElementById('catalog-search-input')?.addEventListener('input', (e) => controller.actualizarBusquedaCatalogo(e.target.value));
   appEl.querySelectorAll('[data-cat]').forEach((btn) => btn.addEventListener('click', () => {
     if (btn.dataset.cat === 'ALL') controller.seleccionarTodasCategoriasCatalogo();
@@ -119,7 +140,6 @@ function viewDetail({ controller, doc, appEl }) {
   const cs = controller.catalog;
   const p = cs.selectedProduct;
   const back = `<a class="breadcrumb" href="${ROUTES.servicios.path}" data-route>${icon('back', { cls: 'icon-sm' })}Servicios</a>`;
-  if (controller.esSimulacion) { appEl.innerHTML = `<section class="stack-lg">${back}<h1 id="detail-heading" tabindex="-1">Detalle del servicio</h1>${SIM_NOTICE()}</section>`; return; }
   if (!p) {
     const inner = cs.isLoading || !cs.hasLoaded ? renderLoading('Cargando servicio…')
       : cs.error ? `${renderBanner(cs.error)}`
@@ -139,7 +159,7 @@ function viewDetail({ controller, doc, appEl }) {
         <div class="summary-box">
           <div class="summary-row"><span>ID Producto</span><span class="folio">${escapeHtml(p.idProducto)}</span></div>
           <div class="summary-row"><span>ID Servicio</span><span class="folio">${escapeHtml(p.idServicio ?? 'No especificado')}</span></div>
-          <div class="summary-row"><span>Tipo de referencia</span><span class="folio">${escapeHtml(p.tipoReferencia || 'No especificada')}</span></div>
+          <div class="summary-row"><span>Datos para pagar</span><span>${!reglasCompra(p).habilitado ? 'Compra aún no habilitada' : [reglasCompra(p).telefono ? 'Teléfono a recargar' : null, reglasCompra(p).referencia ? 'Referencia del recibo' : null].filter(Boolean).join(' y ') || 'Sin datos adicionales'}</span></div>
         </div>
         <p class="help-text">${escapeHtml(p.legend || 'Sin indicaciones adicionales registradas para este producto.')}</p>
         ${renderBanner(controller.feedback)}
@@ -180,7 +200,7 @@ function viewPurchase({ controller, doc, win, appEl }) {
       <section class="form-shell stack-lg" aria-labelledby="purchase-review-heading">
         <div class="card stack-md">
           <h1 id="purchase-review-heading" tabindex="-1">Confirmar y pagar</h1>
-          <p class="help-text">Revisa los datos validados por el servidor antes de confirmar. Al confirmar se envía el pago una sola vez.</p>
+          <p class="help-text">${controller.esSimulacion ? 'Revisa tus datos. Al confirmar, el servidor validará y descontará saldo ficticio; no se enviará el pago a GestoPago.' : 'Revisa los datos validados por el servidor antes de confirmar. Al confirmar se envía el pago una sola vez.'}</p>
           ${renderBanner(controller.feedback)}
           <div class="summary-box">
             <div class="summary-row"><span>Producto</span><strong>${escapeHtml(p.producto)}</strong></div>
@@ -204,7 +224,7 @@ function viewPurchase({ controller, doc, win, appEl }) {
     if (ps.outcomeKind === 'captured' && op) {
       out = `
         <div class="receipt stack-md" data-testid="receipt">
-          <div class="receipt-head">${icon('check')}<h2>Pago confirmado</h2><p class="help-text">El servidor confirmó tu pago.</p></div>
+          <div class="receipt-head">${icon('check')}<h2>${controller.esSimulacion ? 'Compra simulada completada' : 'Pago confirmado'}</h2><p class="help-text">${controller.esSimulacion ? 'Se descontó saldo ficticio. No acredita un pago real. El ticket se enviará al correo registrado.' : 'El servidor confirmó tu pago.'}</p></div>
           <div class="amount" style="text-align:center">${escapeHtml(formatMxn(op.monto))}</div>
           <div class="summary-box">
             <div class="summary-row"><span>Servicio</span><strong>${escapeHtml(p.producto)}</strong></div>
@@ -252,7 +272,8 @@ function viewPurchase({ controller, doc, win, appEl }) {
     return;
   }
 
-  const fixed = p.precio && p.precio > 0 ? Number(p.precio).toFixed(2) : '';
+  const reglas = reglasCompra(p);
+  const fixed = reglas.montoFijo != null ? Number(reglas.montoFijo).toFixed(2) : '';
   const cuentaOptions = controller.cuentas.map((c) => `<option value="${escapeHtml(c.cuentaId)}" ${Number(c.cuentaId) === Number(ps.selectedCuentaId) ? 'selected' : ''}>#${escapeHtml(c.cuentaId)} · ${escapeHtml(maskAccount(c.numeroCuenta))} (${escapeHtml(c.estatus)})</option>`).join('');
   appEl.innerHTML = `
     <section class="form-shell stack-lg" aria-labelledby="purchase-heading">
@@ -265,35 +286,21 @@ function viewPurchase({ controller, doc, win, appEl }) {
           <div class="field-group"><label class="field-label" for="purchase-account">Cuenta propia</label>
             <select id="purchase-account" name="cuentaId" class="input-control">${cuentaOptions}</select></div>
           ${ps.saldoFinanciero ? `<div class="summary-box"><span class="help-text">Disponible en servidor:</span> <strong>${escapeHtml(formatMxn(ps.saldoFinanciero.disponible))}</strong></div>` : ps.isLoadingSaldo ? '<p class="help-text" role="status">Consultando saldo disponible…</p>' : ''}
-          <div class="field-group"><label class="field-label" for="purchase-mode">Tipo de destino</label>
-            <select id="purchase-mode" name="destinoModo" class="input-control">
-              <option value="telefono">Teléfono (10 dígitos)</option><option value="referencia">Referencia de servicio</option><option value="none">Sin destino</option></select></div>
-          <div class="field-group"><label class="field-label" for="purchase-dest" id="purchase-dest-label">Teléfono</label>
-            <input id="purchase-dest" name="destinoRaw" type="text" maxlength="100" inputmode="numeric" class="input-control" autocomplete="off" /></div>
+          ${!reglas.habilitado ? '<p role="status" class="status-banner status-pending">Este producto está en el catálogo, pero todavía no tiene una regla de compra habilitada. Por ahora no puedes pagarlo.</p>' : ''}
+          ${reglas.telefono ? '<div class="field-group"><label class="field-label" for="purchase-dest">Número de teléfono a recargar</label><input id="purchase-dest" name="telefonoRaw" type="tel" maxlength="10" inputmode="numeric" class="input-control" autocomplete="off" aria-describedby="purchase-phone-help" /><p id="purchase-phone-help" class="field-hint">Escribe los 10 dígitos del número que recibirá la recarga.</p></div>' : ''}
+          ${reglas.referencia ? `<div class="field-group"><label class="field-label" for="purchase-reference">Referencia del recibo o contrato</label><input id="purchase-reference" name="referenciaRaw" type="text" maxlength="${Number(reglas.referenciaMaxima) || 100}" class="input-control" autocomplete="off" aria-describedby="purchase-reference-help" /><p id="purchase-reference-help" class="field-hint">Identifica el servicio que vas a pagar. Cópiala de tu recibo; no es una cuenta bancaria.</p></div>` : ''}
           <div class="field-group"><label class="field-label" for="purchase-amount">Importe (MXN)</label>
             <input id="purchase-amount" name="montoRaw" type="text" inputmode="decimal" class="input-control" value="${escapeHtml(fixed)}" ${fixed ? 'readonly aria-describedby="purchase-amount-hint"' : ''} />
             ${fixed ? '<p class="field-hint" id="purchase-amount-hint">Importe fijo definido por el servicio.</p>' : ''}</div>
-          <button type="submit" class="btn btn-primary btn-lg btn-full" ${ps.isSubmitting || !controller.isOnline ? 'disabled' : ''}>Prevalidar y revisar importe</button>
+          <button type="submit" class="btn btn-primary btn-lg btn-full" ${!reglas.habilitado || ps.isSubmitting || !controller.isOnline ? 'disabled' : ''}>Prevalidar y revisar importe</button>
         </form>
       </div>
     </section>`;
-  const mode = doc.getElementById('purchase-mode');
-  const dest = doc.getElementById('purchase-dest');
-  const label = doc.getElementById('purchase-dest-label');
-  const applyMode = () => {
-    const m = mode.value;
-    label.textContent = m === 'telefono' ? 'Teléfono' : m === 'referencia' ? 'Referencia de servicio' : 'Destino';
-    dest.disabled = m === 'none';
-    dest.setAttribute('inputmode', m === 'telefono' ? 'numeric' : 'text');
-    if (m === 'none') dest.value = '';
-  };
-  mode?.addEventListener('change', applyMode);
-  applyMode();
   doc.getElementById('purchase-account')?.addEventListener('change', (e) => controller.seleccionarCuentaCompra(e.target.value));
   doc.getElementById('purchase-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
-    controller.prevalidarYRevisar({ montoRaw: fd.get('montoRaw'), destinoModo: fd.get('destinoModo'), destinoRaw: fd.get('destinoRaw') });
+    controller.prevalidarYRevisar({ montoRaw: fd.get('montoRaw'), telefonoRaw: fd.get('telefonoRaw'), referenciaRaw: fd.get('referenciaRaw') });
   });
 }
 
@@ -315,8 +322,7 @@ function viewHistory({ controller, doc, appEl }) {
   const hs = controller.history;
   const f = hs.filtro;
   let body;
-  if (controller.esSimulacion) body = SIM_NOTICE();
-  else if (hs.isLoading && !hs.hasLoaded) body = renderLoading('Cargando historial…');
+  if (hs.isLoading && !hs.hasLoaded) body = renderLoading('Cargando historial…');
   else if (hs.error) body = `<div class="stack-md">${renderBanner(hs.error)}<button type="button" id="history-retry-btn" class="btn btn-primary">Reintentar</button></div>`;
   else if (hs.items.length === 0) { const [t, d] = VACIO_HISTORIAL[f.estado] || VACIO_HISTORIAL.TODOS; body = renderEmpty({ titulo: t, descripcion: d, iconName: 'history', accion: '<button type="button" id="history-retry-btn" class="btn btn-secondary">Consultar nuevamente</button>' }); }
   else {
@@ -332,41 +338,41 @@ function viewHistory({ controller, doc, appEl }) {
         <span class="help-text">${item.estado === 'CAPTURED' ? 'Ver comprobante' : 'Ver constancia'}</span>
       </a>`;
     }).join('')}</div>
-      <div class="card actions-wrap actions-between"><button type="button" id="history-prev-btn" class="btn btn-secondary" ${hs.page <= 0 || hs.isLoading ? 'disabled' : ''}>Anterior</button>
-        <strong>Página ${hs.page + 1} de ${Math.max(hs.totalPaginas, 1)}</strong>
-        <button type="button" id="history-next-btn" class="btn btn-secondary" ${hs.page + 1 >= hs.totalPaginas || hs.isLoading ? 'disabled' : ''}>Siguiente</button></div>`;
+      ${renderPagination({ page: hs.page, totalPages: hs.totalPaginas, busy: hs.isLoading, idPrefix: 'history', label: 'Paginación del historial' })}`;
   }
   const chips = FILTROS_HISTORIAL.map(([valor, texto]) => `<button type="button" class="chip" id="history-filter-${valor}" data-estado="${valor}" aria-pressed="${f.estado === valor ? 'true' : 'false'}">${texto}</button>`).join('');
   appEl.innerHTML = `
     <section class="stack-lg" aria-labelledby="history-heading">
       <div class="section-title"><div><h1 id="history-heading" tabindex="-1">Historial</h1><p class="help-text">Pagos, rechazos y operaciones pendientes · Total: ${escapeHtml(hs.totalElementos)}</p></div>
-        <button type="button" id="history-refresh-btn" class="btn btn-secondary" ${hs.isLoading || !controller.isOnline || controller.esSimulacion ? 'disabled' : ''}>${icon('sync', { cls: 'icon-sm' })}Actualizar</button></div>
+        <button type="button" id="history-refresh-btn" class="btn btn-secondary" ${hs.isLoading || !controller.isOnline ? 'disabled' : ''}>${icon('sync', { cls: 'icon-sm' })}Actualizar</button></div>
       ${controller.feedback && !controller.esSimulacion ? renderBanner(controller.feedback) : ''}
-      ${controller.esSimulacion ? '' : `<form id="history-filter-form" class="card stack-md" novalidate aria-label="Filtros del historial">
+      <form id="history-filter-form" class="card stack-md" novalidate aria-label="Filtros del historial">
         <div class="chip-row" role="group" aria-label="Filtrar por estado">${chips}</div>
         <div class="field-row">
           <div class="field-group"><label class="field-label" for="history-desde">Desde</label><input id="history-desde" name="desde" type="date" class="input-control" value="${escapeHtml(f.desde)}" /></div>
           <div class="field-group"><label class="field-label" for="history-hasta">Hasta</label><input id="history-hasta" name="hasta" type="date" class="input-control" value="${escapeHtml(f.hasta)}" /></div>
         </div>
-        <button type="submit" class="btn btn-secondary">Aplicar fechas</button>
-      </form>`}
+        <div class="actions-wrap">
+          <button type="submit" class="btn btn-secondary">Aplicar fechas</button>
+          ${f.desde || f.hasta ? '<button type="button" id="history-clear-dates-btn" class="btn btn-text">Limpiar fechas</button>' : ''}
+        </div>
+      </form>
       ${body}
       ${!controller.esSimulacion ? renderMisAbonosDemostracion(controller) : ''}
     </section>`;
   doc.getElementById('history-refresh-btn')?.addEventListener('click', () => controller.cargarHistorial(hs.page));
   doc.getElementById('history-retry-btn')?.addEventListener('click', () => controller.cargarHistorial(0));
-  doc.getElementById('history-prev-btn')?.addEventListener('click', () => controller.cargarHistorial(hs.page - 1));
-  doc.getElementById('history-next-btn')?.addEventListener('click', () => controller.cargarHistorial(hs.page + 1));
+  bindPagination(doc, 'history', { page: hs.page, totalPages: hs.totalPaginas, onPage: (p) => controller.cargarHistorial(p) });
   const leerFechas = () => ({ desde: doc.getElementById('history-desde')?.value || '', hasta: doc.getElementById('history-hasta')?.value || '' });
   appEl.querySelectorAll('[data-estado]').forEach((btn) => btn.addEventListener('click', () => controller.aplicarFiltroHistorial({ estado: btn.getAttribute('data-estado'), ...leerFechas() })));
   doc.getElementById('history-filter-form')?.addEventListener('submit', (e) => { e.preventDefault(); controller.aplicarFiltroHistorial({ estado: f.estado, ...leerFechas() }); });
+  doc.getElementById('history-clear-dates-btn')?.addEventListener('click', () => controller.aplicarFiltroHistorial({ estado: f.estado, desde: '', hasta: '' }));
 }
 
 function viewReceipt({ controller, doc, win, appEl }) {
   const hs = controller.history;
   const d = hs.selectedDetail;
   const back = `<a class="breadcrumb no-print" href="${ROUTES.historial.path}" data-route>${icon('back', { cls: 'icon-sm' })}Historial</a>`;
-  if (controller.esSimulacion) { appEl.innerHTML = `<section class="stack-lg">${back}<h1 id="receipt-heading" tabindex="-1">Constancia</h1>${SIM_NOTICE()}</section>`; return; }
   if (!d) {
     const inner = hs.detailError ? renderBanner(hs.detailError) : hs.isLoadingDetail || hs.detailId ? renderLoading('Cargando constancia…') : renderEmpty({ titulo: 'Constancia no encontrada', descripcion: 'No existe una operación tuya con ese identificador.', iconName: 'receipt' });
     appEl.innerHTML = `<section class="stack-lg">${back}<h1 id="receipt-heading" tabindex="-1">Constancia</h1>${inner}</section>`;
@@ -375,7 +381,7 @@ function viewReceipt({ controller, doc, win, appEl }) {
   const folio = d.folioExternoDisponible;
   const ui = estadoUi(d.estado);
   const esPago = d.estado === 'CAPTURED';
-  const leyenda = leyendaDeOperacion(d);
+  const leyenda = d.simulado ? 'Operación simulada — no acredita un pago real' : leyendaDeOperacion(d);
   const fechaEtiqueta = esPago ? 'Fecha de captura' : 'Fecha del intento';
   const fecha = formatServerTimestamp(esPago ? d.capturadoEn || d.creadoEn : d.creadoEn) || 'No disponible';
   const pendiente = d.estado === 'UNKNOWN' || d.estado === 'RESERVED' || d.estado === 'PROCESSING';
@@ -457,10 +463,12 @@ function viewNotFound({ appEl, controller }) {
 
 /* ───────────── Montaje, rutas, PWA ───────────── */
 export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.window) {
-  doc.addEventListener?.('error',e=>{if(e.target?.matches?.('img[data-service-logo]')) e.target.hidden=true;},true);
-  doc.addEventListener?.('load',e=>{if(e.target?.matches?.('img[data-service-logo]')) {
-    const fallback=e.target.parentElement?.querySelector('[data-logo-fallback]');if(fallback) fallback.hidden=true;
-  }},true);
+  doc.addEventListener?.('error', e => { if (e.target?.matches?.('img[data-service-logo]')) e.target.hidden = true; }, true);
+  doc.addEventListener?.('load', e => {
+    if (e.target?.matches?.('img[data-service-logo]')) {
+      const fallback = e.target.parentElement?.querySelector('[data-logo-fallback]'); if (fallback) fallback.hidden = true;
+    }
+  }, true);
   if (!doc || !win) return null;
   const appEl = doc.getElementById('gpago-app');
   if (!appEl) return null;
@@ -469,6 +477,7 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
   const navList = $('nav-list');
   const frameEl = $('app-frame');
   const logoutBtn = $('header-logout-btn');
+  const publicLinksEl = $('header-public-links');
   const installBtn = $('pwa-install-btn');
   const offlineBanner = $('offline-banner');
   const envPill = $('env-pill');
@@ -487,6 +496,7 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
   const ctx = () => ({ stage: controller.stage, tieneDesafio: Boolean(controller.desafio), tieneConflicto: Boolean(controller.conflicto) });
   let replaceNext = true;
   let lastRouteKey = null;
+  let stopLandingMotion = null;
   let pendingNext = sanitizarNext(win.location.pathname);
   const rerender = () => render();
 
@@ -521,7 +531,7 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
         const nw = reg.installing;
         nw?.addEventListener('statechange', () => { if (nw.state === 'installed' && win.navigator.serviceWorker.controller) showUpdate(nw); });
       });
-      doc.addEventListener('visibilitychange', () => { if (doc.visibilityState === 'visible') reg.update().catch(() => {}); });
+      doc.addEventListener('visibilitychange', () => { if (doc.visibilityState === 'visible') reg.update().catch(() => { }); });
     }).catch(() => { /* sin Service Worker: la app sigue funcionando por HTTPS */ });
   }
 
@@ -546,6 +556,9 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
     navigateTo(href);
   });
   win.addEventListener('popstate', () => {
+    // Los enlaces a secciones públicas solo cambian el fragmento: conserva
+    // la portada, el video y el panel elegido en lugar de reconstruirlos.
+    if (win.location.pathname === pathFor(controller.rutaActual.name, controller.rutaActual.params)) return;
     const guard = resolverRuta(parseRoute(win.location.pathname), ctx());
     replaceNext = true;
     Promise.resolve(controller.aplicarRuta(guard)).finally(render);
@@ -603,8 +616,12 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
 
     renderNav();
     renderEnv();
+    publicLinksEl?.classList.toggle('hidden', route.name !== 'landing');
     const c = { controller, doc, win, appEl, state, rerender };
+    stopLandingMotion?.();
+    stopLandingMotion = null;
     switch (route.name) {
+      case 'landing': stopLandingMotion = viewLanding(c); break;
       case 'login': viewLogin(c); break;
       case 'registro': viewRegistro(c); break;
       case 'restablecimiento': viewRestablecimiento(c); break;
@@ -646,9 +663,10 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
     }
   });
   controller.subscribe(render);
-  // Ruta inicial: el guardián decide con el estado actual (sin sesión → login/registro).
+  // Ruta inicial: el guardián decide con el estado actual ('/' muestra landing pública si no hay sesión).
   const first = resolverRuta(parseRoute(win.location.pathname), ctx());
-  if (first.name === 'registro') controller.irARegistro();
+  if (first.name === 'landing') controller.aplicarRuta(first);
+  else if (first.name === 'registro') controller.irARegistro();
   render();
   return controller;
 }

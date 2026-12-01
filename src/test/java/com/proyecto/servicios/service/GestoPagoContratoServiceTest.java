@@ -84,4 +84,18 @@ class GestoPagoContratoServiceTest {
         producto.setActivo(true); producto.setIdServicio(21);
         rechaza("SERVICIO_INCONSISTENTE", request("10", "5512345678", null));
     }
+
+    @Test void catalogoExponeLaPoliticaSinInventarDestino() {
+        var dto = com.proyecto.servicios.model.gestopago.ProductoResponse.desde(producto, properties);
+        assertTrue(dto.reglasCompra().habilitado());
+        assertEquals("TELEFONO", dto.reglasCompra().destino());
+        properties.getProductos().clear();
+        dto = com.proyecto.servicios.model.gestopago.ProductoResponse.desde(producto, properties);
+        assertFalse(dto.reglasCompra().habilitado());
+        assertNull(dto.reglasCompra().destino());
+    }
+    @Test void catalogoBloqueaUnaReglaQueYaNoCoincideConElProducto() {
+        regla.setIdServicio(999);
+        assertFalse(com.proyecto.servicios.model.gestopago.ProductoResponse.desde(producto, properties).reglasCompra().habilitado());
+    }
 }

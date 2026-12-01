@@ -156,6 +156,7 @@ public class SimulacionRepository {
             if(resultado==Estado.CAPTURED){
                 sql.update("UPDATE simulacion_saldos SET contabilizado=contabilizado-?,reservado=reservado-? WHERE cuenta_id=?",p.monto(),p.monto(),p.cuentaId());
                 movimiento(p.cuentaId(),id,"CAPTURA",p.monto());
+                sql.update("INSERT INTO simulacion_correos_ticket(pago_id) VALUES(?) ON CONFLICT DO NOTHING",id);
             }else if(resultado==Estado.FAILED){
                 sql.update("UPDATE simulacion_saldos SET reservado=reservado-? WHERE cuenta_id=?",p.monto(),p.cuentaId());
                 movimiento(p.cuentaId(),id,"LIBERACION",p.monto());
@@ -178,5 +179,33 @@ public class SimulacionRepository {
     public record Evidencia(boolean aplicado,long idTx,BigDecimal monto) {}
     public Optional<Evidencia> evidencia(UUID id) {
         return sql.query("SELECT * FROM simulacion_proveedor WHERE pago_id=?",(r,n)->new Evidencia(r.getBoolean("aplicado"),r.getLong("id_tx"),r.getBigDecimal("monto")),id).stream().findFirst();
+    }
+
+    public record Detalle(Pago pago, String cifrado, String upc, java.time.LocalDateTime creado, java.time.LocalDateTime actualizado) {}
+    public Detalle detalle(long usuario, UUID id) {
+        consultar(usuario, id); // Revalida propiedad antes de leer el payload cifrado.
+        return sql.queryForObject("SELECT * FROM simulacion_pagos WHERE id=?", (r,n) -> new Detalle(pago(r),
+            r.getString("payload_cifrado"), r.getString("upc"), r.getTimestamp("creado_en").toLocalDateTime(),
+            r.getTimestamp("actualizado_en").toLocalDateTime()), id);
+    }
+    public Pago recuperar(long usuario, String key) {
+        var ids=sql.query("SELECT p.id FROM simulacion_pagos p JOIN usuarios u ON u.cliente_id=p.cliente_id WHERE u.id=? AND p.idempotencia=?",
+            (r,n)->r.getObject(1,UUID.class),usuario,key);
+        if(ids.isEmpty())throw new SimulacionException(404,"RECURSO_NO_ENCONTRADO");
+        return consultar(usuario,ids.get(0));
+    }
+    public Map<String,Object> historial(long usuario,int page,int size,String estado,java.time.LocalDate desde,java.time.LocalDate hasta) {
+        var args=new ArrayList<Object>();args.add(usuario);
+        String where=" FROM simulacion_pagos p JOIN usuarios u ON u.cliente_id=p.cliente_id WHERE u.id=?";
+        if(estado!=null && !estado.isBlank()) {
+            if("PENDIENTE".equals(estado))where+=" AND p.estado IN ('RESERVED','PROCESSING','UNKNOWN')";
+            else {where+=" AND p.estado=?";args.add(estado);}
+        }
+        if(desde!=null){where+=" AND p.creado_en>=?";args.add(java.sql.Timestamp.valueOf(desde.atStartOfDay()));}
+        if(hasta!=null){where+=" AND p.creado_en<?";args.add(java.sql.Timestamp.valueOf(hasta.plusDays(1).atStartOfDay()));}
+        long total=sql.queryForObject("SELECT count(*)"+where,Long.class,args.toArray());
+        args.add(size);args.add(page*size);
+        var ids=sql.query("SELECT p.id"+where+" ORDER BY p.creado_en DESC,p.id DESC LIMIT ? OFFSET ?",(r,n)->r.getObject(1,UUID.class),args.toArray());
+        return Map.of("ids",ids,"page",page,"size",size,"totalElementos",total,"totalPaginas",(total+size-1)/size);
     }
 }

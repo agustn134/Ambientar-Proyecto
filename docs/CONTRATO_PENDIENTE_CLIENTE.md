@@ -48,3 +48,22 @@ Fecha: 2026-11-28. Se contrastó con `PagoController`, `PagoService`,
 - No hay endpoint de salud. La app usa `GET /catalogos/sexos` (público,
   solo lectura). Ampliación sugerida: `GET /actuator/health` o
   `/salud` público, sin base de datos.
+
+## Captura de datos según la regla del producto
+
+El catálogo local incorpora `reglasCompra` en cada producto: habilitado, destino,
+requiereReferencia, límites de referencia e importes mínimo, máximo y fijo.
+Estos datos provienen de `gestopago.contrato.productos`, no de inferencias por
+nombre, categoría o el código `tipoReferencia`. No contienen credenciales.
+
+La web y Flutter no ofrecen un selector para cambiar el destino: solicitan el
+número para TELEFONO, la referencia del recibo cuando corresponde, o ningún dato
+adicional para un destino fijo. Teléfono y referencia pueden ser requeridos juntos.
+La referencia identifica el recibo/contrato, no una transferencia bancaria.
+
+Un producto activo en el catálogo no implica que tenga una política de compra
+habilitada. Sin política o con datos de catálogo inconsistentes, la compra se
+bloquea antes de prevalidar. El backend sigue revalidando la solicitud completa.
+No se añadieron autorizaciones ni flags para habilitar nuevos productos o pagos.
+El backend actualizado debe desplegarse junto con los clientes; un catálogo de
+una versión anterior sin `reglasCompra` se bloquea de forma conservadora.

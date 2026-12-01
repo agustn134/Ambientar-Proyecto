@@ -23,7 +23,7 @@ public class PagoSimuladoController {
     private final PagoSimuladoService pagos;
     public PagoSimuladoController(PagoSimuladoService pagos){this.pagos=pagos;}
     @GetMapping("/productos")
-    @Operation(summary="Ver los dos productos de prueba; no descarga catálogo externo")
+    @Operation(summary="Ver catálogo disponible para simulación; no descarga catálogo externo")
     public List<Producto> productos(){return pagos.productos();}
     @GetMapping("/cuentas/{cuentaId}/saldo")
     @Operation(summary="Consultar saldo ficticio de tu cuenta")
@@ -51,5 +51,14 @@ public class PagoSimuladoController {
     @PostMapping("/pagos/{id}/conciliar")
     @Operation(summary="Resolver UNKNOWN con el libro del proveedor ficticio",description="Captura si fue aplicado o libera si consta como no aplicado. No reenvía. No usa confirmTx ni certifica el contrato real del proveedor.")
     public Pago conciliar(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id){return pagos.conciliar(usuario(jwt),id);}
+
+    @GetMapping("/pagos/por-clave")
+    public Map<String,Object> recuperar(@AuthenticationPrincipal Jwt jwt,@RequestHeader("Idempotency-Key") String key){return pagos.recuperar(usuario(jwt),key);}
+    @GetMapping("/pagos/historial")
+    public Map<String,Object> historial(@AuthenticationPrincipal Jwt jwt,@RequestParam(defaultValue="0") int page,
+        @RequestParam(defaultValue="10") int size,@RequestParam(required=false) String estado,
+        @RequestParam(required=false) java.time.LocalDate desde,@RequestParam(required=false) java.time.LocalDate hasta){return pagos.historial(usuario(jwt),page,size,estado,desde,hasta);}
+    @GetMapping("/pagos/historial/{id}")
+    public Map<String,Object> detalle(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id){return pagos.detalle(usuario(jwt),id);}
     private long usuario(Jwt jwt){return Long.parseLong(jwt.getSubject());}
 }

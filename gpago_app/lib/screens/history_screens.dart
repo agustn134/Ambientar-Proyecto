@@ -227,7 +227,16 @@ class HistoryView extends StatelessWidget {
                         ),
                       ],
                       const SizedBox(height: 20),
-                      _PaginationBar(controller: ctrl, onLoadPage: onLoadPage),
+                      GpagoPaginationBar(
+                        key: const Key('history_pagination_bar'),
+                        currentPage: ctrl.currentPage,
+                        totalPages: ctrl.totalPaginas,
+                        isLoading: ctrl.isLoading,
+                        semanticsLabel: 'Paginación del historial',
+                        prevButtonKey: const Key('history_prev_page_button'),
+                        nextButtonKey: const Key('history_next_page_button'),
+                        onPageSelected: onLoadPage,
+                      ),
                     ],
                   ],
                 ),
@@ -517,58 +526,6 @@ class _HistoryItemCard extends StatelessWidget {
               },
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PaginationBar extends StatelessWidget {
-  const _PaginationBar({
-    required this.controller,
-    required this.onLoadPage,
-  });
-
-  final HistoryController controller;
-  final Future<void> Function(int page) onLoadPage;
-
-  @override
-  Widget build(BuildContext context) {
-    final totalPagesSafe = controller.totalPaginas > 0
-        ? controller.totalPaginas
-        : 1;
-
-    return Card(
-      key: const Key('history_pagination_bar'),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            OutlinedButton.icon(
-              key: const Key('history_prev_page_button'),
-              onPressed: (!controller.isLoading && controller.hasPreviousPage)
-                  ? () => onLoadPage(controller.currentPage - 1)
-                  : null,
-              icon: const Icon(Icons.chevron_left_rounded),
-              label: const Text('Anterior'),
-            ),
-            Text(
-              'Página ${controller.currentPage + 1} de $totalPagesSafe',
-              style: GpagoTokens.bodyStyle.copyWith(fontWeight: FontWeight.w600),
-            ),
-            OutlinedButton.icon(
-              key: const Key('history_next_page_button'),
-              onPressed: (!controller.isLoading && controller.hasNextPage)
-                  ? () => onLoadPage(controller.currentPage + 1)
-                  : null,
-              icon: const Icon(Icons.chevron_right_rounded),
-              label: const Text('Siguiente'),
-            ),
-          ],
         ),
       ),
     );

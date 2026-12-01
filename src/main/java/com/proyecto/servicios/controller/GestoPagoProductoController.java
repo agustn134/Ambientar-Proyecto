@@ -22,11 +22,12 @@ import java.util.List;
 public class GestoPagoProductoController {
 
     private final GestoPagoProductService productService;
+    private final com.proyecto.servicios.config.GestoPagoContratoProperties contrato;
 
     @PostMapping("/sincronizar")
     @Operation(summary = "Obtener o sincronizar catálogo", description = "Jerarquía de caché: Redis -> PostgreSQL -> API GestoPago. Si no está en Redis busca en BD, y si no está en BD sincroniza desde la API.")
     public ResponseEntity<List<ProductoResponse>> sincronizarCatalogo() {
-        return ResponseEntity.ok(productService.obtenerOSincronizarProductos().stream().map(ProductoResponse::desde).toList());
+        return ResponseEntity.ok(productService.obtenerOSincronizarProductos().stream().map(p -> ProductoResponse.desde(p, contrato)).toList());
     }
 
     @PostMapping("/forzar-sincronizacion")
@@ -44,6 +45,6 @@ public class GestoPagoProductoController {
     @GetMapping
     @Operation(summary = "Listar productos", description = "Obtiene los productos activos guardados en la base de datos local.")
     public ResponseEntity<List<ProductoResponse>> listarProductos() {
-        return ResponseEntity.ok(productService.obtenerProductosGuardados().stream().map(ProductoResponse::desde).toList());
+        return ResponseEntity.ok(productService.obtenerProductosGuardados().stream().map(p -> ProductoResponse.desde(p, contrato)).toList());
     }
 }
