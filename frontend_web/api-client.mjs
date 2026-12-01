@@ -175,6 +175,7 @@ export function normalizarOperacionHistorial(item) {
     idServicio: item?.idServicio,
     servicio: texto(item?.servicio),
     idProducto: item?.idProducto,
+    simulado: item?.simulado === true,
     producto: texto(item?.producto),
     monto: item?.monto,
     estado: String(item?.estado || '').toUpperCase(),
@@ -295,10 +296,22 @@ export class GpagoWebApiClient {
       path: '/cuentas/me',
       accessToken,
     });
-    return Array.isArray(env.datos) ? env.datos : [];
+    const cuentas = Array.isArray(env.datos) ? env.datos : [];
+    if(!this.esSimulacion) return cuentas;
+    return Promise.all(cuentas.map(async c => ({...c,saldo:(await this.consultarSaldoFinanciero({accessToken,cuentaId:c.cuentaId})).contabilizado,simulado:true})));
   }
 
+  get esSimulacion() { return entornoDeBaseUrl(this.baseUrl) === 'simulacion'; }
+
   async consultarCatalogoProductos({ accessToken }) {
+    if (this.esSimulacion) {
+      const env = await this.#requestEnvelope({method:'GET',path:'/api/simulacion/productos',accessToken});
+      return (Array.isArray(env.datos) ? env.datos : []).map(p => ({...p, activo:true, simulado:true,
+        precio:Number(p.minimo) === Number(p.maximo) ? Number(p.minimo) : null,
+        reglasCompra:{habilitado:true,destino:'TELEFONO',requiereReferencia:p.requiereReferencia,
+          referenciaMinima:4,referenciaMaxima:20,montoMinimo:p.minimo,montoMaximo:p.maximo,
+          montoFijo:Number(p.minimo) === Number(p.maximo) ? Number(p.minimo) : null}}));
+    }
     const env = await this.#requestEnvelope({
       method: 'GET',
       path: '/api/gestopago/productos',
@@ -308,6 +321,8 @@ export class GpagoWebApiClient {
   }
 
   async validarPagoLocal({ accessToken, pago }) {
+    // The simulation endpoint validates atomically on creation, not through the real provider contract.
+    if(this.esSimulacion) return {contratoLocalValido:true, simulado:true, validacionDefinitivaAlConfirmar:true};
     const env = await this.#requestEnvelope({
       method: 'POST',
       path: '/api/gestopago/pagos/validar',
@@ -318,6 +333,11 @@ export class GpagoWebApiClient {
   }
 
   async crearPagoIdempotente({ accessToken, idempotencyKey, solicitud }) {
+    if(this.esSimulacion) {
+      const env=await this.#requestEnvelope({method:'POST',path:'/api/simulacion/pagos',accessToken,
+        extraHeaders:{'Idempotency-Key':idempotencyKey},body:{...solicitud,escenario:'EXITO'}});
+      return env.datos;
+    }
     const env = await this.#requestEnvelope({
       method: 'POST',
       path: '/api/gestopago/pagos',
@@ -332,7 +352,12 @@ export class GpagoWebApiClient {
     };
   }
 
+  async procesarPagoSimulado({accessToken,pagoId}) {
+    await this.#requestEnvelope({method:'POST',path:`/api/simulacion/pagos/${encodeURIComponent(pagoId)}/procesar`,accessToken});
+    return this.consultarPago({accessToken,pagoId});
+  }
   async consultarPago({ accessToken, pagoId }) {
+    if(this.esSimulacion) return this.consultarDetalleHistorialPago({accessToken,pagoId});
     const env = await this.#requestEnvelope({
       method: 'GET',
       path: `/api/gestopago/pagos/${encodeURIComponent(pagoId)}`,
@@ -348,7 +373,7 @@ export class GpagoWebApiClient {
   async conciliarPago({ accessToken, pagoId }) {
     const env = await this.#requestEnvelope({
       method: 'POST',
-      path: `/api/gestopago/pagos/${encodeURIComponent(pagoId)}/conciliar`,
+      path: `${this.esSimulacion ? '/api/simulacion' : '/api/gestopago'}/pagos/${encodeURIComponent(pagoId)}/conciliar`,
       accessToken,
     });
     return {
@@ -361,7 +386,7 @@ export class GpagoWebApiClient {
   async consultarSaldoFinanciero({ accessToken, cuentaId }) {
     const env = await this.#requestEnvelope({
       method: 'GET',
-      path: `/api/gestopago/cuentas/${encodeURIComponent(cuentaId)}/saldo`,
+      path: `${this.esSimulacion ? '/api/simulacion' : '/api/gestopago'}/cuentas/${encodeURIComponent(cuentaId)}/saldo`,
       accessToken,
     });
     return env.datos;
@@ -378,7 +403,7 @@ export class GpagoWebApiClient {
     if (hasta) query.set('hasta', String(hasta));
     const env = await this.#requestEnvelope({
       method: 'GET',
-      path: `/api/gestopago/pagos/historial?${query.toString()}`,
+      path: `${this.esSimulacion ? '/api/simulacion' : '/api/gestopago'}/pagos/historial?${query.toString()}`,
       accessToken,
     });
     const payload = env.datos || {};
@@ -395,7 +420,7 @@ export class GpagoWebApiClient {
   async consultarDetalleHistorialPago({ accessToken, pagoId }) {
     const env = await this.#requestEnvelope({
       method: 'GET',
-      path: `/api/gestopago/pagos/historial/${encodeURIComponent(pagoId)}`,
+      path: `${this.esSimulacion ? '/api/simulacion' : '/api/gestopago'}/pagos/historial/${encodeURIComponent(pagoId)}`,
       accessToken,
     });
     if (!env.datos || typeof env.datos !== 'object') {
@@ -412,7 +437,7 @@ export class GpagoWebApiClient {
   async consultarPagoPorClave({ accessToken, idempotencyKey }) {
     const env = await this.#requestEnvelope({
       method: 'GET',
-      path: '/api/gestopago/pagos/por-clave',
+      path: this.esSimulacion ? '/api/simulacion/pagos/por-clave' : '/api/gestopago/pagos/por-clave',
       accessToken,
       extraHeaders: { 'Idempotency-Key': idempotencyKey },
     });

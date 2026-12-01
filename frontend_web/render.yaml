@@ -13,4 +13,4 @@ services:
     envVars:
       # 'principal' (predeterminado) o 'simulacion'. Lo lee server.mjs; no es una variable del navegador.
       - key: GPAGO_ENTORNO
-        value: principal
+        value: simulacion

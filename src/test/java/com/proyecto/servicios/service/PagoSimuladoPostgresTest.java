@@ -51,10 +51,10 @@ class PagoSimuladoPostgresTest {
         cuenta=cuenta(cliente,"00000000000000000001");otraCuenta=cuenta(cliente,"00000000000000000002");ajena=cuenta(otro,"00000000000000000003");
     }
     PagoSimuladoService servicio(SimulacionRepository repository,ProveedorSimulado proveedor){
-        return new PagoSimuladoService(repository,proveedor,new ObjectMapper(),validation.getValidator(),storage);
+        return new PagoSimuladoService(repository,org.mockito.Mockito.mock(com.proyecto.servicios.repositorys.gestopago.GestoPagoProductoRepository.class),proveedor,new ObjectMapper(),validation.getValidator(),storage);
     }
     @BeforeEach void clear(){
-        for(var table:List.of("simulacion_proveedor","simulacion_eventos","simulacion_movimientos","simulacion_outbox","simulacion_pagos","simulacion_saldos"))sql.update("DELETE FROM "+table);
+        for(var table:List.of("simulacion_correos_ticket","simulacion_proveedor","simulacion_eventos","simulacion_movimientos","simulacion_outbox","simulacion_pagos","simulacion_saldos"))sql.update("DELETE FROM "+table);
         sql.update("UPDATE cuentas SET estatus='ACTIVA'");sql.update("UPDATE usuarios SET activo=true");sql.update("UPDATE clientes SET estatus='ACTIVO'");
     }
     @AfterAll void stop(){

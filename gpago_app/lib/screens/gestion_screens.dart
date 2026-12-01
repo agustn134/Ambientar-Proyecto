@@ -5,6 +5,7 @@ import '../controllers/purchase_controller.dart' show generateUuidV4Key;
 import '../controllers/registro_controller.dart';
 import '../services/gpago_api_client.dart';
 import '../models/auth_models.dart' show GpagoApiException;
+import '../widgets/gpago_widgets.dart';
 import 'registro_screens.dart';
 
 const _permisos = {
@@ -208,23 +209,12 @@ class _GestionScreenState extends State<GestionScreen> {
                   ),
                 ),
               if (c.totalPaginas > 0)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    TextButton(
-                      onPressed: !c.busy && c.page > 0
-                          ? () => c.buscar(pagina: c.page - 1)
-                          : null,
-                      child: const Text('Anterior'),
-                    ),
-                    Text('${c.page + 1} de ${c.totalPaginas}'),
-                    TextButton(
-                      onPressed: !c.busy && c.page + 1 < c.totalPaginas
-                          ? () => c.buscar(pagina: c.page + 1)
-                          : null,
-                      child: const Text('Siguiente'),
-                    ),
-                  ],
+                GpagoPaginationBar(
+                  currentPage: c.page,
+                  totalPages: c.totalPaginas,
+                  isLoading: c.busy,
+                  semanticsLabel: 'Paginación de clientes',
+                  onPageSelected: (p) => c.buscar(pagina: p),
                 ),
             ] else ...[
               TextButton(
@@ -468,21 +458,14 @@ class _HistorialClienteScreenState extends State<HistorialClienteScreen> {
                 trailing: Text('\$${item['monto']} MXN'),
               ),
             ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              TextButton(
-                onPressed: !c.busy && page > 0 ? () => cargar(page - 1) : null,
-                child: const Text('Anterior'),
-              ),
-              TextButton(
-                onPressed: !c.busy && page + 1 < total
-                    ? () => cargar(page + 1)
-                    : null,
-                child: const Text('Siguiente'),
-              ),
-            ],
-          ),
+          if (total > 0)
+            GpagoPaginationBar(
+              currentPage: page,
+              totalPages: total,
+              isLoading: c.busy,
+              semanticsLabel: 'Paginación de historial',
+              onPageSelected: cargar,
+            ),
         ],
       ),
     ),

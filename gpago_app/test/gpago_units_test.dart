@@ -16,6 +16,7 @@ import 'package:gpago_app/services/session_storage.dart';
 import 'package:gpago_app/theme/gpago_theme.dart';
 import 'package:gpago_app/validation/gpago_validators.dart';
 import 'package:gpago_app/widgets/gpago_service_visual.dart';
+import 'package:gpago_app/widgets/gpago_widgets.dart';
 
 class _StubTransport implements GpagoHttpTransport {
   _StubTransport(this.respond);
@@ -124,6 +125,7 @@ ProductoCatalogoDto _producto({String tipoFront = '4', double? precio = 150}) =>
       fechaCreacion: null,
       fechaActualizacion: null,
       activo: true,
+      reglasCompra: {'habilitado': true, 'destino': tipoFront == '4' ? 'REFERENCIA' : 'TELEFONO', 'montoFijo': precio},
     );
 
 PurchaseController _compra(
@@ -179,6 +181,17 @@ Future<void> _hastaIncierto(PurchaseController c) async {
 }
 
 void main() {
+  test('Compra sin política del servidor se bloquea antes de llamar a la red', () async {
+    final t = _Router((m, p, h) => _rutaBase(m, p));
+    final c = _compra(t, producto: ProductoCatalogoDto.fromJson({
+      'id': 1, 'idProducto': 225, 'idServicio': 78, 'activo': true, 'precio': 150,
+    }));
+    expect(c.compraHabilitada, false);
+    await c.prevalidarYRevisar(montoRaw: '150', destinoRaw: '5512345678');
+    expect(c.localValidationError, contains('regla de compra'));
+    c.dispose();
+  });
+
   group('GpagoMoney (centavos enteros)', () {
     test('acepta formas válidas', () {
       expect(GpagoMoney.tryParse('150')?.centavos, 15000);
@@ -398,6 +411,7 @@ void main() {
         idServicio: 80,
         servicio: 'Telefonía',
         producto: 'Recarga',
+        reglasCompra: {'habilitado': true, 'destino': 'TELEFONO'},
         idCatTipoServicio: 2,
         tipoFront: '1',
         hasDigitoVerificador: false,
@@ -768,6 +782,47 @@ void main() {
           ),
         ),
       );
+    });
+  });
+
+  group('GpagoPaginationBar', () {
+    test('buildItems genera ventana compacta con elipsis', () {
+      expect(GpagoPaginationBar.buildItems(0, 25), [0, 1, null, 24]);
+      expect(GpagoPaginationBar.buildItems(10, 25), [0, null, 9, 10, 11, null, 24]);
+      expect(GpagoPaginationBar.buildItems(24, 25), [0, null, 23, 24]);
+    });
+
+    testWidgets('muestra página activa, elipsis y no desborda a 320px y 1.6x', (tester) async {
+      tester.view.devicePixelRatio = 1.0;
+      tester.view.physicalSize = const Size(320, 640);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      int? selected;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: GpagoTokens.lightTheme(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.6)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: GpagoPaginationBar(
+              currentPage: 0,
+              totalPages: 12,
+              onPageSelected: (p) => selected = p,
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Anterior'), findsOneWidget);
+      expect(find.text('Siguiente'), findsOneWidget);
+      expect(find.text('…'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('2'));
+      expect(selected, 1);
     });
   });
 }

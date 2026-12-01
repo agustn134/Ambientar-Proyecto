@@ -17,6 +17,7 @@ class ProductoCatalogoDto {
     required this.fechaCreacion,
     required this.fechaActualizacion,
     required this.activo,
+    this.reglasCompra,
   });
 
   final int id;
@@ -34,6 +35,7 @@ class ProductoCatalogoDto {
   final DateTime? fechaCreacion;
   final DateTime? fechaActualizacion;
   final bool activo;
+  final Map<String, dynamic>? reglasCompra;
 
   bool get estaDisponible => activo && idProducto > 0;
 
@@ -69,6 +71,9 @@ class ProductoCatalogoDto {
           ? DateTime.tryParse(json['fechaActualizacion'].toString())
           : null,
       activo: json['activo'] == true,
+      reglasCompra: json['reglasCompra'] is Map
+          ? Map<String, dynamic>.from(json['reglasCompra'] as Map)
+          : null,
     );
   }
 }

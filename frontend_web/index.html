@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#005BE2" />
   <meta name="description"
     content="GPago Web y PWA para pagos de servicios en línea con código de verificación y sesión única." />
-  <meta name="gpago-entorno" content="principal" />
+  <meta name="gpago-entorno" content="simulacion" />
   <title>GPago · Pagos de Servicios</title>
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
@@ -24,8 +24,18 @@
         <span class="brand-mark" aria-hidden="true">G</span>
         <span class="brand-name">GPago</span>
       </a>
+      <nav class="landing-section-nav" aria-label="Conoce GPago">
+        <a href="/#funciones">Funciones</a>
+        <a href="/#como-funciona">Cómo funciona</a>
+        <a href="/#seguridad">Seguridad</a>
+        <a href="/#ayuda">Ayuda</a>
+      </nav>
       <div class="header-actions" id="header-actions">
         <span id="env-pill" class="env-pill env-pill-principal hidden"></span>
+        <nav class="header-public-links hidden" id="header-public-links" aria-label="Acceso público">
+          <a class="btn btn-text" href="/login" data-route>Iniciar sesión</a>
+          <a class="btn btn-primary" href="/crear-cuenta" data-route>Crear cuenta</a>
+        </nav>
         <button id="pwa-install-btn" type="button" class="btn btn-secondary hidden">Instalar app</button>
         <button id="header-logout-btn" type="button" class="btn btn-text hidden">Cerrar sesión</button>
       </div>
@@ -67,10 +77,16 @@
   <div id="toast-region" class="toast-region" role="region" aria-label="Notificaciones" aria-live="polite" aria-atomic="false"></div>
 
   <footer class="app-footer">
-    <div class="container">
+    <div class="container footer-inner">
       <p class="help-text">
-        GPago · Tus servicios y recargas, en un solo lugar.
+        GPago · Más claridad para tus servicios y recargas.
       </p>
+      <ul class="footer-links" aria-label="Enlaces del pie de página">
+        <li><a href="/" data-route>Inicio</a></li>
+        <li><a href="/login" data-route>Iniciar sesión</a></li>
+        <li><a href="/crear-cuenta" data-route>Crear cuenta</a></li>
+        <li><a href="/restablecer" data-route>Recuperar contraseña</a></li>
+      </ul>
     </div>
   </footer>
 

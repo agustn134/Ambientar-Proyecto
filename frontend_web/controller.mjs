@@ -1,3 +1,4 @@
+import { reglasCompra } from './purchase-rules.mjs';
 import {
   DEFAULT_PUBLIC_API_BASE_URL,
   GpagoWebApiClient,
@@ -53,6 +54,8 @@ export class GpagoWebController {
       error: null,
       productos: [],
       searchQuery: '',
+      page: 0,
+      pageSize: 12,
       selectedCategoryId: null,
       filterAll: true,
       selectedProduct: null,
@@ -239,6 +242,8 @@ export class GpagoWebController {
       error: null,
       productos: [],
       searchQuery: '',
+      page: 0,
+      pageSize: 12,
       selectedCategoryId: null,
       filterAll: true,
       selectedProduct: null,
@@ -579,6 +584,7 @@ export class GpagoWebController {
   // ---- Enrutamiento (la vista sincroniza la URL con esto) ----
   /** Ruta lógica que corresponde al estado actual. */
   get rutaActual() {
+    if (this.stage === 'landing') return { name: 'landing', params: {} };
     if (this.stage === 'reset') return { name: 'restablecimiento', params: {} };
     switch (this.stage) {
       case 'otp': return { name: 'otp', params: {} };
@@ -611,8 +617,14 @@ export class GpagoWebController {
       this.recuperacion = {correo:'',token:'',password:'',confirmar:'',busy:false,mensaje:'',error:''};
     }
     if (this.stage !== 'home') {
+      if (name === 'landing') {
+        if (this.stage === 'register') this.salirDeRegistro();
+        this.stage = 'landing';
+        this.#notify();
+        return;
+      }
       if (name === 'restablecimiento') { this.stage = 'reset'; this.#notify(); return; }
-      if (name === 'login' && this.stage === 'reset') {
+      if (name === 'login' && (this.stage === 'reset' || this.stage === 'landing')) {
         this.recuperacion = { correo: '', token: '', password: '', confirmar: '', busy: false, mensaje: '', error: '' };
         this.stage = 'login'; this.#notify(); return;
       }
@@ -687,18 +699,33 @@ export class GpagoWebController {
     });
   }
 
+  get catalogTotalPaginas() { return Math.ceil(this.catalogFiltrados.length / this.catalog.pageSize); }
+  get catalogPaginaActual() { return Math.min(this.catalog.page || 0, Math.max(0, this.catalogTotalPaginas - 1)); }
+  get catalogPaginaProductos() {
+    const inicio = this.catalogPaginaActual * this.catalog.pageSize;
+    return this.catalogFiltrados.slice(inicio, inicio + this.catalog.pageSize);
+  }
+  cambiarPaginaCatalogo(page) {
+    if (this.catalog.isLoading || !Number.isInteger(page) || page < 0 || page >= this.catalogTotalPaginas) return;
+    this.catalog.page = page;
+    this.#notify();
+  }
+
   actualizarBusquedaCatalogo(q) {
     this.catalog.searchQuery = String(q || '');
+    this.catalog.page = 0;
     this.#notify();
   }
 
   seleccionarCategoriaCatalogo(catId) {
+    this.catalog.page = 0;
     this.catalog.filterAll = false;
     this.catalog.selectedCategoryId = catId;
     this.#notify();
   }
 
   seleccionarTodasCategoriasCatalogo() {
+    this.catalog.page = 0;
     this.catalog.filterAll = true;
     this.catalog.selectedCategoryId = null;
     this.#notify();
@@ -735,7 +762,6 @@ export class GpagoWebController {
 
   async cargarCatalogo() {
     if (this.catalog.isLoading || !this.#requireOnline('consultar el catálogo')) return;
-    if (this.#bloquearSiSimulacion('Consultar el catálogo')) return;
     if (!(await this.verificarVigenciaLocal())) return;
     this.catalog.isLoading = true;
     this.catalog.error = null;
@@ -743,6 +769,7 @@ export class GpagoWebController {
     try {
       const items = await this.api.consultarCatalogoProductos({ accessToken: this.session.accessToken });
       this.catalog.productos = items;
+      this.catalog.page = 0;
       this.catalog.hasLoaded = true;
     } catch (err) {
       if (await this.#handleApiError(err, 'No pudimos cargar los servicios')) return;
@@ -763,7 +790,6 @@ export class GpagoWebController {
   }
 
   async iniciarCompra(producto) {
-    if (this.#bloquearSiSimulacion('Pagar un servicio')) return;
     if (!(await this.verificarVigenciaLocal())) return;
     if (!producto || !producto.activo) return;
     const activa = this.cuentas.find((c) => c.cuentaId > 0 && String(c.estatus).toUpperCase() === 'ACTIVA');
@@ -825,7 +851,7 @@ export class GpagoWebController {
     return this.cargarSaldoCompra();
   }
 
-  async prevalidarYRevisar({ montoRaw, destinoModo, destinoRaw }) {
+  async prevalidarYRevisar({ montoRaw, telefonoRaw, referenciaRaw, destinoRaw }) {
     if (this.purchase.isSubmitting || !this.#requireOnline('prevalidar el pago')) return;
     if (!(await this.verificarVigenciaLocal())) return;
     const cuenta = this.cuentaActivaCompra;
@@ -841,24 +867,14 @@ export class GpagoWebController {
       this.#notify();
       return;
     }
-    const cleanDest = String(destinoRaw ?? '').trim();
-    let telefono = null;
-    let referencia = null;
-    if (destinoModo === 'telefono') {
-      if (!/^\d{10}$/.test(cleanDest)) {
-        this.purchase.localValidationError = 'El teléfono debe contener exactamente 10 dígitos numéricos.';
-        this.#notify();
-        return;
-      }
-      telefono = cleanDest;
-    } else if (destinoModo === 'referencia') {
-      if (!cleanDest) {
-        this.purchase.localValidationError = 'Ingresa la referencia requerida para validar en servidor.';
-        this.#notify();
-        return;
-      }
-      referencia = cleanDest;
-    }
+    const reglas = reglasCompra(p);
+    const fail = (message) => { this.purchase.localValidationError = message; this.#notify(); };
+    if (!reglas.habilitado) { fail('Este producto todavía no tiene una regla de compra habilitada.'); return; }
+    const telefono = reglas.telefono ? String(telefonoRaw ?? destinoRaw ?? '').trim() : null;
+    const referencia = reglas.referencia ? String(referenciaRaw ?? (!reglas.telefono ? destinoRaw : '') ?? '').trim() : null;
+    if (reglas.telefono && !/^\d{10}$/.test(telefono)) { fail('El teléfono debe contener exactamente 10 dígitos numéricos.'); return; }
+    if (reglas.referencia && (!/^[A-Za-z0-9]+$/.test(referencia) || referencia.length < (reglas.referenciaMinima ?? 1) || referencia.length > (reglas.referenciaMaxima ?? 100))) { fail('Revisa la referencia de tu recibo: su formato o longitud no corresponde al servicio.'); return; }
+    if ((reglas.montoFijo != null && Number(cleanMonto) !== Number(reglas.montoFijo)) || Number(cleanMonto) < Number(reglas.montoMinimo) || Number(cleanMonto) > Number(reglas.montoMaximo)) { fail('El importe no corresponde al permitido para este producto.'); return; }
 
     const pagoReq = {
       idServicio: p.idServicio,
@@ -913,17 +929,21 @@ export class GpagoWebController {
     ) {
       return;
     }
-    if (!(await this.verificarVigenciaLocal())) return;
+    if (!(await this.verificarVigenciaLocal()) || this.purchase.isSubmitting) return;
     this.purchase.isSubmitting = true;
     this.purchase.error = null;
     this.purchase.noRegistrada = false;
     this.#notify();
     try {
-      const op = await this.api.crearPagoIdempotente({
+      let op = await this.api.crearPagoIdempotente({
         accessToken: this.session.accessToken,
         idempotencyKey: this.purchase.idempotencyKey,
         solicitud: this.purchase.solicitudConfirmada,
       });
+      if(this.esSimulacion && op?.id) {
+        this.purchase.operacion = op; // Keep the persistent ID even if processing loses its response.
+        op = await this.api.procesarPagoSimulado({accessToken:this.session.accessToken,pagoId:op.id});
+      }
       await this.#aplicarEstadoOperacion(op);
     } catch (err) {
       if (await this.#handleApiError(err, 'No pudimos confirmar tu pago')) return;
@@ -1061,7 +1081,6 @@ export class GpagoWebController {
   // ---- M4 Historial ----
   async cargarHistorial(page = 0) {
     if (this.history.isLoading || page < 0 || !this.#requireOnline('consultar el historial')) return;
-    if (this.#bloquearSiSimulacion('Consultar el historial')) return;
     if (!(await this.verificarVigenciaLocal())) return;
     this.history.isLoading = true;
     this.history.error = null;
@@ -1111,7 +1130,6 @@ export class GpagoWebController {
     const initial = this.history.items.find((i) => i.id === pagoId) || (this.history.selectedDetail?.id === pagoId ? this.history.selectedDetail : null);
     if (modal && !initial) return;
     if (!(await this.verificarVigenciaLocal())) return;
-    if (this.#bloquearSiSimulacion('Consultar un comprobante')) return;
     this.history.selectedDetail = initial;
     this.history.detailError = null;
     this.history.isLoadingDetail = true;
