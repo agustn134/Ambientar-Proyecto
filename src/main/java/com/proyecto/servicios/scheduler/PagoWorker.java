@@ -70,7 +70,7 @@ public class PagoWorker {
                 if(r.state()==GestoPagoOutcomeParser.State.CONFIRMED)resultado=Estado.CAPTURED;
             }
         } catch(RuntimeException ex) { /* Timeout/desconexión: UNKNOWN conserva la reserva. */ }
-        if(codigo!=null && !codigo.matches("[0-9]{2}"))codigo=null;
+        if(codigo!=null && !codigo.matches("(?:[0-9]{2}|-1)"))codigo=null;
         repo.finalizar(tarea,resultado,codigo,idTx,evidencia);
         log.info("pago.integracion.fin folio={} tipo={} resultado={} codigoProveedor={} folioProveedor={} duracionMs={}",
                 id,tarea.confirmar()?"CONFIRM":"SEND",resultado,codigo,idTx,(System.nanoTime()-inicio)/1_000_000);

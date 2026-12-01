@@ -692,85 +692,29 @@ void main() {
     });
   });
 
-  group('Logo.dev: clave, mapeo verificado y fallback', () {
-    tearDown(GpagoServiceLogos.restablecerPruebas);
-
-    test('sin clave, clave secreta o sin correspondencia: no hay URL', () {
-      GpagoServiceLogos.configurarParaPruebas(dominios: {78: 'ejemplo.mx'});
-      expect(GpagoServiceLogos.urlDe(78, px: 88), isNull); // sin clave
-      expect(GpagoServiceLogos.integracionActiva, isFalse);
-
-      GpagoServiceLogos.configurarParaPruebas(
-        clave: 'sk_secreta_12345678',
-        dominios: {78: 'ejemplo.mx'},
-      );
-      expect(GpagoServiceLogos.clavePublicable, isNull); // sk_ rechazada
-      expect(GpagoServiceLogos.urlDe(78, px: 88), isNull);
-
-      GpagoServiceLogos.configurarParaPruebas(
-        clave: 'pk_publicable_12345678',
-        dominios: {78: 'ejemplo.mx'},
-      );
-      expect(GpagoServiceLogos.urlDe(99, px: 88), isNull); // sin mapeo
-      expect(GpagoServiceLogos.urlDe(null, px: 88), isNull);
+  group('Logos oficiales de GestoPago',(){
+    test('IDs ausentes o no positivos usan respaldo',(){
+      expect(GpagoServiceLogos.urlDe(null,px:88),isNull);
+      expect(GpagoServiceLogos.urlDe(0,px:88),isNull);
+      expect(GpagoServiceLogos.urlDe(-1,px:88),isNull);
     });
-
-    test('con clave pk_ y dominio verificado arma el endpoint de imágenes', () {
-      GpagoServiceLogos.configurarParaPruebas(
-        clave: 'pk_publicable_12345678',
-        dominios: {78: 'ejemplo.mx', 79: 'No Valido!'},
-      );
-      final url = GpagoServiceLogos.urlDe(78, px: 88)!;
-      expect(url.host, 'img.logo.dev');
-      expect(url.path, '/ejemplo.mx');
-      expect(url.queryParameters['token'], 'pk_publicable_12345678');
-      expect(url.queryParameters['fallback'], '404');
-      expect(url.scheme, 'https');
-      expect(GpagoServiceLogos.urlDe(79, px: 88), isNull); // dominio inválido
+    test('Construye el GET documentado sin secretos',(){
+      final url=GpagoServiceLogos.urlDe(79,px:88)!;
+      expect(url.scheme,'https');expect(url.host,'gestopago.portalventas.net');
+      expect(url.path,'/sistema/images/gestopago/servicios/79.png');expect(url.query,isEmpty);
     });
-
-    test('el mapeo real no trae dominios sin verificar', () {
-      expect(GpagoServiceLogos.dominioPorIdServicio, isEmpty);
+    test('No necesita un mapeo de empresas ni clave de otra API',(){
+      expect(GpagoServiceLogos.integracionActiva,isTrue);
+      expect(GpagoServiceLogos.urlDe(123,px:88),isNotNull);
     });
-
-    testWidgets('si la imagen falla, se muestra el respaldo y la atribución aparece solo con clave', (
-      tester,
-    ) async {
-      GpagoServiceLogos.configurarParaPruebas(
-        clave: 'pk_publicable_12345678',
-        dominios: {78: 'ejemplo.mx'},
-      );
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(
-            body: Column(
-              children: [
-                GpagoServiceVisual(
-                  idServicio: 78,
-                  idCatTipoServicio: 13,
-                  nombre: 'Oui Móvil',
-                ),
-                GpagoLogoAttribution(),
-              ],
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.add_card_rounded), findsOneWidget);
-      expect(find.byKey(const Key('logo_attribution')), findsOneWidget);
-      expect(tester.takeException(), isNull);
-
-      GpagoServiceLogos.configurarParaPruebas(); // sin clave
-      await tester.pumpWidget(
-        const MaterialApp(
-          home: Scaffold(body: GpagoLogoAttribution()),
-        ),
-      );
-      expect(find.byKey(const Key('logo_attribution')), findsNothing);
+    testWidgets('Si la imagen falla se muestra el respaldo sin desbordamientos',(tester)async{
+      await tester.pumpWidget(const MaterialApp(home:Scaffold(body:Column(children:[
+        GpagoServiceVisual(idServicio:79,idCatTipoServicio:15,nombre:'Agua'),GpagoLogoAttribution(),
+      ]))));
+      await tester.pumpAndSettle();expect(find.byIcon(Icons.water_drop_rounded),findsOneWidget);
+      expect(find.byKey(const Key('logo_attribution')),findsOneWidget);expect(tester.takeException(),isNull);
     });
   });
-
   group('GpagoApiClient: manejo centralizado de excepciones', () {
     test('mapea SocketException, HttpException, TlsException y TimeoutException', () async {
       final casos = <(Exception, String)>[

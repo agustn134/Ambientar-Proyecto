@@ -924,7 +924,7 @@ class _ResultStep extends StatelessWidget {
     final key = controller.idempotencyKey;
     final solicitud = controller.solicitudConfirmada;
 
-    return switch (kind) {
+    final contenido = switch (kind) {
       PurchaseOutcomeKind.captured when op != null => _CapturedReceiptCard(
         operacion: op,
         producto: controller.producto,
@@ -956,6 +956,10 @@ class _ResultStep extends StatelessWidget {
         onClose: onClose,
       ),
     };
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      if(op?.codigoProveedor == '-1') const Padding(padding:EdgeInsets.only(bottom:12),child:Text('GestoPago respondió con el código -1. El pago no está confirmado. Consulta su estado antes de volver a pagar.')),
+      contenido,
+    ]);
   }
 }
 

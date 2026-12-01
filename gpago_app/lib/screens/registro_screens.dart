@@ -1,5 +1,7 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
+
 import '../controllers/registro_controller.dart';
 import '../models/gpago_error_info.dart';
 import '../models/registro_models.dart';
@@ -9,12 +11,16 @@ import '../validation/registro_validators.dart';
 import '../widgets/gpago_form_fields.dart';
 
 const List<String> _titulosPaso = [
-  'Datos personales',
-  'Contacto y domicilio',
-  'Información laboral y seguridad',
+  'Nombres',
+  'Nacimiento y nacionalidad',
+  'CURP y RFC',
+  'Domicilio',
+  'Contacto',
+  'Ocupación',
+  'Seguridad y revisión',
 ];
 
-/// Formulario de "Crear cuenta" en tres pasos. Al terminar con éxito se
+/// Formulario de "Crear cuenta" en siete pasos. Al terminar con éxito se
 /// cierra devolviendo un [RegistroExitoso] para que el login lo confirme.
 class RegistroScreen extends StatefulWidget {
   const RegistroScreen({super.key, this.apiClient, this.controller})
@@ -40,7 +46,8 @@ class _RegistroScreenState extends State<RegistroScreen> {
   void initState() {
     super.initState();
     _poseeControlador = widget.controller == null;
-    _ctrl = widget.controller ?? RegistroController(apiClient: widget.apiClient!);
+    _ctrl =
+        widget.controller ?? RegistroController(apiClient: widget.apiClient!);
     _ctrl.addListener(_alCambiarControlador);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _ctrl.cargarCatalogos();
@@ -101,8 +108,8 @@ class _RegistroScreenState extends State<RegistroScreen> {
     });
   }
 
-  void _continuar() {
-    final invalido = _ctrl.siguiente();
+  Future<void> _continuar() async {
+    final invalido = await _ctrl.avanzar();
     if (invalido != null) {
       _enfocar(invalido);
     } else {
@@ -184,7 +191,12 @@ class _RegistroScreenState extends State<RegistroScreen> {
                 icon: const Icon(Icons.close_rounded),
                 onPressed: _pedirSalida,
               ),
-              title: Semantics(header: true, child: Text(_ctrl.esEdicion ? 'Editar cliente' : 'Crear cuenta')),
+              title: Semantics(
+                header: true,
+                child: Text(
+                  _ctrl.esEdicion ? 'Editar cliente' : 'Crear cuenta',
+                ),
+              ),
             ),
             body: SafeArea(
               child: SingleChildScrollView(
@@ -216,7 +228,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
                           _Botones(
                             edicion: _ctrl.esEdicion,
                             paso: _ctrl.paso,
-                            enviando: _ctrl.enviando,
+                            enviando: _ctrl.enviando || _ctrl.verificandoCorreo,
                             onContinuar: _continuar,
                             onEnviar: _enviar,
                             onAtras: _atras,
@@ -237,8 +249,12 @@ class _RegistroScreenState extends State<RegistroScreen> {
 
   List<Widget> _contenidoDelPaso() => switch (_ctrl.paso) {
     0 => _pasoDatosPersonales(),
-    1 => _pasoContactoYDomicilio(),
-    _ => _pasoLaboralYSeguridad(),
+    1 => _pasoNacimiento(),
+    2 => _pasoIdentificadores(),
+    3 => _pasoContactoYDomicilio(),
+    4 => _pasoContacto(),
+    5 => _pasoLaboralYSeguridad(),
+    _ => _pasoSeguridad(),
   };
 
   // ── Paso 1: datos personales ───────────────────────────────────────────
@@ -268,6 +284,8 @@ class _RegistroScreenState extends State<RegistroScreen> {
       'Apellido materno',
       capitalizacion: TextCapitalization.words,
     ),
+  ];
+  List<Widget> _pasoNacimiento() => [
     _texto(
       RegistroCampo.fechaNacimiento,
       'Fecha de nacimiento',
@@ -285,6 +303,26 @@ class _RegistroScreenState extends State<RegistroScreen> {
         onPressed: _elegirFecha,
       ),
     ),
+    _lista(RegistroCampo.sexoId, CatalogoRegistro.sexos, 'Sexo'),
+    _lista(
+      RegistroCampo.estadoNacimiento,
+      CatalogoRegistro.entidadesNacimiento,
+      'Entidad de nacimiento',
+    ),
+    _lista(
+      RegistroCampo.nacionalidadId,
+      CatalogoRegistro.nacionalidades,
+      'Nacionalidad',
+    ),
+    _lista(
+      RegistroCampo.estadoCivilId,
+      CatalogoRegistro.estadosCiviles,
+      'Estado civil',
+    ),
+  ];
+
+  List<Widget> _pasoIdentificadores() => [
+    Text(_ctrl.ayudaIdentificadores),
     _texto(
       RegistroCampo.curp,
       'CURP',
@@ -299,19 +337,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
       capitalizacion: TextCapitalization.characters,
       ayuda: '12 o 13 caracteres, con homoclave.',
     ),
-    _lista(RegistroCampo.sexoId, CatalogoRegistro.sexos, 'Sexo'),
-    _lista(
-      RegistroCampo.nacionalidadId,
-      CatalogoRegistro.nacionalidades,
-      'Nacionalidad',
-    ),
-    _lista(
-      RegistroCampo.estadoCivilId,
-      CatalogoRegistro.estadosCiviles,
-      'Estado civil',
-    ),
   ];
-
   Future<void> _elegirFecha() async {
     final hoy = DateTime.now();
     final actual = RegistroValidators.parseFecha(
@@ -345,34 +371,11 @@ class _RegistroScreenState extends State<RegistroScreen> {
       if (a.id == idActual) valor = a;
     }
     final cpValido =
-        RegistroValidators.codigoPostal(_ctrl.valor(RegistroCampo.codigoPostal)) ==
+        RegistroValidators.codigoPostal(
+          _ctrl.valor(RegistroCampo.codigoPostal),
+        ) ==
         null;
     return [
-      const _EncabezadoSeccion('Datos de contacto'),
-      _texto(
-        RegistroCampo.correoElectronico,
-        'Correo electrónico',
-        hint: 'nombre@correo.com',
-        teclado: TextInputType.emailAddress,
-        ayuda: 'Con él iniciarás sesión. Máximo 100 caracteres.',
-        autofill: const [AutofillHints.email],
-      ),
-      _texto(
-        RegistroCampo.telefonoMovil,
-        'Teléfono móvil',
-        hint: '10 dígitos',
-        teclado: TextInputType.phone,
-        ayuda: '10 dígitos, sin espacios ni guiones.',
-        autofill: const [AutofillHints.telephoneNumber],
-      ),
-      _texto(
-        RegistroCampo.telefonoAlternativo,
-        'Teléfono alternativo',
-        hint: '10 dígitos',
-        teclado: TextInputType.phone,
-        ayuda: '10 dígitos, sin espacios ni guiones.',
-      ),
-      const SizedBox(height: 4),
       const _EncabezadoSeccion('Domicilio'),
       _lista(RegistroCampo.paisId, CatalogoRegistro.paises, 'País'),
       _texto(
@@ -427,6 +430,26 @@ class _RegistroScreenState extends State<RegistroScreen> {
     ];
   }
 
+  List<Widget> _pasoContacto() => [
+    _texto(
+      RegistroCampo.correoElectronico,
+      'Correo electrónico',
+      teclado: TextInputType.emailAddress,
+      ayuda: 'Verificamos que no esté registrado.',
+    ),
+    if (_ctrl.verificandoCorreo) const LinearProgressIndicator(),
+    _texto(
+      RegistroCampo.telefonoMovil,
+      'Teléfono móvil',
+      teclado: TextInputType.phone,
+      ayuda: '10 dígitos, sin espacios.',
+    ),
+    _texto(
+      RegistroCampo.telefonoAlternativo,
+      'Teléfono alternativo',
+      teclado: TextInputType.phone,
+    ),
+  ];
   // ── Paso 3: información laboral y seguridad ────────────────────────────
 
   List<Widget> _pasoLaboralYSeguridad() => [
@@ -448,41 +471,42 @@ class _RegistroScreenState extends State<RegistroScreen> {
       teclado: const TextInputType.numberWithOptions(decimal: true),
       ayuda: 'Solo números, hasta 2 decimales. Ej. 12500.50',
     ),
-    const SizedBox(height: 4),
+  ];
+  List<Widget> _pasoSeguridad() => [
     if (!_ctrl.esEdicion) ...[
-    const _EncabezadoSeccion('Seguridad de tu cuenta'),
-    Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: GpagoPasswordField(
-        key: const Key('registro_password_field'),
-        etiqueta: 'Contraseña',
-        hint: 'Mínimo 8 caracteres',
-        valor: _ctrl.valor(RegistroCampo.password),
-        focusNode: _nodo(RegistroCampo.password),
-        error: _ctrl.error(RegistroCampo.password),
-        enabled: !_ctrl.enviando,
-        ayuda:
-            'Mínimo 8 caracteres con mayúscula, minúscula, número y un carácter especial. Sin espacios. Máximo 72 bytes.',
-        onChanged: (v) => _ctrl.cambiar(RegistroCampo.password, v),
-        onBlur: () => _ctrl.salir(RegistroCampo.password),
+      const _EncabezadoSeccion('Seguridad de tu cuenta'),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: GpagoPasswordField(
+          key: const Key('registro_password_field'),
+          etiqueta: 'Contraseña',
+          hint: 'Mínimo 8 caracteres',
+          valor: _ctrl.valor(RegistroCampo.password),
+          focusNode: _nodo(RegistroCampo.password),
+          error: _ctrl.error(RegistroCampo.password),
+          enabled: !_ctrl.enviando,
+          ayuda: 'Mínimo 8 caracteres con mayúscula, minúscula, número y un carácter especial. Sin espacios. Máximo 72 bytes.',
+          onChanged: (v) => _ctrl.cambiar(RegistroCampo.password, v),
+          onBlur: () => _ctrl.salir(RegistroCampo.password),
+        ),
       ),
-    ),
-    Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: GpagoPasswordField(
-        key: const Key('registro_confirmacionPassword_field'),
-        etiqueta: 'Confirmar contraseña',
-        hint: 'Repite tu contraseña',
-        valor: _ctrl.valor(RegistroCampo.confirmacionPassword),
-        focusNode: _nodo(RegistroCampo.confirmacionPassword),
-        error: _ctrl.error(RegistroCampo.confirmacionPassword),
-        enabled: !_ctrl.enviando,
-        textInputAction: TextInputAction.done,
-        onSubmitted: (_) => _enviar(),
-        onChanged: (v) => _ctrl.cambiar(RegistroCampo.confirmacionPassword, v),
-        onBlur: () => _ctrl.salir(RegistroCampo.confirmacionPassword),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 16),
+        child: GpagoPasswordField(
+          key: const Key('registro_confirmacionPassword_field'),
+          etiqueta: 'Confirmar contraseña',
+          hint: 'Repite tu contraseña',
+          valor: _ctrl.valor(RegistroCampo.confirmacionPassword),
+          focusNode: _nodo(RegistroCampo.confirmacionPassword),
+          error: _ctrl.error(RegistroCampo.confirmacionPassword),
+          enabled: !_ctrl.enviando,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _enviar(),
+          onChanged: (v) =>
+              _ctrl.cambiar(RegistroCampo.confirmacionPassword, v),
+          onBlur: () => _ctrl.salir(RegistroCampo.confirmacionPassword),
+        ),
       ),
-    ),
     ],
     Semantics(
       header: true,
@@ -494,74 +518,68 @@ class _RegistroScreenState extends State<RegistroScreen> {
 
   List<Widget> _revision() {
     String v(RegistroCampo c) => RegistroNormalizador.texto(_ctrl.valor(c));
-    final nombreCompleto = [
-      v(RegistroCampo.nombre),
-      v(RegistroCampo.segundoNombre),
-      v(RegistroCampo.apellidoPaterno),
-      v(RegistroCampo.apellidoMaterno),
-    ].where((s) => s.isNotEmpty).join(' ');
-    final asentamiento = _ctrl.asentamientoElegido;
-    final interior = v(RegistroCampo.numeroInterior);
-    final alternativo = v(RegistroCampo.telefonoAlternativo);
+    Widget seccion(String titulo, int paso, List<(String, String)> filas) =>
+        _SeccionRevision(
+          titulo: titulo,
+          paso: paso,
+          filas: filas,
+          onEditar: _ctrl.irAPaso,
+        );
+    final domicilio = _ctrl.asentamientoElegido;
     return [
-      _SeccionRevision(
-        titulo: 'Datos personales',
-        paso: 0,
-        onEditar: _ctrl.irAPaso,
-        filas: [
-          ('Nombre', nombreCompleto),
-          ('Fecha de nacimiento', v(RegistroCampo.fechaNacimiento)),
-          ('CURP', RegistroNormalizador.curp(_ctrl.valor(RegistroCampo.curp))),
-          ('RFC', RegistroNormalizador.rfc(_ctrl.valor(RegistroCampo.rfc))),
-          ('Sexo', _ctrl.descripcionDe(RegistroCampo.sexoId) ?? ''),
-          ('Nacionalidad', _ctrl.descripcionDe(RegistroCampo.nacionalidadId) ?? ''),
-          ('Estado civil', _ctrl.descripcionDe(RegistroCampo.estadoCivilId) ?? ''),
-        ],
-      ),
-      _SeccionRevision(
-        titulo: 'Contacto y domicilio',
-        paso: 1,
-        onEditar: _ctrl.irAPaso,
-        filas: [
-          (
-            'Correo electrónico',
-            RegistroNormalizador.correo(
-              _ctrl.valor(RegistroCampo.correoElectronico),
-            ),
-          ),
-          ('Teléfono móvil', v(RegistroCampo.telefonoMovil)),
-          if (alternativo.isNotEmpty) ('Teléfono alternativo', alternativo),
-          ('País', _ctrl.descripcionDe(RegistroCampo.paisId) ?? ''),
-          (
-            'Calle y número',
-            '${v(RegistroCampo.calle)} ${v(RegistroCampo.numeroExterior)}'
-                '${interior.isEmpty ? '' : ', int. $interior'}',
-          ),
-          ('Código postal', v(RegistroCampo.codigoPostal)),
-          (
-            'Colonia',
-            asentamiento == null
-                ? ''
-                : '${asentamiento.etiqueta}, ${asentamiento.ubicacion}',
-          ),
-        ],
-      ),
-      _SeccionRevision(
-        titulo: 'Información laboral',
-        paso: 2,
-        onEditar: _ctrl.irAPaso,
-        filas: [
-          ('Ocupación', v(RegistroCampo.ocupacion)),
-          ('Empresa', v(RegistroCampo.empresa)),
-          (
-            'Ingreso mensual',
-            formatoIngresoMensual(v(RegistroCampo.ingresoMensual)),
-          ),
-        ],
+      seccion('Nombres', 0, [
+        (
+          'Nombre',
+          [
+            v(RegistroCampo.nombre),
+            v(RegistroCampo.segundoNombre),
+            v(RegistroCampo.apellidoPaterno),
+            v(RegistroCampo.apellidoMaterno),
+          ].where((s) => s.isNotEmpty).join(' '),
+        ),
+      ]),
+      seccion('Nacimiento y nacionalidad', 1, [
+        ('Fecha de nacimiento', v(RegistroCampo.fechaNacimiento)),
+        ('Sexo', _ctrl.descripcionDe(RegistroCampo.sexoId) ?? ''),
+        (
+          'Nacionalidad',
+          _ctrl.descripcionDe(RegistroCampo.nacionalidadId) ?? '',
+        ),
+      ]),
+      seccion('CURP y RFC', 2, [
+        ('CURP', RegistroNormalizador.curp(v(RegistroCampo.curp))),
+        ('RFC', RegistroNormalizador.rfc(v(RegistroCampo.rfc))),
+      ]),
+      seccion('Domicilio', 3, [
+        (
+          'Calle y número',
+          '${v(RegistroCampo.calle)} ${v(RegistroCampo.numeroExterior)} ${v(RegistroCampo.numeroInterior)}',
+        ),
+        ('Código postal', v(RegistroCampo.codigoPostal)),
+        ('Colonia', domicilio?.etiqueta ?? ''),
+        ('Municipio y estado', domicilio?.ubicacion ?? ''),
+      ]),
+      seccion('Contacto', 4, [
+        (
+          'Correo electrónico',
+          RegistroNormalizador.correo(v(RegistroCampo.correoElectronico)),
+        ),
+        ('Teléfono móvil', v(RegistroCampo.telefonoMovil)),
+        ('Teléfono alternativo', v(RegistroCampo.telefonoAlternativo)),
+      ]),
+      seccion('Información laboral', 5, [
+        ('Ocupación', v(RegistroCampo.ocupacion)),
+        ('Empresa', v(RegistroCampo.empresa)),
+        (
+          'Ingreso mensual',
+          formatoIngresoMensual(v(RegistroCampo.ingresoMensual)),
+        ),
+      ]),
+      const Text(
+        'Revisa tu información antes de crear la cuenta. Antes de cada pago verifica el servicio, la referencia y el importe.',
       ),
     ];
   }
-
   // ── Constructores de campos ────────────────────────────────────────────
 
   Widget _texto(
@@ -590,7 +608,28 @@ class _RegistroScreenState extends State<RegistroScreen> {
         keyboardType: teclado,
         textCapitalization: capitalizacion,
         autofillHints: autofill,
-        sufijo: sufijo,
+        sufijo:
+            sufijo ??
+            (campo == RegistroCampo.ocupacion
+                ? PopupMenuButton<String>(
+                    enabled: _ctrl
+                        .catalogo(CatalogoRegistro.ocupaciones)
+                        .items
+                        .isNotEmpty,
+                    tooltip: 'Sugerencias de ocupación',
+                    onSelected: (v) => _ctrl.cambiar(campo, v),
+                    itemBuilder: (_) => _ctrl
+                        .catalogo(CatalogoRegistro.ocupaciones)
+                        .items
+                        .map(
+                          (o) => PopupMenuItem(
+                            value: o.descripcion,
+                            child: Text(o.descripcion),
+                          ),
+                        )
+                        .toList(),
+                  )
+                : null),
         textInputAction: ultimo ? TextInputAction.done : TextInputAction.next,
         onSubmitted: ultimo ? (_) => _continuar() : null,
         onChanged: (v) => _ctrl.cambiar(campo, v),
@@ -599,7 +638,11 @@ class _RegistroScreenState extends State<RegistroScreen> {
     );
   }
 
-  Widget _lista(RegistroCampo campo, CatalogoRegistro catalogo, String etiqueta) {
+  Widget _lista(
+    RegistroCampo campo,
+    CatalogoRegistro catalogo,
+    String etiqueta,
+  ) {
     final estado = _ctrl.catalogo(catalogo);
     final id = int.tryParse(_ctrl.valor(campo));
     OpcionCatalogoDto? seleccion;
@@ -665,7 +708,10 @@ class _IndicadorPaso extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Paso ${paso + 1} de $total', style: GpagoTokens.helpStyle),
+                Text(
+                  'Paso ${paso + 1} de $total',
+                  style: GpagoTokens.helpStyle,
+                ),
                 Text(_titulosPaso[paso], style: GpagoTokens.titleStyle),
               ],
             ),
@@ -832,10 +878,14 @@ class _Botones extends StatelessWidget {
                       ),
                     ),
                     SizedBox(width: 12),
-                    Flexible(child: Text('Creando cuenta…')),
+                    Flexible(child: Text('Procesando…')),
                   ],
                 )
-              : Text(ultimo ? (edicion ? 'Guardar cambios' : 'Crear cuenta') : 'Continuar'),
+              : Text(
+                  ultimo
+                      ? (edicion ? 'Guardar cambios' : 'Crear cuenta')
+                      : 'Continuar',
+                ),
         ),
         if (paso > 0) ...[
           const SizedBox(height: 12),

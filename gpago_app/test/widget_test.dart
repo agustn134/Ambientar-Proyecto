@@ -214,6 +214,7 @@ void main() {
       find.byKey(const Key('login_password_field')),
       'Secreto123!',
     );
+    await tester.ensureVisible(find.byKey(const Key('login_submit_button')));
     await tester.tap(find.byKey(const Key('login_submit_button')));
     await tester.pumpAndSettle();
 
@@ -356,7 +357,8 @@ void main() {
         find.byKey(const Key('login_password_field')),
         'Secreto123!',
       );
-      await tester.tap(find.byKey(const Key('login_submit_button')));
+      await tester.ensureVisible(find.byKey(const Key('login_submit_button')));
+    await tester.tap(find.byKey(const Key('login_submit_button')));
       await tester.pumpAndSettle();
 
       await tester.enterText(find.byKey(const Key('otp_code_field')), '111111');

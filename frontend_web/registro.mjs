@@ -14,32 +14,33 @@ export const EDAD_MINIMA = 18;
 /** `apiKey` = ruta exacta usada por el backend en `errores[].campo` y en el JSON. */
 export const CAMPOS = Object.freeze({
   nombre: { apiKey: 'nombre', paso: 0 },
+  estadoNacimiento: {apiKey:null,paso:1},
   segundoNombre: { apiKey: 'segundoNombre', paso: 0 },
   apellidoPaterno: { apiKey: 'apellidoPaterno', paso: 0 },
   apellidoMaterno: { apiKey: 'apellidoMaterno', paso: 0 },
-  fechaNacimiento: { apiKey: 'fechaNacimiento', paso: 0 },
-  curp: { apiKey: 'curp', paso: 0 },
-  rfc: { apiKey: 'rfc', paso: 0 },
-  sexoId: { apiKey: 'sexoId', paso: 0 },
-  nacionalidadId: { apiKey: 'nacionalidadId', paso: 0 },
-  estadoCivilId: { apiKey: 'estadoCivilId', paso: 0 },
-  correoElectronico: { apiKey: 'correoElectronico', paso: 1 },
-  telefonoMovil: { apiKey: 'telefonoMovil', paso: 1 },
-  telefonoAlternativo: { apiKey: 'telefonoAlternativo', paso: 1 },
-  paisId: { apiKey: 'domicilio.paisId', paso: 1 },
-  codigoPostal: { apiKey: 'domicilio.codigoPostal', paso: 1 },
-  asentamientoId: { apiKey: 'domicilio.asentamientoId', paso: 1 },
-  calle: { apiKey: 'domicilio.calle', paso: 1 },
-  numeroExterior: { apiKey: 'domicilio.numeroExterior', paso: 1 },
-  numeroInterior: { apiKey: 'domicilio.numeroInterior', paso: 1 },
-  ocupacion: { apiKey: 'informacionLaboral.ocupacion', paso: 2 },
-  empresa: { apiKey: 'informacionLaboral.empresa', paso: 2 },
-  ingresoMensual: { apiKey: 'informacionLaboral.ingresoMensual', paso: 2 },
-  password: { apiKey: 'password', paso: 2 },
-  confirmacionPassword: { apiKey: null, paso: 2 },
+  fechaNacimiento: { apiKey: 'fechaNacimiento', paso: 1 },
+  curp: { apiKey: 'curp', paso: 2 },
+  rfc: { apiKey: 'rfc', paso: 2 },
+  sexoId: { apiKey: 'sexoId', paso: 1 },
+  nacionalidadId: { apiKey: 'nacionalidadId', paso: 1 },
+  estadoCivilId: { apiKey: 'estadoCivilId', paso: 1 },
+  correoElectronico: { apiKey: 'correoElectronico', paso: 4 },
+  telefonoMovil: { apiKey: 'telefonoMovil', paso: 4 },
+  telefonoAlternativo: { apiKey: 'telefonoAlternativo', paso: 4 },
+  paisId: { apiKey: 'domicilio.paisId', paso: 3 },
+  codigoPostal: { apiKey: 'domicilio.codigoPostal', paso: 3 },
+  asentamientoId: { apiKey: 'domicilio.asentamientoId', paso: 3 },
+  calle: { apiKey: 'domicilio.calle', paso: 3 },
+  numeroExterior: { apiKey: 'domicilio.numeroExterior', paso: 3 },
+  numeroInterior: { apiKey: 'domicilio.numeroInterior', paso: 3 },
+  ocupacion: { apiKey: 'informacionLaboral.ocupacion', paso: 5 },
+  empresa: { apiKey: 'informacionLaboral.empresa', paso: 5 },
+  ingresoMensual: { apiKey: 'informacionLaboral.ingresoMensual', paso: 5 },
+  password: { apiKey: 'password', paso: 6 },
+  confirmacionPassword: { apiKey: null, paso: 6 },
 });
 
-export const PASOS = Object.freeze(['Datos personales', 'Contacto y domicilio', 'Trabajo y acceso']);
+export const PASOS = Object.freeze(['Nombres', 'Nacimiento y nacionalidad', 'CURP y RFC', 'Domicilio', 'Contacto', 'Ocupación', 'Seguridad y revisión']);
 
 export function campoDesdeApi(ruta) {
   for (const [nombre, def] of Object.entries(CAMPOS)) {
@@ -258,6 +259,7 @@ export function validarPaso(paso, valores, catalogos = {}, hoy = hoyLocal()) {
   const ids = (lista) => (lista || []).map((o) => o.id);
   const v = valores;
   const reglas = {
+    estadoNacimiento:()=>v.estadoNacimiento ? Validadores.seleccion(v.estadoNacimiento,ids(catalogos.entidadesNacimiento),{etiqueta:'entidad de nacimiento',articulo:'la'}) : null,
     nombre: () => Validadores.nombre(v.nombre),
     segundoNombre: () => Validadores.segundoNombre(v.segundoNombre),
     apellidoPaterno: () => Validadores.apellidoPaterno(v.apellidoPaterno),

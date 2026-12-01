@@ -8,28 +8,29 @@ enum RegistroCampo {
   segundoNombre('segundoNombre', 0),
   apellidoPaterno('apellidoPaterno', 0),
   apellidoMaterno('apellidoMaterno', 0),
-  fechaNacimiento('fechaNacimiento', 0),
-  curp('curp', 0),
-  rfc('rfc', 0),
-  sexoId('sexoId', 0),
-  nacionalidadId('nacionalidadId', 0),
-  estadoCivilId('estadoCivilId', 0),
-  correoElectronico('correoElectronico', 1),
-  telefonoMovil('telefonoMovil', 1),
-  telefonoAlternativo('telefonoAlternativo', 1),
-  paisId('domicilio.paisId', 1),
-  codigoPostal('domicilio.codigoPostal', 1),
-  asentamientoId('domicilio.asentamientoId', 1),
-  calle('domicilio.calle', 1),
-  numeroExterior('domicilio.numeroExterior', 1),
-  numeroInterior('domicilio.numeroInterior', 1),
-  ocupacion('informacionLaboral.ocupacion', 2),
-  empresa('informacionLaboral.empresa', 2),
-  ingresoMensual('informacionLaboral.ingresoMensual', 2),
-  password('password', 2),
+  fechaNacimiento('fechaNacimiento', 1),
+  curp('curp', 2),
+  rfc('rfc', 2),
+  sexoId('sexoId', 1),
+  nacionalidadId('nacionalidadId', 1),
+  estadoCivilId('estadoCivilId', 1),
+  estadoNacimiento('',1),
+  correoElectronico('correoElectronico', 4),
+  telefonoMovil('telefonoMovil', 4),
+  telefonoAlternativo('telefonoAlternativo', 4),
+  paisId('domicilio.paisId', 3),
+  codigoPostal('domicilio.codigoPostal', 3),
+  asentamientoId('domicilio.asentamientoId', 3),
+  calle('domicilio.calle', 3),
+  numeroExterior('domicilio.numeroExterior', 3),
+  numeroInterior('domicilio.numeroInterior', 3),
+  ocupacion('informacionLaboral.ocupacion', 5),
+  empresa('informacionLaboral.empresa', 5),
+  ingresoMensual('informacionLaboral.ingresoMensual', 5),
+  password('password', 6),
 
   /// Solo existe en el cliente: nunca se envía al servidor.
-  confirmacionPassword('', 2);
+  confirmacionPassword('', 6);
 
   const RegistroCampo(this.apiKey, this.paso);
 
@@ -55,7 +56,9 @@ enum CatalogoRegistro {
   sexos('/catalogos/sexos'),
   nacionalidades('/catalogos/nacionalidades'),
   estadosCiviles('/catalogos/estados-civiles'),
-  paises('/catalogos/paises');
+  paises('/catalogos/paises'),
+  entidadesNacimiento('/catalogos/entidades-nacimiento'),
+  ocupaciones('/catalogos/ocupaciones');
 
   const CatalogoRegistro(this.ruta);
 

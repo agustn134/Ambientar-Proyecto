@@ -1,6 +1,8 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import '../controllers/auth_controller.dart';
 import '../controllers/catalog_controller.dart';
 import '../controllers/history_controller.dart';
@@ -25,32 +27,90 @@ import 'gestion_screens.dart';
 import 'restablecimiento_screen.dart';
 
 class _CenteredFormShell extends StatelessWidget {
-  const _CenteredFormShell({
-    required this.child,
-    this.showBrand = false,
-  });
+  const _CenteredFormShell({required this.child, this.showBrand = false});
 
   final Widget child;
   final bool showBrand;
 
   @override
   Widget build(BuildContext context) {
+    if (showBrand) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final wide = constraints.maxWidth >= 900;
+          return Stack(
+            children: [
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: wide ? constraints.maxHeight : 260,
+                child: ExcludeSemantics(
+                  child: Image.asset(
+                    'assets/gpago-access.png',
+                    fit: BoxFit.cover,
+                    alignment: wide
+                        ? Alignment.center
+                        : const Alignment(0.65, -0.2),
+                    errorBuilder: (_, error, stack) =>
+                        const ColoredBox(color: GpagoTokens.primarySoft),
+                  ),
+                ),
+              ),
+              SafeArea(
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(
+                    wide ? 64 : 16,
+                    wide ? 40 : 170,
+                    wide ? 64 : 16,
+                    24,
+                  ),
+                  child: Align(
+                    alignment: wide
+                        ? Alignment.centerLeft
+                        : Alignment.topCenter,
+                    child: Container(
+                      constraints: const BoxConstraints(
+                        maxWidth: GpagoTokens.maxFormWidth,
+                      ),
+                      padding: const EdgeInsets.fromLTRB(0, 28, 0, 12),
+                      decoration: BoxDecoration(
+                        color: GpagoTokens.surface,
+                        borderRadius: BorderRadius.circular(28),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x140F2448),
+                            blurRadius: 40,
+                            offset: Offset(0, 12),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const _BrandHeader(),
+                          const SizedBox(height: 24),
+                          child,
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      );
+    }
     return SafeArea(
       child: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: GpagoTokens.maxFormWidth),
-            child: showBrand
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const _BrandHeader(),
-                      const SizedBox(height: 24),
-                      child,
-                    ],
-                  )
-                : child,
+            constraints: const BoxConstraints(
+              maxWidth: GpagoTokens.maxFormWidth,
+            ),
+            child: child,
           ),
         ),
       ),
@@ -65,15 +125,21 @@ class _BrandHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        const GpagoBrandMark(size: 64),
-        const SizedBox(height: 12),
-        Text(
-          'GPago',
-          style: GpagoTokens.titleStyle.copyWith(
-            fontWeight: FontWeight.w800,
-            color: GpagoTokens.primaryDeep,
-          ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const GpagoBrandMark(size: 38),
+            const SizedBox(width: 12),
+            Text(
+              'GPago',
+              style: GpagoTokens.titleStyle.copyWith(
+                fontWeight: FontWeight.w800,
+                color: GpagoTokens.primaryDeep,
+              ),
+            ),
+          ],
         ),
+        const SizedBox(height: 12),
         const Text(
           'Paga tus servicios de forma segura',
           style: GpagoTokens.helpStyle,
@@ -166,6 +232,7 @@ class _LoginScreenState extends State<LoginScreen> {
       body: _CenteredFormShell(
         showBrand: true,
         child: Card(
+          shape: const RoundedRectangleBorder(),
           child: Padding(
             padding: const EdgeInsets.all(20),
             child: FocusTraversalGroup(
@@ -223,8 +290,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         key: Key('login_registro_exitoso_banner'),
                         tone: GpagoBannerTone.success,
                         title: 'Cuenta creada',
-                        description:
-                            'Ya puedes iniciar sesión con tu correo y la contraseña que elegiste. Te enviaremos un código de verificación a tu correo.',
+                        description: 'Ya puedes iniciar sesión con tu correo y la contraseña que elegiste. Te enviaremos un código de verificación a tu correo.',
                       ),
                     ],
                     if (ctrl.hasSessionExpiredNotice) ...[
@@ -233,83 +299,93 @@ class _LoginScreenState extends State<LoginScreen> {
                         onAcknowledge: ctrl.descartarAvisoSesionExpirada,
                       ),
                     ],
-                  const SizedBox(height: 20),
-                  TextFormField(
-                    key: const Key('login_correo_field'),
-                    controller: _correoController,
-                    focusNode: _correoFocus,
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
-                    onFieldSubmitted: (_) => _passwordFocus.requestFocus(),
-                    enabled: !ctrl.isBusy,
-                    keyboardType: TextInputType.emailAddress,
-                    textInputAction: TextInputAction.next,
-                    autofillHints: const [AutofillHints.email],
-                    decoration: const InputDecoration(
-                      labelText: 'Correo electrónico',
-                      hintText: 'usuario@dominio.com',
-                      helperText: 'Máximo 100 caracteres',
+                    const SizedBox(height: 20),
+                    TextFormField(
+                      key: const Key('login_correo_field'),
+                      controller: _correoController,
+                      focusNode: _correoFocus,
+                      autovalidateMode: AutovalidateMode.onUserInteraction,
+                      onFieldSubmitted: (_) => _passwordFocus.requestFocus(),
+                      enabled: !ctrl.isBusy,
+                      keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const [AutofillHints.email],
+                      decoration: const InputDecoration(
+                        labelText: 'Correo electrónico',
+                        hintText: 'usuario@dominio.com',
+                        helperText: 'Máximo 100 caracteres',
+                      ),
+                      validator: GpagoValidators.correo,
                     ),
-                    validator: GpagoValidators.correo,
-                  ),
-                  const SizedBox(height: 16),
-                  TextFormField(
-                    key: const Key('login_password_field'),
-                    controller: _passwordController,
-                    focusNode: _passwordFocus,
-                    enabled: !ctrl.isBusy,
-                    obscureText: _obscurePassword,
-                    textInputAction: TextInputAction.done,
-                    onFieldSubmitted: (_) => _submit(),
-                    decoration: InputDecoration(
-                      labelText: 'Contraseña',
-                      helperText: 'Protegida con verificación en dos pasos',
-                      suffixIcon: IconButton(
-                        tooltip: _obscurePassword
-                            ? 'Mostrar contraseña'
-                            : 'Ocultar contraseña',
-                        onPressed: () {
-                          setState(() => _obscurePassword = !_obscurePassword);
-                        },
-                        icon: Icon(
-                          _obscurePassword
-                              ? Icons.visibility_rounded
-                              : Icons.visibility_off_rounded,
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      key: const Key('login_password_field'),
+                      controller: _passwordController,
+                      focusNode: _passwordFocus,
+                      enabled: !ctrl.isBusy,
+                      obscureText: _obscurePassword,
+                      textInputAction: TextInputAction.done,
+                      onFieldSubmitted: (_) => _submit(),
+                      decoration: InputDecoration(
+                        labelText: 'Contraseña',
+                        helperText: 'Protegida con verificación en dos pasos',
+                        suffixIcon: IconButton(
+                          tooltip: _obscurePassword
+                              ? 'Mostrar contraseña'
+                              : 'Ocultar contraseña',
+                          onPressed: () {
+                            setState(
+                              () => _obscurePassword = !_obscurePassword,
+                            );
+                          },
+                          icon: Icon(
+                            _obscurePassword
+                                ? Icons.visibility_rounded
+                                : Icons.visibility_off_rounded,
+                          ),
                         ),
                       ),
+                      validator: GpagoValidators.password,
                     ),
-                    validator: GpagoValidators.password,
-                  ),
-                  const SizedBox(height: 24),
-                  ElevatedButton(
-                    key: const Key('login_submit_button'),
-                    onPressed:
-                        (ctrl.isBusy ||
-                            ctrl.availability == ApiAvailability.checking)
-                        ? null
-                        : _submit,
-                    child: ctrl.isBusy
-                        ? const SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
+                    const SizedBox(height: 24),
+                    ElevatedButton(
+                      key: const Key('login_submit_button'),
+                      onPressed:
+                          (ctrl.isBusy ||
+                              ctrl.availability == ApiAvailability.checking)
+                          ? null
+                          : _submit,
+                      child: ctrl.isBusy
+                          ? const SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Text('Continuar'),
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      key: const Key('login_crear_cuenta_button'),
+                      onPressed: ctrl.isBusy ? null : _abrirRegistro,
+                      child: const Text('¿No tienes cuenta? Crear cuenta'),
+                    ),
+                    TextButton(
+                      onPressed: ctrl.isBusy
+                          ? null
+                          : () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    RestablecimientoScreen(api: ctrl.apiClient),
+                              ),
                             ),
-                          )
-                        : const Text('Continuar'),
-                  ),
-                  const SizedBox(height: 8),
-                  TextButton(
-                    key: const Key('login_crear_cuenta_button'),
-                    onPressed: ctrl.isBusy ? null : _abrirRegistro,
-                    child: const Text('¿No tienes cuenta? Crear cuenta'),
-                  ),
-                  TextButton(onPressed: ctrl.isBusy ? null : () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(builder: (_) => RestablecimientoScreen(api: ctrl.apiClient))),
-                    child: const Text('¿Olvidaste tu contraseña?')),
-                ],
+                      child: const Text('¿Olvidaste tu contraseña?'),
+                    ),
+                  ],
+                ),
               ),
-            ),
             ),
           ),
         ),
@@ -330,7 +406,9 @@ class _ConnectingBanner extends StatelessWidget {
       decoration: BoxDecoration(
         color: GpagoTokens.networkBg,
         borderRadius: BorderRadius.circular(GpagoTokens.radiusCard),
-        border: Border.all(color: GpagoTokens.networkInk.withValues(alpha: 0.35)),
+        border: Border.all(
+          color: GpagoTokens.networkInk.withValues(alpha: 0.35),
+        ),
       ),
       child: Semantics(
         liveRegion: true,
@@ -588,94 +666,97 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                             suffixIcon: TextButton.icon(
                               key: const Key('otp_paste_button'),
                               onPressed: ctrl.isBusy ? null : _pegarCodigo,
-                              icon: const Icon(Icons.content_paste_rounded, size: 18),
+                              icon: const Icon(
+                                Icons.content_paste_rounded,
+                                size: 18,
+                              ),
                               label: const Text('Pegar código'),
                             ),
                           ),
                           validator: GpagoValidators.otp,
                         ),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 8,
-                        alignment: WrapAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.schedule_rounded,
-                                size: 18,
-                                color: expirado
-                                    ? GpagoTokens.rejectedInk
-                                    : GpagoTokens.muted,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                expirado
-                                    ? 'Código expirado'
-                                    : 'El código expira en ${_formatCountdown(_remaining)}',
-                                style: GpagoTokens.helpStyle.copyWith(
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 12,
+                          runSpacing: 8,
+                          alignment: WrapAlignment.spaceBetween,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.schedule_rounded,
+                                  size: 18,
                                   color: expirado
                                       ? GpagoTokens.rejectedInk
                                       : GpagoTokens.muted,
-                                  fontWeight: expirado
-                                      ? FontWeight.w600
-                                      : FontWeight.w400,
                                 ),
-                              ),
-                            ],
-                          ),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.shield_rounded,
-                                size: 18,
-                                color: GpagoTokens.muted,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                'Intentos restantes: ${desafio.intentosRestantes}',
-                                style: GpagoTokens.helpStyle,
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 20),
-                      ElevatedButton(
-                        key: const Key('otp_verify_button'),
-                        onPressed: ctrl.isBusy ? null : _submit,
-                        child: ctrl.isBusy
-                            ? const SizedBox(
-                                height: 20,
-                                width: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
+                                const SizedBox(width: 6),
+                                Text(
+                                  expirado
+                                      ? 'Código expirado'
+                                      : 'El código expira en ${_formatCountdown(_remaining)}',
+                                  style: GpagoTokens.helpStyle.copyWith(
+                                    color: expirado
+                                        ? GpagoTokens.rejectedInk
+                                        : GpagoTokens.muted,
+                                    fontWeight: expirado
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                  ),
                                 ),
-                              )
-                            : const Text('Verificar código'),
-                      ),
-                      const SizedBox(height: 8),
-                      TextButton(
-                        key: const Key('otp_resend_button'),
-                        onPressed:
-                            (ctrl.isBusy ||
-                                expirado ||
-                                desafio.reenviosRestantes <= 0)
-                            ? null
-                            : ctrl.reenviarOtp,
-                        child: Text(
-                          desafio.reenviosRestantes > 0
-                              ? '¿No recibiste el código? Reenviar (${desafio.reenviosRestantes})'
-                              : 'Sin reenvíos disponibles',
+                              ],
+                            ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.shield_rounded,
+                                  size: 18,
+                                  color: GpagoTokens.muted,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Intentos restantes: ${desafio.intentosRestantes}',
+                                  style: GpagoTokens.helpStyle,
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 20),
+                        ElevatedButton(
+                          key: const Key('otp_verify_button'),
+                          onPressed: ctrl.isBusy ? null : _submit,
+                          child: ctrl.isBusy
+                              ? const SizedBox(
+                                  height: 20,
+                                  width: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Text('Verificar código'),
+                        ),
+                        const SizedBox(height: 8),
+                        TextButton(
+                          key: const Key('otp_resend_button'),
+                          onPressed:
+                              (ctrl.isBusy ||
+                                  expirado ||
+                                  desafio.reenviosRestantes <= 0)
+                              ? null
+                              : ctrl.reenviarOtp,
+                          child: Text(
+                            desafio.reenviosRestantes > 0
+                                ? '¿No recibiste el código? Reenviar (${desafio.reenviosRestantes})'
+                                : 'Sin reenvíos disponibles',
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
                 ),
               ),
             ),
@@ -887,9 +968,8 @@ class _ProtectedHomeScreenState extends State<ProtectedHomeScreen> {
       hasta: hasta,
     )) {
       if (!mounted) return;
-      GpagoNotifierScope.of(
-        context,
-      ).warning('La fecha inicial no puede ser posterior a la final.');
+      GpagoNotifierScope.of(context)
+          .warning('La fecha inicial no puede ser posterior a la final.');
       return;
     }
     await _cargarHistorial(page: 0);
@@ -1028,19 +1108,39 @@ class _ProtectedHomeScreenState extends State<ProtectedHomeScreen> {
         onBackHome: () => _onDestinationSelected(0),
         misAbonosDemo: MisAbonosDemoSection(controller: _misAbonosController),
       ),
-      _ => _fondeoController != null
-          ? GestionScreen(api: controller.apiClient,
-              readToken: () => controller.tokens?.accessToken ?? '',
-              onUnauthorized: () { _expulsarPorSesionInvalida(const GpagoApiException(statusCode: 401, codigo: 'SESION_INVALIDA', mensaje: 'Inicia sesión de nuevo.')); },
-              onFondeo: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) =>
-                Scaffold(appBar: AppBar(title: const Text('Abonos de demostración')),
-                  body: FondeoHomeScreen(controller: _fondeoController!)))))
-          : ProfileView(
-              controller: controller,
-              onLogout: handleLogout,
-              onBackHome: () => _onDestinationSelected(0),
-              misAbonosDemo: MisAbonosDemoSection(controller: _misAbonosController),
-            ),
+      _ =>
+        _fondeoController != null
+            ? GestionScreen(
+                api: controller.apiClient,
+                readToken: () => controller.tokens?.accessToken ?? '',
+                onUnauthorized: () {
+                  _expulsarPorSesionInvalida(
+                    const GpagoApiException(
+                      statusCode: 401,
+                      codigo: 'SESION_INVALIDA',
+                      mensaje: 'Inicia sesión de nuevo.',
+                    ),
+                  );
+                },
+                onFondeo: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => Scaffold(
+                      appBar: AppBar(
+                        title: const Text('Abonos de demostración'),
+                      ),
+                      body: FondeoHomeScreen(controller: _fondeoController!),
+                    ),
+                  ),
+                ),
+              )
+            : ProfileView(
+                controller: controller,
+                onLogout: handleLogout,
+                onBackHome: () => _onDestinationSelected(0),
+                misAbonosDemo: MisAbonosDemoSection(
+                  controller: _misAbonosController,
+                ),
+              ),
     };
 
     // El botón "atrás" del sistema regresa primero a Inicio y solo allí sale.
@@ -1050,50 +1150,50 @@ class _ProtectedHomeScreenState extends State<ProtectedHomeScreen> {
         if (!didPop) _onDestinationSelected(0);
       },
       child: Scaffold(
-      body: GpagoFadeSlide(
-        key: ValueKey(_selectedIndex),
-        offset: 12,
-        child: vista,
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedIndex,
-        onDestinationSelected: _onDestinationSelected,
-        destinations: [
-          const NavigationDestination(
-            key: Key('nav_home_tab'),
-            icon: Icon(Icons.home_rounded),
-            selectedIcon: Icon(Icons.home_rounded),
-            label: 'Inicio',
-          ),
-          const NavigationDestination(
-            key: Key('nav_catalog_tab'),
-            icon: Icon(Icons.grid_view_rounded),
-            selectedIcon: Icon(Icons.grid_view_rounded),
-            label: 'Servicios',
-          ),
-          const NavigationDestination(
-            key: Key('nav_history_tab'),
-            icon: Icon(Icons.receipt_long_rounded),
-            selectedIcon: Icon(Icons.receipt_long_rounded),
-            label: 'Historial',
-          ),
-          const NavigationDestination(
-            key: Key('nav_profile_tab'),
-            icon: Icon(Icons.person_outline_rounded),
-            selectedIcon: Icon(Icons.person_rounded),
-            label: 'Perfil',
-          ),
-          // Ocultar esta pestaña a quien no es EJECUTIVO no es la autorización
-          // real: el backend siempre revalida rol y permiso explícito.
-          if (_fondeoController != null)
+        body: GpagoFadeSlide(
+          key: ValueKey(_selectedIndex),
+          offset: 12,
+          child: vista,
+        ),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _selectedIndex,
+          onDestinationSelected: _onDestinationSelected,
+          destinations: [
             const NavigationDestination(
-              key: Key('nav_fondeo_tab'),
-              icon: Icon(Icons.science_outlined),
-              selectedIcon: Icon(Icons.science_rounded),
-              label: 'Gestión',
+              key: Key('nav_home_tab'),
+              icon: Icon(Icons.home_rounded),
+              selectedIcon: Icon(Icons.home_rounded),
+              label: 'Inicio',
             ),
-        ],
-      ),
+            const NavigationDestination(
+              key: Key('nav_catalog_tab'),
+              icon: Icon(Icons.grid_view_rounded),
+              selectedIcon: Icon(Icons.grid_view_rounded),
+              label: 'Servicios',
+            ),
+            const NavigationDestination(
+              key: Key('nav_history_tab'),
+              icon: Icon(Icons.receipt_long_rounded),
+              selectedIcon: Icon(Icons.receipt_long_rounded),
+              label: 'Historial',
+            ),
+            const NavigationDestination(
+              key: Key('nav_profile_tab'),
+              icon: Icon(Icons.person_outline_rounded),
+              selectedIcon: Icon(Icons.person_rounded),
+              label: 'Perfil',
+            ),
+            // Ocultar esta pestaña a quien no es EJECUTIVO no es la autorización
+            // real: el backend siempre revalida rol y permiso explícito.
+            if (_fondeoController != null)
+              const NavigationDestination(
+                key: Key('nav_fondeo_tab'),
+                icon: Icon(Icons.science_outlined),
+                selectedIcon: Icon(Icons.science_rounded),
+                label: 'Gestión',
+              ),
+          ],
+        ),
       ),
     );
   }

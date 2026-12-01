@@ -65,8 +65,8 @@ test('PWA: manifest.json, iconos PNG 192/512 reales y tokens/accesibilidad HTML/
   assert.equal(manifest.display, 'standalone');
   assert.equal(manifest.start_url, '/');
   assert.equal(manifest.scope, '/');
-  assert.equal(manifest.theme_color, '#0B6B47');
-  assert.equal(manifest.background_color, '#F3F8F5');
+  assert.equal(manifest.theme_color, '#005BE2');
+  assert.equal(manifest.background_color, '#F6F8FC');
 
   for (const [file, expectedSize] of [
     ['icons/icon-192.png', 192],
@@ -89,13 +89,13 @@ test('PWA: manifest.json, iconos PNG 192/512 reales y tokens/accesibilidad HTML/
 
   const css = fs.readFileSync(path.join(webRoot, 'styles.css'), 'utf8');
   for (const token of [
-    '#F3F8F5',
+    '#F6F8FC',
     '#FFFFFF',
-    '#0B6B47',
-    '#05402B',
-    '#12261C',
-    '#465A4F',
-    '#5F7468',
+    '#005BE2',
+    '#003582',
+    '#14213D',
+    '#526078',
+    '#77849A',
     '#166534',
     '#DCFCE7',
     '#991B1B',
