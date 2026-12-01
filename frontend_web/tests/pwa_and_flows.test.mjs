@@ -266,7 +266,7 @@ test('Flujo cruzado Android <-> Web, M2 catálogo, M3 idempotencia/offline, M4 h
     }
     if (route === 'GET /api/gestopago/productos') {
       return jsonRes(200, [
-        { id: 1, idProducto: 219, idServicio: 78, servicio: 'Oui', producto: 'Recarga 40', idCatTipoServicio: 13, precio: 40, activo: true },
+        { id: 1, idProducto: 219, reglasCompra: { habilitado: true, destino: 'TELEFONO', requiereReferencia: false, montoFijo: 40, montoMinimo: 40, montoMaximo: 40 }, idServicio: 78, servicio: 'Oui', producto: 'Recarga 40', idCatTipoServicio: 13, precio: 40, activo: true },
         { id: 2, idProducto: 300, idServicio: 56, servicio: 'Agua', producto: 'Inactivo', idCatTipoServicio: 15, precio: 100, activo: false },
       ]);
     }

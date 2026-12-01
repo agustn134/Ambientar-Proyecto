@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import '../widgets/gpago_motion.dart';
 import '../widgets/gpago_notifier.dart';
 import '../controllers/purchase_controller.dart';
@@ -32,7 +33,8 @@ class PurchaseFlowScreen extends StatefulWidget {
   final List<CuentaPropiaDto> cuentas;
   final String Function() readAccessToken;
   final Future<void> Function(GpagoApiException) onUnauthorized;
-  final void Function(int cuentaId, double saldoContabilizado)? onBalanceUpdated;
+  final void Function(int cuentaId, double saldoContabilizado)?
+  onBalanceUpdated;
   final PurchaseController? controller;
 
   /// Se invoca después de cerrar el flujo cuando la persona elige "Ir a Inicio".
@@ -126,9 +128,8 @@ class _PurchaseFlowScreenState extends State<PurchaseFlowScreen> {
           onPopInvokedWithResult: (didPop, _) {
             if (didPop) return;
             if (bloqueado) {
-              GpagoNotifierScope.of(
-                context,
-              ).info('Espera a que termine la operación en curso.');
+              GpagoNotifierScope.of(context)
+                  .info('Espera a que termine la operación en curso.');
               return;
             }
             if (ctrl.stage == PurchaseFlowStage.review) {
@@ -136,110 +137,122 @@ class _PurchaseFlowScreenState extends State<PurchaseFlowScreen> {
             }
           },
           child: Scaffold(
-          appBar: AppBar(
-            automaticallyImplyLeading: false,
-            leading: switch (ctrl.stage) {
-              PurchaseFlowStage.review => IconButton(
-                key: const Key('purchase_appbar_back'),
-                tooltip: 'Volver a modificar datos',
-                onPressed: bloqueado ? null : () => ctrl.volverACaptura(),
-                icon: const Icon(Icons.arrow_back_rounded),
-              ),
-              PurchaseFlowStage.capture => IconButton(
-                key: const Key('purchase_appbar_close'),
-                tooltip: 'Cancelar pago',
-                onPressed: bloqueado ? null : _cerrar,
-                icon: const Icon(Icons.close_rounded),
-              ),
-              PurchaseFlowStage.result => IconButton(
-                key: const Key('purchase_appbar_close'),
-                tooltip: 'Cerrar',
-                onPressed: bloqueado ? null : _cerrar,
-                icon: const Icon(Icons.close_rounded),
-              ),
-            },
-            actions: [
-              IconButton(
-                key: const Key('purchase_appbar_home'),
-                tooltip: 'Ir a Inicio',
-                onPressed: bloqueado ? null : _irAInicio,
-                icon: const Icon(Icons.home_rounded),
-              ),
-            ],
-            title: Text(switch (ctrl.stage) {
-              PurchaseFlowStage.capture => 'Preparar pago',
-              PurchaseFlowStage.review => 'Revisión de compra',
-              PurchaseFlowStage.result => 'Resultado de operación',
-            }),
-          ),
-          body: SafeArea(
-            child: Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    maxWidth: GpagoTokens.maxFormWidth,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _PurchaseStepIndicator(stage: ctrl.stage),
-                      const SizedBox(height: 16),
-                      GpagoFadeSlide(
-                        key: ValueKey(ctrl.stage),
-                        child: switch (ctrl.stage) {
-                        PurchaseFlowStage.capture => _CaptureStep(
-                          controller: ctrl,
-                          montoController: _montoController,
-                          destinoController: _destinoController,
-                          destinoFocus: _destinoFocus,
-                          montoFocus: _montoFocus,
+            appBar: AppBar(
+              automaticallyImplyLeading: false,
+              leading: switch (ctrl.stage) {
+                PurchaseFlowStage.review => IconButton(
+                  key: const Key('purchase_appbar_back'),
+                  tooltip: 'Volver a modificar datos',
+                  onPressed: bloqueado ? null : () => ctrl.volverACaptura(),
+                  icon: const Icon(Icons.arrow_back_rounded),
+                ),
+                PurchaseFlowStage.capture => IconButton(
+                  key: const Key('purchase_appbar_close'),
+                  tooltip: 'Cancelar pago',
+                  onPressed: bloqueado ? null : _cerrar,
+                  icon: const Icon(Icons.close_rounded),
+                ),
+                PurchaseFlowStage.result => IconButton(
+                  key: const Key('purchase_appbar_close'),
+                  tooltip: 'Cerrar',
+                  onPressed: bloqueado ? null : _cerrar,
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              },
+              actions: [
+                IconButton(
+                  key: const Key('purchase_appbar_home'),
+                  tooltip: 'Ir a Inicio',
+                  onPressed: bloqueado ? null : _irAInicio,
+                  icon: const Icon(Icons.home_rounded),
+                ),
+              ],
+              title: Text(switch (ctrl.stage) {
+                PurchaseFlowStage.capture => 'Preparar pago',
+                PurchaseFlowStage.review => 'Revisión de compra',
+                PurchaseFlowStage.result => 'Resultado de operación',
+              }),
+            ),
+            body: SafeArea(
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: GpagoTokens.maxFormWidth,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _PurchaseStepIndicator(stage: ctrl.stage),
+                        const SizedBox(height: 16),
+                        GpagoFadeSlide(
+                          key: ValueKey(ctrl.stage),
+                          child: switch (ctrl.stage) {
+                            PurchaseFlowStage.capture => _CaptureStep(
+                              controller: ctrl,
+                              montoController: _montoController,
+                              destinoController: _destinoController,
+                              destinoFocus: _destinoFocus,
+                              montoFocus: _montoFocus,
+                            ),
+                            PurchaseFlowStage.review => _ReviewStep(
+                              controller: ctrl,
+                              onCopyKey: (k) => _copiarTexto(
+                                context,
+                                k,
+                                'Clave de idempotencia',
+                              ),
+                            ),
+                            PurchaseFlowStage.result => _ResultStep(
+                              controller: ctrl,
+                              onCopyUuid: (id) => _copiarTexto(
+                                context,
+                                id,
+                                'Folio de seguimiento',
+                              ),
+                              onCopyIdempotency: (k) => _copiarTexto(
+                                context,
+                                k,
+                                'Clave de idempotencia',
+                              ),
+                              onClose: () => Navigator.of(context).pop(),
+                            ),
+                          },
                         ),
-                        PurchaseFlowStage.review => _ReviewStep(
-                          controller: ctrl,
-                          onCopyKey: (k) =>
-                              _copiarTexto(context, k, 'Clave de idempotencia'),
-                        ),
-                        PurchaseFlowStage.result => _ResultStep(
-                          controller: ctrl,
-                          onCopyUuid: (id) =>
-                              _copiarTexto(context, id, 'Folio de seguimiento'),
-                          onCopyIdempotency: (k) =>
-                              _copiarTexto(context, k, 'Clave de idempotencia'),
-                          onClose: () => Navigator.of(context).pop(),
-                        ),
-                      },
-                      ),
-                      const SizedBox(height: 12),
-                      if (ctrl.stage == PurchaseFlowStage.result) ...[
-                        if (ctrl.operacion != null && widget.onGoHistory != null) ...[
-                          ElevatedButton.icon(
-                            key: const Key('purchase_go_history_button'),
-                            onPressed: bloqueado ? null : _irAHistorial,
-                            icon: const Icon(Icons.receipt_long_rounded),
-                            label: const Text('Ver en historial y constancia'),
+                        const SizedBox(height: 12),
+                        if (ctrl.stage == PurchaseFlowStage.result) ...[
+                          if (ctrl.operacion != null &&
+                              widget.onGoHistory != null) ...[
+                            ElevatedButton.icon(
+                              key: const Key('purchase_go_history_button'),
+                              onPressed: bloqueado ? null : _irAHistorial,
+                              icon: const Icon(Icons.receipt_long_rounded),
+                              label: const Text(
+                                'Ver en historial y constancia',
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+                          OutlinedButton.icon(
+                            key: const Key('purchase_go_home_button'),
+                            onPressed: bloqueado ? null : _irAInicio,
+                            icon: const Icon(Icons.home_rounded),
+                            label: const Text('Ir a Inicio'),
                           ),
-                          const SizedBox(height: 8),
-                        ],
-                        OutlinedButton.icon(
-                          key: const Key('purchase_go_home_button'),
-                          onPressed: bloqueado ? null : _irAInicio,
-                          icon: const Icon(Icons.home_rounded),
-                          label: const Text('Ir a Inicio'),
-                        ),
-                      ] else
-                        TextButton.icon(
-                          key: const Key('purchase_cancel_button'),
-                          onPressed: bloqueado ? null : _cerrar,
-                          icon: const Icon(Icons.close_rounded),
-                          label: const Text('Cancelar pago'),
-                        ),
-                    ],
+                        ] else
+                          TextButton.icon(
+                            key: const Key('purchase_cancel_button'),
+                            onPressed: bloqueado ? null : _cerrar,
+                            icon: const Icon(Icons.close_rounded),
+                            label: const Text('Cancelar pago'),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
           ),
         );
       },
@@ -284,7 +297,8 @@ class _CaptureStep extends StatelessWidget {
     final p = controller.producto;
     final cuenta = controller.selectedCuenta;
     final saldoFin = controller.saldoFinanciero;
-    final errorMsg = controller.localValidationError ?? controller.error?.mensaje;
+    final errorMsg =
+        controller.localValidationError ?? controller.error?.mensaje;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -358,176 +372,184 @@ class _CaptureStep extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                const Text('Cuenta de cargo', style: GpagoTokens.subtitleStyle),
-                const SizedBox(height: 8),
-                if (controller.cuentas.isEmpty)
-                  const GpagoStatusBanner(
-                    tone: GpagoBannerTone.rejected,
-                    title: 'Sin cuentas propias disponibles',
-                    description:
-                        'El servidor no devolvió una cuenta financiera propia activa para realizar compras.',
-                  )
-                else ...[
-                  DropdownButtonFormField<int>(
-                    key: const Key('purchase_account_dropdown'),
-                    initialValue: cuenta?.cuentaId,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Cuenta propia (ID servidor)',
-                      helperText: 'Seleccionada desde tu inventario autorizado',
-                    ),
-                    items: controller.cuentas
-                        .map(
-                          (c) => DropdownMenuItem<int>(
-                            value: c.cuentaId,
-                            child: Text(
-                              'ID #${c.cuentaId} · ${_maskAccount(c.numeroCuenta)} (${c.estatus})',
-                              overflow: TextOverflow.ellipsis,
+                  const Text(
+                    'Cuenta de cargo',
+                    style: GpagoTokens.subtitleStyle,
+                  ),
+                  const SizedBox(height: 8),
+                  if (controller.cuentas.isEmpty)
+                    const GpagoStatusBanner(
+                      tone: GpagoBannerTone.rejected,
+                      title: 'Sin cuentas propias disponibles',
+                      description: 'El servidor no devolvió una cuenta financiera propia activa para realizar compras.',
+                    )
+                  else ...[
+                    DropdownButtonFormField<int>(
+                      key: const Key('purchase_account_dropdown'),
+                      initialValue: cuenta?.cuentaId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Cuenta propia (ID servidor)',
+                        helperText:
+                            'Seleccionada desde tu inventario autorizado',
+                      ),
+                      items: controller.cuentas
+                          .map(
+                            (c) => DropdownMenuItem<int>(
+                              value: c.cuentaId,
+                              child: Text(
+                                'ID #${c.cuentaId} · ${_maskAccount(c.numeroCuenta)} (${c.estatus})',
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: controller.isBusy
-                        ? null
-                        : (selectedId) {
-                            if (selectedId == null) return;
-                            final found = controller.cuentas.firstWhere(
-                              (c) => c.cuentaId == selectedId,
-                            );
-                            controller.seleccionarCuenta(found);
-                          },
-                  ),
-                  if (cuenta != null) ...[
-                    const SizedBox(height: 12),
-                    _AccountBalanceBox(
-                      cuenta: cuenta,
-                      saldoFinanciero: saldoFin,
-                      isLoading: controller.isLoadingSaldo,
-                    ),
-                  ],
-                ],
-                const SizedBox(height: 20),
-                const Text(
-                  'Destino e importe',
-                  style: GpagoTokens.subtitleStyle,
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: DestinoPagoModo.values.map((modo) {
-                    final label = switch (modo) {
-                      DestinoPagoModo.telefono => 'Teléfono (10 dígitos)',
-                      DestinoPagoModo.referencia => 'Referencia',
-                      DestinoPagoModo.sinDestino => 'Sin destino',
-                    };
-                    return ChoiceChip(
-                      key: Key('purchase_mode_${modo.apiHint}'),
-                      label: Text(label),
-                      selected: controller.destinoModo == modo,
-                      onSelected: controller.isBusy
+                          )
+                          .toList(),
+                      onChanged: controller.isBusy
                           ? null
-                          : (_) => controller.seleccionarDestinoModo(modo),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 12),
-                if (controller.destinoModo == DestinoPagoModo.telefono)
+                          : (selectedId) {
+                              if (selectedId == null) return;
+                              final found = controller.cuentas.firstWhere(
+                                (c) => c.cuentaId == selectedId,
+                              );
+                              controller.seleccionarCuenta(found);
+                            },
+                    ),
+                    if (cuenta != null) ...[
+                      const SizedBox(height: 12),
+                      _AccountBalanceBox(
+                        cuenta: cuenta,
+                        saldoFinanciero: saldoFin,
+                        isLoading: controller.isLoadingSaldo,
+                      ),
+                    ],
+                  ],
+                  const SizedBox(height: 20),
+                  const Text(
+                    'Destino e importe',
+                    style: GpagoTokens.subtitleStyle,
+                  ),
+                  const SizedBox(height: 10),
+                  if (!controller.compraHabilitada)
+                    const Text(
+                      'Este producto está en el catálogo, pero todavía no tiene una regla de compra habilitada. Por ahora no puedes pagarlo.',
+                    )
+                  else
+                    const Text(
+                      'Los datos solicitados dependen del servicio seleccionado.',
+                    ),
+                  const SizedBox(height: 12),
+                  if (!controller.compraHabilitada)
+                    const SizedBox.shrink()
+                  else if (controller.destinoModo == DestinoPagoModo.telefono)
+                    TextFormField(
+                      key: const Key('purchase_phone_field'),
+                      controller: destinoController,
+                      focusNode: destinoFocus,
+                      textInputAction: TextInputAction.next,
+                      onChanged: (_) =>
+                          controller.limpiarErrorDe(PurchaseField.destino),
+                      onFieldSubmitted: (_) => montoFocus.requestFocus(),
+                      enabled: !controller.isBusy,
+                      keyboardType: TextInputType.number,
+                      maxLength: 10,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: InputDecoration(
+                        errorText: controller.errorDe(PurchaseField.destino),
+                        labelText: 'Número de teléfono a recargar',
+                        hintText: '10 dígitos sin espacios',
+                        helperText: 'Validado por el servidor antes de cobrar',
+                        counterText: '',
+                      ),
+                    )
+                  else if (controller.destinoModo == DestinoPagoModo.referencia)
+                    TextFormField(
+                      key: const Key('purchase_reference_field'),
+                      controller: destinoController,
+                      focusNode: destinoFocus,
+                      textInputAction: TextInputAction.next,
+                      onChanged: (_) =>
+                          controller.limpiarErrorDe(PurchaseField.destino),
+                      onFieldSubmitted: (_) => montoFocus.requestFocus(),
+                      enabled: !controller.isBusy,
+                      maxLength: 100,
+                      decoration: InputDecoration(
+                        errorText: controller.errorDe(PurchaseField.destino),
+                        labelText: 'Referencia del recibo o contrato',
+                        hintText: 'Alfanumérica sin espacios',
+                        helperText: 'Se validará conforme al contrato del producto en el servidor',
+                        counterText: '',
+                      ),
+                    )
+                  else
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: GpagoTokens.canvas,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Text(
+                        'Este producto no requiere teléfono ni referencia adicional.',
+                        style: GpagoTokens.helpStyle,
+                      ),
+                    ),
+                  if (controller.requiereReferenciaAdicional)
+                    TextFormField(
+                      initialValue: controller.referenciaAdicional,
+                      maxLength: 100,
+                      onChanged: (value) =>
+                          controller.referenciaAdicional = value,
+                      decoration: InputDecoration(
+                        labelText: 'Referencia del recibo o contrato',
+                        errorText: controller.errorDe(PurchaseField.destino),
+                        helperText:
+                            'Cópiala de tu recibo; no es una cuenta bancaria.',
+                      ),
+                    ),
+                  const SizedBox(height: 16),
                   TextFormField(
-                    key: const Key('purchase_phone_field'),
-                    controller: destinoController,
-                    focusNode: destinoFocus,
-                    textInputAction: TextInputAction.next,
+                    key: const Key('purchase_amount_field'),
+                    controller: montoController,
+                    focusNode: montoFocus,
+                    textInputAction: TextInputAction.done,
                     onChanged: (_) =>
-                        controller.limpiarErrorDe(PurchaseField.destino),
-                    onFieldSubmitted: (_) => montoFocus.requestFocus(),
+                        controller.limpiarErrorDe(PurchaseField.monto),
+                    onFieldSubmitted: (_) => _enviar(),
+                    readOnly: controller.esMontoFijoCatalogo,
                     enabled: !controller.isBusy,
-                    keyboardType: TextInputType.number,
-                    maxLength: 10,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
                     decoration: InputDecoration(
-                      errorText: controller.errorDe(PurchaseField.destino),
-                      labelText: 'Número telefónico de destino',
-                      hintText: '10 dígitos sin espacios',
-                      helperText: 'Validado por el servidor antes de cobrar',
-                      counterText: '',
-                    ),
-                  )
-                else if (controller.destinoModo == DestinoPagoModo.referencia)
-                  TextFormField(
-                    key: const Key('purchase_reference_field'),
-                    controller: destinoController,
-                    focusNode: destinoFocus,
-                    textInputAction: TextInputAction.next,
-                    onChanged: (_) =>
-                        controller.limpiarErrorDe(PurchaseField.destino),
-                    onFieldSubmitted: (_) => montoFocus.requestFocus(),
-                    enabled: !controller.isBusy,
-                    maxLength: 100,
-                    decoration: InputDecoration(
-                      errorText: controller.errorDe(PurchaseField.destino),
-                      labelText: 'Referencia de servicio',
-                      hintText: 'Alfanumérica sin espacios',
-                      helperText:
-                          'Se validará conforme al contrato del producto en el servidor',
-                      counterText: '',
-                    ),
-                  )
-                else
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: GpagoTokens.canvas,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Text(
-                      'Este modo no envía teléfono ni referencia; el servidor resolverá el destino autorizado.',
-                      style: GpagoTokens.helpStyle,
+                      errorText: controller.errorDe(PurchaseField.monto),
+                      labelText: 'Importe (MXN)',
+                      prefixText: '\$ ',
+                      helperText: controller.esMontoFijoCatalogo
+                          ? 'Importe fijo establecido en el catálogo autorizado'
+                          : 'Ingresa el importe en MXN (hasta 2 decimales)',
                     ),
                   ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  key: const Key('purchase_amount_field'),
-                  controller: montoController,
-                  focusNode: montoFocus,
-                  textInputAction: TextInputAction.done,
-                  onChanged: (_) =>
-                      controller.limpiarErrorDe(PurchaseField.monto),
-                  onFieldSubmitted: (_) => _enviar(),
-                  readOnly: controller.esMontoFijoCatalogo,
-                  enabled: !controller.isBusy,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+                  const SizedBox(height: 24),
+                  ElevatedButton(
+                    key: const Key('purchase_validate_button'),
+                    onPressed:
+                        (controller.isBusy ||
+                            !controller.compraHabilitada ||
+                            !controller.tieneCuentaSeleccionable)
+                        ? null
+                        : _enviar,
+                    child: controller.isBusy
+                        ? const SizedBox(
+                            height: 20,
+                            width: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Text('Prevalidar y revisar importe'),
                   ),
-                  decoration: InputDecoration(
-                    errorText: controller.errorDe(PurchaseField.monto),
-                    labelText: 'Importe (MXN)',
-                    prefixText: '\$ ',
-                    helperText: controller.esMontoFijoCatalogo
-                        ? 'Importe fijo establecido en el catálogo autorizado'
-                        : 'Ingresa el importe en MXN (hasta 2 decimales)',
-                  ),
-                ),
-                const SizedBox(height: 24),
-                ElevatedButton(
-                  key: const Key('purchase_validate_button'),
-                  onPressed:
-                      (controller.isBusy || !controller.tieneCuentaSeleccionable)
-                      ? null
-                      : _enviar,
-                  child: controller.isBusy
-                      ? const SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Text('Prevalidar y revisar importe'),
-                ),
-              ],
-            ),
+                ],
+              ),
             ),
           ),
         ),
@@ -581,7 +603,11 @@ class _PurchaseStepIndicator extends StatelessWidget {
                     ),
                   ),
                   child: i < current
-                      ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
+                      ? const Icon(
+                          Icons.check_rounded,
+                          size: 16,
+                          color: Colors.white,
+                        )
                       : Text(
                           '${i + 1}',
                           style: TextStyle(
@@ -681,10 +707,7 @@ class _AccountBalanceBox extends StatelessWidget {
 }
 
 class _ReviewStep extends StatelessWidget {
-  const _ReviewStep({
-    required this.controller,
-    required this.onCopyKey,
-  });
+  const _ReviewStep({required this.controller, required this.onCopyKey});
 
   final PurchaseController controller;
   final void Function(String key) onCopyKey;
@@ -728,173 +751,176 @@ class _ReviewStep extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: GpagoTokens.canvas,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(
-                        Icons.verified_user_rounded,
-                        color: GpagoTokens.primary,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            p.nombreProducto,
-                            style: GpagoTokens.subtitleStyle.copyWith(
-                              fontSize: 18,
-                            ),
-                          ),
-                          Text(
-                            p.nombreServicio,
-                            style: GpagoTokens.helpStyle,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: GpagoTokens.canvas,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Column(
+                  Row(
                     children: [
-                      _SummaryRow(
-                        label: 'Cuenta propia',
-                        value:
-                            'ID #${cuenta.cuentaId} · ${_maskAccount(cuenta.numeroCuenta)}',
-                      ),
-                      const SizedBox(height: 8),
-                      _SummaryRow(
-                        label: 'Servicio / Producto',
-                        value: '${solicitud.pago.idServicio} / ${solicitud.pago.idProducto}',
-                      ),
-                      const SizedBox(height: 8),
-                      _SummaryRow(
-                        label: 'Destino',
-                        value: solicitud.pago.destinoResumen,
-                      ),
-                      if (validacion.requiereVerificacionReferencia) ...[
-                        const SizedBox(height: 8),
-                        const _SummaryRow(
-                          label: 'Verificación de referencia',
-                          value: 'Requerida en servidor antes de reservar',
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: GpagoTokens.canvas,
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: GpagoTokens.canvas,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: GpagoTokens.hairline),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Importe total a confirmar',
-                        style: GpagoTokens.helpStyle,
+                        child: const Icon(
+                          Icons.verified_user_rounded,
+                          color: GpagoTokens.primary,
+                        ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        GpagoTokens.formatMxn(solicitud.pago.montoPago),
-                        style: GpagoTokens.amountStyle,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: GpagoTokens.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: GpagoTokens.hairline),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.fingerprint_rounded,
-                        size: 20,
-                        color: GpagoTokens.primary,
-                      ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'Clave de idempotencia única (protección anti-duplicados)',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: GpagoTokens.muted,
+                            Text(
+                              p.nombreProducto,
+                              style: GpagoTokens.subtitleStyle.copyWith(
+                                fontSize: 18,
                               ),
                             ),
-                            SelectableText(
-                              key,
-                              style: GpagoTokens.folioStyle.copyWith(
-                                fontSize: 12,
-                              ),
+                            Text(
+                              p.nombreServicio,
+                              style: GpagoTokens.helpStyle,
                             ),
                           ],
                         ),
                       ),
-                      IconButton(
-                        tooltip: 'Copiar clave',
-                        onPressed: () => onCopyKey(key),
-                        icon: const Icon(Icons.copy_rounded, size: 18),
-                      ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 20),
-                ElevatedButton.icon(
-                  key: const Key('purchase_confirm_submit_button'),
-                  onPressed: controller.isSubmittingPayment || controller.isBusy
-                      ? null
-                      : controller.confirmarYEnviarPago,
-                  icon: controller.isSubmittingPayment
-                      ? const SizedBox(
-                          height: 18,
-                          width: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: GpagoTokens.canvas,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      children: [
+                        _SummaryRow(
+                          label: 'Cuenta propia',
+                          value:
+                              'ID #${cuenta.cuentaId} · ${_maskAccount(cuenta.numeroCuenta)}',
+                        ),
+                        const SizedBox(height: 8),
+                        _SummaryRow(
+                          label: 'Servicio / Producto',
+                          value:
+                              '${solicitud.pago.idServicio} / ${solicitud.pago.idProducto}',
+                        ),
+                        const SizedBox(height: 8),
+                        _SummaryRow(
+                          label: 'Destino',
+                          value: solicitud.pago.destinoResumen,
+                        ),
+                        if (validacion.requiereVerificacionReferencia) ...[
+                          const SizedBox(height: 8),
+                          const _SummaryRow(
+                            label: 'Verificación de referencia',
+                            value: 'Requerida en servidor antes de reservar',
                           ),
-                        )
-                      : const Icon(Icons.lock_outline_rounded),
-                  label: Text(
-                    controller.isSubmittingPayment
-                        ? 'Enviando operación segura...'
-                        : 'Confirmar y pagar ${GpagoTokens.formatMxn(solicitud.pago.montoPago)}',
+                        ],
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                OutlinedButton(
-                  key: const Key('purchase_edit_button'),
-                  onPressed: controller.isSubmittingPayment || controller.isBusy
-                      ? null
-                      : () => controller.volverACaptura(),
-                  child: const Text('Modificar datos'),
-                ),
-              ],
-            ),
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: GpagoTokens.canvas,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: GpagoTokens.hairline),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Importe total a confirmar',
+                          style: GpagoTokens.helpStyle,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          GpagoTokens.formatMxn(solicitud.pago.montoPago),
+                          style: GpagoTokens.amountStyle,
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: GpagoTokens.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: GpagoTokens.hairline),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.fingerprint_rounded,
+                          size: 20,
+                          color: GpagoTokens.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Clave de idempotencia única (protección anti-duplicados)',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: GpagoTokens.muted,
+                                ),
+                              ),
+                              SelectableText(
+                                key,
+                                style: GpagoTokens.folioStyle.copyWith(
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Copiar clave',
+                          onPressed: () => onCopyKey(key),
+                          icon: const Icon(Icons.copy_rounded, size: 18),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  ElevatedButton.icon(
+                    key: const Key('purchase_confirm_submit_button'),
+                    onPressed:
+                        controller.isSubmittingPayment || controller.isBusy
+                        ? null
+                        : controller.confirmarYEnviarPago,
+                    icon: controller.isSubmittingPayment
+                        ? const SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.lock_outline_rounded),
+                    label: Text(
+                      controller.isSubmittingPayment
+                          ? 'Enviando operación segura...'
+                          : 'Confirmar y pagar ${GpagoTokens.formatMxn(solicitud.pago.montoPago)}',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton(
+                    key: const Key('purchase_edit_button'),
+                    onPressed:
+                        controller.isSubmittingPayment || controller.isBusy
+                        ? null
+                        : () => controller.volverACaptura(),
+                    child: const Text('Modificar datos'),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -964,8 +990,7 @@ class _ResultStep extends StatelessWidget {
             key: Key('purchase_provider_minus_one_banner'),
             tone: GpagoBannerTone.network,
             title: 'Servicio temporalmente no disponible (código -1)',
-            description:
-                'GestoPago respondió con el código -1. El pago no está confirmado. Consulta su estado antes de volver a pagar.',
+            description: 'GestoPago respondió con el código -1. El pago no está confirmado. Consulta su estado antes de volver a pagar.',
           ),
           const SizedBox(height: 12),
         ],
@@ -1118,7 +1143,9 @@ class _CapturedReceiptCard extends StatelessWidget {
                   Text(
                     producto.textoAyuda!,
                     key: const Key('purchase_receipt_legend'),
-                    style: GpagoTokens.helpStyle.copyWith(color: GpagoTokens.ink),
+                    style: GpagoTokens.helpStyle.copyWith(
+                      color: GpagoTokens.ink,
+                    ),
                   ),
                 ],
               ],
@@ -1152,7 +1179,8 @@ class _PendingOutcomeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final titulo = switch (operacion.estado) {
-      EstadoOperacionPago.reserved => 'Fondos reservados · Pendiente de aplicación',
+      EstadoOperacionPago.reserved =>
+        'Fondos reservados · Pendiente de aplicación',
       EstadoOperacionPago.processing => 'Operación en procesamiento',
       _ => 'Resultado pendiente de confirmación (UNKNOWN)',
     };
@@ -1265,10 +1293,7 @@ class _PendingOutcomeCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                SelectableText(
-                  operacion.id,
-                  style: GpagoTokens.folioStyle,
-                ),
+                SelectableText(operacion.id, style: GpagoTokens.folioStyle),
                 const SizedBox(height: 10),
                 const Text(
                   'Esta respuesta NO acredita una venta aplicada. No realices un nuevo pago; consulta el estado de esta operación.',
@@ -1368,7 +1393,11 @@ class _RejectedOutcomeCard extends StatelessWidget {
         children: [
           const Row(
             children: [
-              Icon(Icons.block_rounded, color: GpagoTokens.rejectedInk, size: 28),
+              Icon(
+                Icons.block_rounded,
+                color: GpagoTokens.rejectedInk,
+                size: 28,
+              ),
               SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -1416,7 +1445,10 @@ class _RejectedOutcomeCard extends StatelessWidget {
                 Text(detalle, style: GpagoTokens.bodyStyle),
                 if (operacion != null) ...[
                   const SizedBox(height: 12),
-                  const Text('Folio de seguimiento', style: GpagoTokens.helpStyle),
+                  const Text(
+                    'Folio de seguimiento',
+                    style: GpagoTokens.helpStyle,
+                  ),
                   SelectableText(operacion!.id, style: GpagoTokens.folioStyle),
                 ],
                 const SizedBox(height: 12),
@@ -1525,8 +1557,7 @@ class _UncertainOutcomeCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  error?.mensaje ??
-                      'Se perdió la comunicación antes de recibir confirmación del servidor.',
+                  error?.mensaje ?? 'Se perdió la comunicación antes de recibir confirmación del servidor.',
                   style: GpagoTokens.bodyStyle,
                 ),
                 const SizedBox(height: 12),

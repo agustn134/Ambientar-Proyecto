@@ -5,7 +5,7 @@
  * (edición de clientes, historial ajeno, fondeo de demostración o gestión de roles).
  */
 import { formatMxn, formatServerTimestamp } from './api-client.mjs';
-import { escapeHtml, icon, renderBanner, renderEmpty, renderLoading } from './ui.mjs';
+import { bindPagination, escapeHtml, icon, renderBanner, renderEmpty, renderLoading, renderPagination } from './ui.mjs';
 import { fieldHtml, viewRegistro } from './views-auth.mjs';
 
 const ESTADO_UI_GESTION = {
@@ -152,11 +152,7 @@ function stepDetalleCliente({ controller }) {
                 </li>`;
               }).join('')}
             </ul>
-            <div class="actions-wrap actions-between">
-              <button type="button" class="btn btn-secondary" id="gestion-historial-prev" ${h.page <= 0 ? 'disabled' : ''}>Anterior</button>
-              <strong>Página ${h.page + 1} de ${Math.max(h.totalPaginas, 1)}</strong>
-              <button type="button" class="btn btn-secondary" id="gestion-historial-next" ${h.page + 1 >= h.totalPaginas ? 'disabled' : ''}>Siguiente</button>
-            </div>`)
+            ${renderPagination({ page: h.page, totalPages: h.totalPaginas, busy: h.isLoading, idPrefix: 'gestion-historial', label: 'Paginación del historial del cliente' })}`)
         : ''}
 
       <h3>Revertir un abono de demostración</h3>
@@ -265,11 +261,11 @@ export function viewGestion({ controller, doc, state, rerender }) {
       ${body}
     </section>
   `;
-  for(const tipo of ['clientes','usuarios']) {
+  for (const tipo of ['clientes', 'usuarios']) {
     const page = controller.gestion[`${tipo}Page`];
+    const totalPages = controller.gestion[`${tipo}TotalPaginas`];
     const buscar = tipo === 'clientes' ? p => controller.buscarClientesGestion(p) : p => controller.buscarUsuariosGestion(p);
-    doc.getElementById(`gestion-${tipo}-prev`)?.addEventListener('click', () => buscar(page-1));
-    doc.getElementById(`gestion-${tipo}-next`)?.addEventListener('click', () => buscar(page+1));
+    bindPagination(doc, `gestion-${tipo}`, { page, totalPages, onPage: buscar });
   }
 
   if (stage === 'menu') {
@@ -278,10 +274,13 @@ export function viewGestion({ controller, doc, state, rerender }) {
     doc.getElementById('gestion-ir-cuentas')?.addEventListener('click', () => controller.abrirCuentasGestion());
     doc.getElementById('gestion-alta-cliente')?.addEventListener('click', () => controller.abrirEditorClienteGestion(true));
   } else if(stage === 'cuentas') {
-    doc.getElementById('gestion-volver-menu').addEventListener('click',()=>controller.irAMenuGestion());
-    doc.getElementById('gestion-cuentas-form').addEventListener('submit',e=>{e.preventDefault();controller.buscarCuentasGestion(0,doc.getElementById('gestion-cuenta-cliente').value.trim());});
-    doc.getElementById('gestion-cuentas-prev').addEventListener('click',()=>controller.buscarCuentasGestion(controller.gestion.cuentas.page-1));
-    doc.getElementById('gestion-cuentas-next').addEventListener('click',()=>controller.buscarCuentasGestion(controller.gestion.cuentas.page+1));
+    doc.getElementById('gestion-volver-menu')?.addEventListener('click',()=>controller.irAMenuGestion());
+    doc.getElementById('gestion-cuentas-form')?.addEventListener('submit',e=>{e.preventDefault();controller.buscarCuentasGestion(0,doc.getElementById('gestion-cuenta-cliente').value.trim());});
+    bindPagination(doc, 'gestion-cuentas', {
+      page: controller.gestion.cuentas.page,
+      totalPages: controller.gestion.cuentas.totalPaginas,
+      onPage: (p) => controller.buscarCuentasGestion(p),
+    });
   } else if (stage === 'clientes') {
     doc.getElementById('gestion-volver-menu')?.addEventListener('click', () => controller.irAMenuGestion());
     doc.getElementById('gestion-clientes-form')?.addEventListener('submit', (e) => {
@@ -303,8 +302,11 @@ export function viewGestion({ controller, doc, state, rerender }) {
     doc.getElementById('gestion-desactivar-cliente')?.addEventListener('click', () => { if(doc.defaultView.confirm('¿Desactivar este cliente y revocar sus sesiones?')) controller.desactivarClienteSeleccionado(); });
     doc.getElementById('gestion-reactivar-cliente')?.addEventListener('click', () => { if(doc.defaultView.confirm('¿Reactivar este cliente?')) controller.reactivarClienteSeleccionado(); });
     doc.getElementById('gestion-ver-historial')?.addEventListener('click', () => controller.verHistorialAjenoDelSeleccionado(0));
-    doc.getElementById('gestion-historial-prev')?.addEventListener('click', () => controller.verHistorialAjenoDelSeleccionado(Math.max(0, controller.gestion.historial.page - 1)));
-    doc.getElementById('gestion-historial-next')?.addEventListener('click', () => controller.verHistorialAjenoDelSeleccionado(controller.gestion.historial.page + 1));
+    bindPagination(doc, 'gestion-historial', {
+      page: controller.gestion.historial.page,
+      totalPages: controller.gestion.historial.totalPaginas,
+      onPage: (p) => controller.verHistorialAjenoDelSeleccionado(p),
+    });
     doc.getElementById('gestion-reversion-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
       const folio=doc.getElementById('gestion-reversion-folio')?.value || '';
@@ -345,8 +347,7 @@ export function viewGestion({ controller, doc, state, rerender }) {
 }
 
 function paginacion(tipo, page, total) {
-  return `<div class="actions-wrap"><button type="button" class="btn btn-secondary" id="gestion-${tipo}-prev" ${page<=0?'disabled':''}>Anterior</button>
-    <span>Página ${page+1} de ${Math.max(1,total)}</span><button type="button" class="btn btn-secondary" id="gestion-${tipo}-next" ${page+1>=total?'disabled':''}>Siguiente</button></div>`;
+  return renderPagination({ page, totalPages: total, idPrefix: `gestion-${tipo}`, label: `Paginación de ${tipo}` });
 }
 
 function stepCuentas(controller) {

@@ -109,8 +109,16 @@ class HomeView extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
                 if (cuenta?.saldoDemostracion == true)
-                  const Padding(padding: EdgeInsets.only(bottom:16), child: Text(
-                    'Saldo de demostración: dinero ficticio. Esta cuenta no puede usarse para pagos reales.')),
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 16),
+                    child: GpagoStatusBanner(
+                      key: Key('home_demo_balance_banner'),
+                      tone: GpagoBannerTone.pending,
+                      title: 'Saldo de demostración',
+                      description:
+                          'Dinero ficticio. Esta cuenta no puede usarse para pagos reales.',
+                    ),
+                  ),
                 GpagoFadeSlide(
                   index: 2,
                   child: SizedBox(

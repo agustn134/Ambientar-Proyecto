@@ -487,6 +487,7 @@ void main() {
               'producto': 'Recarga 100',
               'idCatTipoServicio': 20,
               'tipoFront': '1',
+              'reglasCompra': {'habilitado': true, 'destino': 'TELEFONO', 'requiereReferencia': false, 'montoFijo': 40},
               'hasDigitoVerificador': true,
               'precio': 100.00,
               'showAyuda': false,
@@ -885,6 +886,7 @@ void main() {
               'producto': 'Recarga 40',
               'idCatTipoServicio': 13,
               'tipoFront': '1',
+              'reglasCompra': {'habilitado': true, 'destino': 'TELEFONO', 'requiereReferencia': false, 'montoFijo': 40},
               'hasDigitoVerificador': false,
               'precio': 40.00,
               'showAyuda': true,
@@ -1084,6 +1086,7 @@ void main() {
               'producto': 'Recarga 40',
               'idCatTipoServicio': 13,
               'tipoFront': '1',
+              'reglasCompra': {'habilitado': true, 'destino': 'TELEFONO', 'requiereReferencia': false, 'montoFijo': 40},
               'hasDigitoVerificador': false,
               'precio': 40.00,
               'showAyuda': false,
@@ -1384,7 +1387,20 @@ void main() {
         tester,
         find.byKey(const Key('history_pagination_bar')),
       );
-      expect(find.text('Página 1 de 2'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('history_pagination_bar')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('history_pagination_bar')),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
+      );
 
       await _tapVisible(tester, const Key('history_next_page_button'));
 
@@ -1392,7 +1408,13 @@ void main() {
         tester,
         find.byKey(const Key('history_pagination_bar')),
       );
-      expect(find.text('Página 2 de 2'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('history_pagination_bar')),
+          matching: find.byWidgetPredicate((w) => w is FilledButton),
+        ),
+        findsOneWidget,
+      );
       await _ensureMountedAndVisible(tester, find.text('Producto #310'));
       expect(find.text('Producto #310'), findsOneWidget);
 
@@ -1660,6 +1682,7 @@ void main() {
               'producto': 'Recarga 40',
               'idCatTipoServicio': 13,
               'tipoFront': '1',
+              'reglasCompra': {'habilitado': true, 'destino': 'TELEFONO', 'requiereReferencia': false, 'montoFijo': 40},
               'hasDigitoVerificador': false,
               'precio': 40.00,
               'showAyuda': false,
@@ -1818,6 +1841,7 @@ void main() {
               'producto': 'Recarga Tiempo Aire 40 Pesos',
               'idCatTipoServicio': 13,
               'tipoFront': '1',
+              'reglasCompra': {'habilitado': true, 'destino': 'TELEFONO', 'requiereReferencia': false, 'montoFijo': 40},
               'hasDigitoVerificador': false,
               'precio': 40.00,
               'showAyuda': true,
@@ -2172,6 +2196,7 @@ void main() {
               'producto': 'Pago 150',
               'idCatTipoServicio': 5,
               'tipoFront': '4',
+              'reglasCompra': {'habilitado': true, 'destino': 'REFERENCIA', 'requiereReferencia': true, 'referenciaMinima': 1, 'referenciaMaxima': 100},
               'hasDigitoVerificador': false,
               'precio': 150.00,
               'showAyuda': false,

@@ -5,6 +5,7 @@
  * interna validada, jamás una URL externa).
  */
 export const ROUTES = Object.freeze({
+  landing: { path: '/', protegida: false, titulo: 'Inicio' },
   login: { path: '/login', protegida: false, titulo: 'Iniciar sesión' },
   otp: { path: '/verificacion', protegida: false, titulo: 'Verificación en dos pasos' },
   conflicto: { path: '/sesion-activa', protegida: false, titulo: 'Sesión activa en otra plataforma' },
@@ -52,10 +53,10 @@ function normalizar(pathname) {
   return sinBarraFinal || '/';
 }
 
-/** Interpreta un pathname; '/' equivale a /inicio (el guardián decide si hay sesión). */
+/** Interpreta un pathname; '/' corresponde a la landing pública (si hay sesión, el guardián redirige a /inicio). */
 export function parseRoute(pathname) {
   const p = normalizar(pathname);
-  if (p === '/' || p === '/index.html') return { name: 'inicio', params: {} };
+  if (p === '/' || p === '/index.html') return { name: 'landing', params: {} };
   for (const [name, def] of Object.entries(ROUTES)) {
     if (!def.path.includes(':')) {
       if (def.path === p) return { name, params: {} };
@@ -114,6 +115,7 @@ export function resolverRuta({ name, params = {} }, { stage, tieneDesafio = fals
 
 /** Ruta que corresponde a un `stage` de autenticación. */
 export function rutaDeStage(stage) {
+  if (stage === 'landing') return 'landing';
   if (stage === 'otp') return 'otp';
   if (stage === 'conflict') return 'conflicto';
   if (stage === 'register') return 'registro';

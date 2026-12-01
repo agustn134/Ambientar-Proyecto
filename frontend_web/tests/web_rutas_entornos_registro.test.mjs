@@ -54,12 +54,15 @@ test('Entornos: principal vs simulación; ?apiBase solo en loopback', () => {
   assert.equal(mixto.baseUrl, PRINCIPAL_BASE_URL);
 });
 
-test('Simulación: el cliente bloquea /api/gestopago/* sin enviar la petición', async () => {
-  let llamadas = 0;
-  const api = new GpagoWebApiClient({ baseUrl: SIMULACION_BASE_URL, fetchImpl: async () => { llamadas += 1; throw new Error('no debe llamarse'); } });
-  await assert.rejects(() => api.consultarCatalogoProductos({ accessToken: 't' }), (e) => e.codigo === 'ENTORNO_SIMULACION_BLOQUEADO' && e.statusCode === 403);
-  await assert.rejects(() => api.crearPagoIdempotente({ accessToken: 't', idempotencyKey: 'k', solicitud: {} }), (e) => e.codigo === 'ENTORNO_SIMULACION_BLOQUEADO');
-  assert.equal(llamadas, 0);
+test('Simulación: el catálogo y la compra usan exclusivamente rutas simuladas', async () => {
+  const rutas = [];
+  const api = new GpagoWebApiClient({ baseUrl: SIMULACION_BASE_URL, fetchImpl: async (url) => {
+    rutas.push(new URL(url).pathname);
+    return new Response(JSON.stringify({status:200,datos:[],codigo:'EXITO'}),{status:200});
+  }});
+  await api.consultarCatalogoProductos({accessToken:'t'});
+  await api.crearPagoIdempotente({accessToken:'t',idempotencyKey:'prueba-0001',solicitud:{}});
+  assert.deepEqual(rutas,['/api/simulacion/productos','/api/simulacion/pagos']);
 });
 
 test('Registro: validadores clave y clasificación de errores sin reenvío automático', async () => {

@@ -2,6 +2,8 @@ import { formatServerTimestamp } from './api-client.mjs';
 import { CAMPOS, PASOS } from './registro.mjs';
 import { ROUTES } from './router.mjs';
 import { escapeHtml, icon, renderBanner } from './ui.mjs';
+import { mountLandingMotion } from './landing-motion.mjs';
+import { renderLandingContent, mountFeatureSwitcher } from './landing-content.mjs';
 
 /* ───────────── Piezas de formulario accesibles ───────────── */
 
@@ -94,6 +96,46 @@ export function bindPasswordToggles(root) {
 }
 
 const CORREO_RE = /^[^\s@]+@[^\s@]+$/;
+
+/* ───────────── Landing pública ("/") ───────────── */
+
+export function viewLanding({ controller, appEl, win }) {
+  const simulacion = controller.esSimulacion
+    ? `<div class="status-banner status-simulacion" role="status">
+         <div class="status-header"><span class="status-icon">${icon('flask')}</span><h2>Entorno de simulación</h2></div>
+         <p>Estás en un entorno de práctica con dinero ficticio. Las operaciones no realizan cargos reales.</p>
+       </div>`
+    : '';
+  appEl.innerHTML = `
+    <div class="landing-page">
+      ${simulacion}
+      <section class="landing-hero landing-cinema" data-motion-hero aria-labelledby="landing-heading">
+        <div class="landing-cinema-stage">
+        <div class="landing-film" aria-hidden="true">
+          <video data-src="/assets/gpago-landing.mp4" poster="/assets/gpago-access.png" autoplay muted loop playsinline preload="metadata" tabindex="-1" disablepictureinpicture></video>
+        </div>
+        <div class="landing-hero-copy">
+          <span class="landing-eyebrow">${icon('shield', { cls: 'icon-sm' })}<span>Pagos de servicios y recargas</span></span>
+          <h1 id="landing-heading" tabindex="-1">Tus servicios.<br>Tus recargas.<br><em>Tu día, más simple.</em></h1>
+          <p class="landing-lead">
+            Elige tu servicio, revisa los datos y consulta el resultado. Tu historial y tus comprobantes, en un solo lugar.
+          </p>
+          <div class="actions-wrap">
+            <a class="btn btn-primary btn-lg" href="${ROUTES.registro.path}" data-route>Crear cuenta</a>
+            <a class="btn btn-secondary btn-lg" href="${ROUTES.login.path}" data-route>Iniciar sesión</a>
+          </div>
+        </div>
+        <div class="landing-film-controls"><span>Todo empieza con un paso.</span><button type="button" class="btn btn-on-dark" data-video-toggle aria-pressed="false" hidden>Reproducir video</button></div>
+        <span class="landing-scroll-hint" aria-hidden="true">Descubre GPago ↓</span>
+        </div>
+      </section>
+
+      ${renderLandingContent()}
+    </div>`;
+  const stopMotion = mountLandingMotion(appEl, win);
+  const stopFeatures = mountFeatureSwitcher(appEl);
+  return () => { stopMotion(); stopFeatures(); };
+}
 
 /* ───────────── Autenticación ───────────── */
 
@@ -234,35 +276,35 @@ function resumenRegistro(reg) {
       ${filas.map(([k, val]) => `<div class="summary-row"><span>${escapeHtml(k)}</span><strong>${escapeHtml(val || '—')}</strong></div>`).join('')}
     </div>`;
   return `
-    <div class="stack-md">
+    <div class="reg-review stack-md">
       <h2>Revisa tus datos</h2>
-      ${bloque('Nombres',0,[['Nombre',nombre]])}
-      ${bloque('Nacimiento y nacionalidad',1,[['Nacimiento',v.fechaNacimiento],['Sexo',nombreDe(reg.catalogos.sexos.items,v.sexoId)],['Nacionalidad',nombreDe(reg.catalogos.nacionalidades.items,v.nacionalidadId)]])}
-      ${bloque('CURP y RFC',2,[['CURP',v.curp.toUpperCase()],['RFC',v.rfc.toUpperCase()]])}
-      ${bloque('Domicilio',3,[['Domicilio',[v.calle,v.numeroExterior,v.numeroInterior].filter(Boolean).join(' ')],['Colonia',col?.colonia],['Municipio y estado',col?`${col.municipio}, ${col.estado}`:''],['C. P.',v.codigoPostal]])}
-      ${bloque('Contacto',4,[['Correo',v.correoElectronico.toLowerCase()],['Móvil',v.telefonoMovil]])}
-      ${bloque('Información laboral',5,[['Ocupación',v.ocupacion],['Empresa',v.empresa],['Ingreso mensual',v.ingresoMensual]])}
+      ${bloque('Nombres', 0, [['Nombre', nombre]])}
+      ${bloque('Nacimiento y nacionalidad', 1, [['Nacimiento', v.fechaNacimiento], ['Sexo', nombreDe(reg.catalogos.sexos.items, v.sexoId)], ['Nacionalidad', nombreDe(reg.catalogos.nacionalidades.items, v.nacionalidadId)]])}
+      ${bloque('CURP y RFC', 2, [['CURP', v.curp.toUpperCase()], ['RFC', v.rfc.toUpperCase()]])}
+      ${bloque('Domicilio', 3, [['Domicilio', [v.calle, v.numeroExterior, v.numeroInterior].filter(Boolean).join(' ')], ['Colonia', col?.colonia], ['Municipio y estado', col ? `${col.municipio}, ${col.estado}` : ''], ['C. P.', v.codigoPostal]])}
+      ${bloque('Contacto', 4, [['Correo', v.correoElectronico.toLowerCase()], ['Móvil', v.telefonoMovil]])}
+      ${bloque('Información laboral', 5, [['Ocupación', v.ocupacion], ['Empresa', v.empresa], ['Ingreso mensual', v.ingresoMensual]])}
     </div>`;
 }
 
 function registroPaso(reg, paso) {
-  const v=reg.valores,e=reg.errores,cat=reg.catalogos;
-  const texto=(campo,label,extra={})=>fieldHtml({id:`reg-${campo}`,label,value:v[campo],error:e[campo],required:true,maxlength:100,...extra});
-  const lista=(campo,label,catalogo)=>selectHtml({id:`reg-${campo}`,label,options:cat[catalogo].items,value:v[campo],error:e[campo],state:cat[catalogo]});
-  let campos='';
-  if(paso===0) campos=texto('nombre','Nombre',{autocomplete:'given-name',maxlength:38})+texto('segundoNombre','Segundo nombre',{required:false,maxlength:38})+texto('apellidoPaterno','Apellido paterno',{maxlength:50})+texto('apellidoMaterno','Apellido materno',{maxlength:50});
-  else if(paso===1) campos=texto('fechaNacimiento','Fecha de nacimiento',{type:'date',autocomplete:'bday',hint:'Debes tener al menos 18 años.'})+lista('sexoId','Sexo','sexos')+lista('nacionalidadId','Nacionalidad','nacionalidades')+lista('estadoCivilId','Estado civil','estadosCiviles')+lista('estadoNacimiento','Entidad de nacimiento (para sugerir CURP)','entidadesNacimiento')+'<p class="help-text">La entidad de nacimiento puede ser distinta a la de tu domicilio.</p>';
-  else if(paso===2) campos='<p role="note" class="help-text">Sugerencia parcial: completa los últimos 3 caracteres del RFC y los últimos 2 de la CURP con tus documentos oficiales. Verifica la información; no es una consulta a SAT o RENAPO. Puedes corregir el texto sin perder lo que ya capturaste.</p>'+texto('curp','CURP',{maxlength:18,readonly:Boolean(reg.edicion),extra:'autocapitalize="characters" spellcheck="false"'})+texto('rfc','RFC',{maxlength:13,readonly:Boolean(reg.edicion),extra:'autocapitalize="characters" spellcheck="false"'});
-  else if(paso===3) {
-    const a=reg.asentamientos,col=reg.asentamientoSeleccionado;
-    campos=lista('paisId','País','paises')+texto('codigoPostal','Código postal',{maxlength:5,inputmode:'numeric',autocomplete:'postal-code',hint:'Escribe 5 dígitos para consultar colonias, municipio y estado.'})
-      +(a.loading?'<p role="status">Buscando colonias…</p>':a.error?`<p role="alert">${escapeHtml(a.error.description)}</p><button type="button" data-retry-cp>Reintentar</button>`:a.consultado&&!a.items.length?'<p role="status">No se encontraron colonias para este código postal.</p>':'')
-      +selectHtml({id:'reg-asentamientoId',label:'Colonia',options:a.items.map(x=>({id:x.id,etiqueta:x.tipo?`${x.colonia} (${x.tipo})`:x.colonia})),value:v.asentamientoId,error:e.asentamientoId,disabled:!a.items.length,placeholder:'Selecciona tu colonia'})
-      +(col?`<p class="help-text">${escapeHtml(col.municipio)}, ${escapeHtml(col.estado)}</p>`:'')
-      +texto('calle','Calle',{autocomplete:'address-line1'})+texto('numeroExterior','Número exterior',{maxlength:20})+texto('numeroInterior','Número interior',{required:false,maxlength:20});
-  } else if(paso===4) campos=texto('correoElectronico','Correo electrónico',{type:'email',readonly:Boolean(reg.edicion),autocomplete:'email'})+(reg.verificandoCorreo?'<p role="status">Verificando disponibilidad del correo…</p>':'')+texto('telefonoMovil','Teléfono móvil',{type:'tel',inputmode:'numeric',maxlength:10,hint:'10 dígitos, sin espacios.'})+texto('telefonoAlternativo','Teléfono alternativo',{type:'tel',inputmode:'numeric',maxlength:10,required:false});
-  else if(paso===5) campos=texto('ocupacion','Ocupación',{extra:'list="reg-ocupaciones"',hint:'Elige una sugerencia o escribe tu ocupación.'})+`<datalist id="reg-ocupaciones">${cat.ocupaciones.items.map(o=>`<option value="${escapeHtml(o.descripcion)}"></option>`).join('')}</datalist>`+texto('empresa','Empresa')+texto('ingresoMensual','Ingreso mensual (MXN)',{inputmode:'decimal',hint:'Hasta 2 decimales. Ejemplo: 12500.50'});
-  else campos=(reg.edicion?'':texto('password','Contraseña',{type:'password',autocomplete:'new-password',hint:'Mínimo 8 caracteres con mayúscula, minúscula, número y símbolo.',rightAction:passwordToggle('reg-password')})+texto('confirmacionPassword','Confirmar contraseña',{type:'password',autocomplete:'new-password'}))+resumenRegistro(reg)+'<p role="note">Revisa que tu información sea correcta. Antes de cada pago verifica también el servicio, la referencia y el importe.</p>';
+  const v = reg.valores, e = reg.errores, cat = reg.catalogos;
+  const texto = (campo, label, extra = {}) => fieldHtml({ id: `reg-${campo}`, label, value: v[campo], error: e[campo], required: true, maxlength: 100, ...extra });
+  const lista = (campo, label, catalogo) => selectHtml({ id: `reg-${campo}`, label, options: cat[catalogo].items, value: v[campo], error: e[campo], state: cat[catalogo] });
+  let campos = '';
+  if (paso === 0) campos = texto('nombre', 'Nombre', { autocomplete: 'given-name', maxlength: 38 }) + texto('segundoNombre', 'Segundo nombre', { required: false, maxlength: 38 }) + texto('apellidoPaterno', 'Apellido paterno', { maxlength: 50 }) + texto('apellidoMaterno', 'Apellido materno', { maxlength: 50 });
+  else if (paso === 1) campos = texto('fechaNacimiento', 'Fecha de nacimiento', { type: 'date', autocomplete: 'bday', hint: 'Debes tener al menos 18 años.' }) + lista('sexoId', 'Sexo', 'sexos') + lista('nacionalidadId', 'Nacionalidad', 'nacionalidades') + lista('estadoCivilId', 'Estado civil', 'estadosCiviles') + lista('estadoNacimiento', 'Entidad de nacimiento (para sugerir CURP)', 'entidadesNacimiento') + '<p class="help-text">La entidad de nacimiento puede ser distinta a la de tu domicilio.</p>';
+  else if (paso === 2) campos = '<p role="note" class="help-text">Sugerencia parcial: completa los últimos 3 caracteres del RFC y los últimos 2 de la CURP con tus documentos oficiales. Verifica la información; no es una consulta a SAT o RENAPO. Puedes corregir el texto sin perder lo que ya capturaste.</p>' + texto('curp', 'CURP', { maxlength: 18, readonly: Boolean(reg.edicion), extra: 'autocapitalize="characters" spellcheck="false"' }) + texto('rfc', 'RFC', { maxlength: 13, readonly: Boolean(reg.edicion), extra: 'autocapitalize="characters" spellcheck="false"' });
+  else if (paso === 3) {
+    const a = reg.asentamientos, col = reg.asentamientoSeleccionado;
+    campos = lista('paisId', 'País', 'paises') + texto('codigoPostal', 'Código postal', { maxlength: 5, inputmode: 'numeric', autocomplete: 'postal-code', hint: 'Escribe 5 dígitos para consultar colonias, municipio y estado.' })
+      + (a.loading ? '<p role="status">Buscando colonias…</p>' : a.error ? `<p role="alert">${escapeHtml(a.error.description)}</p><button type="button" data-retry-cp>Reintentar</button>` : a.consultado && !a.items.length ? '<p role="status">No se encontraron colonias para este código postal.</p>' : '')
+      + selectHtml({ id: 'reg-asentamientoId', label: 'Colonia', options: a.items.map(x => ({ id: x.id, etiqueta: x.tipo ? `${x.colonia} (${x.tipo})` : x.colonia })), value: v.asentamientoId, error: e.asentamientoId, disabled: !a.items.length, placeholder: 'Selecciona tu colonia' })
+      + (col ? `<p class="help-text">${escapeHtml(col.municipio)}, ${escapeHtml(col.estado)}</p>` : '')
+      + texto('calle', 'Calle', { autocomplete: 'address-line1' }) + texto('numeroExterior', 'Número exterior', { maxlength: 20 }) + texto('numeroInterior', 'Número interior', { required: false, maxlength: 20 });
+  } else if (paso === 4) campos = texto('correoElectronico', 'Correo electrónico', { type: 'email', readonly: Boolean(reg.edicion), autocomplete: 'email' }) + (reg.verificandoCorreo ? '<p role="status">Verificando disponibilidad del correo…</p>' : '') + texto('telefonoMovil', 'Teléfono móvil', { type: 'tel', inputmode: 'numeric', maxlength: 10, hint: '10 dígitos, sin espacios.' }) + texto('telefonoAlternativo', 'Teléfono alternativo', { type: 'tel', inputmode: 'numeric', maxlength: 10, required: false });
+  else if (paso === 5) campos = texto('ocupacion', 'Ocupación', { extra: 'list="reg-ocupaciones"', hint: 'Elige una sugerencia o escribe tu ocupación.' }) + `<datalist id="reg-ocupaciones">${cat.ocupaciones.items.map(o => `<option value="${escapeHtml(o.descripcion)}"></option>`).join('')}</datalist>` + texto('empresa', 'Empresa') + texto('ingresoMensual', 'Ingreso mensual (MXN)', { inputmode: 'decimal', hint: 'Hasta 2 decimales. Ejemplo: 12500.50' });
+  else campos = (reg.edicion ? '' : texto('password', 'Contraseña', { type: 'password', autocomplete: 'new-password', hint: 'Mínimo 8 caracteres con mayúscula, minúscula, número y símbolo.', rightAction: passwordToggle('reg-password') }) + texto('confirmacionPassword', 'Confirmar contraseña', { type: 'password', autocomplete: 'new-password', rightAction: passwordToggle('reg-confirmacionPassword') })) + resumenRegistro(reg) + '<p role="note">Revisa que tu información sea correcta. Antes de cada pago verifica también el servicio, la referencia y el importe.</p>';
   return `<div class="form-grid two">${campos}</div>`;
 }
 export function viewRegistro({ controller, doc, appEl, state, rerender }) {
@@ -281,7 +323,17 @@ export function viewRegistro({ controller, doc, appEl, state, rerender }) {
     return;
   }
   const ultimo = reg.paso === PASOS.length - 1;
-  const steps = PASOS.map((t, i) => `<li class="${i < reg.paso ? 'done' : ''}" ${i === reg.paso ? 'aria-current="step"' : ''}><span class="sr-only">Paso ${i + 1} de ${PASOS.length}: </span>${escapeHtml(t)}</li>`).join('');
+  const ayudas = [
+    ['Empecemos por tu nombre', 'Escribe tus nombres y apellidos como aparecen en tu identificación.'],
+    ['Cuéntanos un poco de ti', 'Completa tus datos de nacimiento y nacionalidad.'],
+    ['Tu identidad, bien registrada', 'Revisa las sugerencias de CURP y RFC y completa los caracteres que faltan.'],
+    ['¿Cuál es tu domicilio?', 'Empieza con tu código postal para encontrar tu colonia, municipio y estado.'],
+    ['Mantengámonos en contacto', 'Usa un correo al que tengas acceso: ahí recibirás tu código de verificación.'],
+    ['Tu información laboral', 'Indica tu ocupación y los datos de tu actividad actual.'],
+    ['Todo listo para revisar', 'Comprueba tus datos antes de guardar. Puedes volver a cualquier sección para corregirlos.'],
+  ];
+  const [tituloPaso, ayudaPaso] = ayudas[reg.paso];
+  const steps = PASOS.map((t, i) => `<li class="reg-step" data-done="${i < reg.paso}" ${i === reg.paso ? 'aria-current="step"' : ''}><span class="reg-step-number" aria-hidden="true">${i < reg.paso ? '✓' : i + 1}</span><span class="reg-step-label"><span class="sr-only">Paso ${i + 1} de ${PASOS.length}: </span>${escapeHtml(t)}</span></li>`).join('');
   const salir = state.confirmarSalida
     ? `<div class="status-banner status-pending" role="alertdialog" aria-labelledby="reg-exit-t">
          <div class="status-header"><span class="status-icon">${icon('alert')}</span><h2 id="reg-exit-t">¿Salir del registro?</h2></div>
@@ -290,18 +342,23 @@ export function viewRegistro({ controller, doc, appEl, state, rerender }) {
        </div>`
     : '';
   appEl.innerHTML = `
-    <section class="wide-shell stack-lg" aria-labelledby="reg-heading">
-      <div class="card stack-md">
-        <div class="stack-sm">
+    <section class="reg-shell" aria-labelledby="reg-heading">
+      <div class="reg-layout">
+        <aside class="reg-guide">
+          <p class="reg-eyebrow">TU CUENTA GPAGO</p>
           <h1 id="reg-heading" tabindex="-1">${reg.edicion ? 'Editar cliente' : 'Crear cuenta'}</h1>
-          <p class="help-text">Paso ${reg.paso + 1} de ${PASOS.length}: ${escapeHtml(PASOS[reg.paso])}. Los campos con <span aria-hidden="true">*</span><span class="sr-only">asterisco</span> son obligatorios.</p>
-          <ol class="stepper" aria-label="Progreso del registro">${steps}</ol>
-        </div>
+          <p class="reg-guide-copy">Tus servicios y recargas empiezan aquí. Completa tu información, paso a paso.</p>
+          <p class="reg-progress-caption">Paso ${reg.paso + 1} de ${PASOS.length}</p>
+          <div class="progress-track" role="progressbar" aria-label="Progreso del registro" aria-valuemin="1" aria-valuemax="${PASOS.length}" aria-valuenow="${reg.paso + 1}"><div class="progress-fill" style="width:${Math.round(((reg.paso + 1) / PASOS.length) * 100)}%"></div></div>
+          <ol class="reg-steps" aria-label="Progreso del registro">${steps}</ol>
+        </aside>
+        <div class="reg-panel">
+          <header class="reg-panel-heading"><p class="reg-eyebrow">${escapeHtml(PASOS[reg.paso])}</p><h2>${escapeHtml(tituloPaso)}</h2><p>${escapeHtml(ayudaPaso)}</p><p class="reg-required">Los campos con <span aria-hidden="true">*</span><span class="sr-only">asterisco</span> son obligatorios.</p></header>
         ${renderBanner(reg.feedback)}
         ${salir}
         <form id="reg-form" class="stack-md" novalidate>
           ${registroPaso(reg, reg.paso)}
-          <div class="actions-wrap actions-between">
+          <div class="reg-actions actions-wrap actions-between">
             <button type="button" id="reg-cancel" class="btn btn-text" ${reg.isSubmitting ? 'disabled' : ''}>Cancelar</button>
             <div class="actions-wrap">
               ${reg.paso > 0 ? `<button type="button" id="reg-prev" class="btn btn-secondary" ${reg.isSubmitting ? 'disabled' : ''}>Anterior</button>` : ''}
@@ -309,7 +366,8 @@ export function viewRegistro({ controller, doc, appEl, state, rerender }) {
             </div>
           </div>
         </form>
-        <p class="help-text">¿Ya tienes cuenta? <a href="${ROUTES.login.path}" data-route>Inicia sesión</a></p>
+        <p class="reg-login help-text">¿Ya tienes cuenta? <a href="${ROUTES.login.path}" data-route>Inicia sesión</a></p>
+        </div>
       </div>
     </section>`;
 
@@ -327,18 +385,18 @@ export function viewRegistro({ controller, doc, appEl, state, rerender }) {
     } else {
       el.addEventListener('input', () => {
         reg.setValor(campo, el.value);
-        if(el.value!==reg.valores[campo]) el.value=reg.valores[campo];
-        applyFieldError(doc, `reg-${campo}`, reg.errores[campo]??'');
+        if (el.value !== reg.valores[campo]) el.value = reg.valores[campo];
+        applyFieldError(doc, `reg-${campo}`, reg.errores[campo] ?? '');
       });
     }
     el.addEventListener('blur', () => {
       if (reg.isSubmitting || campo === 'codigoPostal' || el.tagName === 'SELECT') return;
       if (el.value === '' && !el.required) { applyFieldError(doc, `reg-${campo}`, ''); return; }
       applyFieldError(doc, `reg-${campo}`, reg.validarCampo(campo));
-      if(campo==='correoElectronico' && !reg.edicion) reg.verificarCorreo();
+      if (campo === 'correoElectronico' && !reg.edicion) reg.verificarCorreo();
     });
   }
-  const catMap = { 'reg-sexoId': 'sexos', 'reg-nacionalidadId': 'nacionalidades', 'reg-estadoCivilId': 'estadosCiviles', 'reg-paisId': 'paises', 'reg-estadoNacimiento':'entidadesNacimiento' };
+  const catMap = { 'reg-sexoId': 'sexos', 'reg-nacionalidadId': 'nacionalidades', 'reg-estadoCivilId': 'estadosCiviles', 'reg-paisId': 'paises', 'reg-estadoNacimiento': 'entidadesNacimiento' };
   appEl.querySelectorAll('[data-retry]').forEach((b) => b.addEventListener('click', () => reg.reintentarCatalogo(catMap[b.dataset.retry])));
   appEl.querySelector('[data-retry-cp]')?.addEventListener('click', () => reg.reintentarAsentamientos());
   appEl.querySelectorAll('[data-reg-edit]').forEach((b) => b.addEventListener('click', () => reg.irAPaso(Number(b.dataset.regEdit))));

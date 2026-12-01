@@ -196,3 +196,71 @@ export function createToaster(doc, win, { regionId = 'toast-region', duration = 
     clear() { [...region?.children ?? []].forEach(quitar); },
   };
 }
+
+/* ───────────── Paginación unificada y accesible ───────────── */
+
+/** Calcula los elementos visibles de paginación (base 0): números de página y elipsis `'...'`. */
+export function buildPaginationItems(page, totalPages) {
+  const total = Math.max(0, Number(totalPages) || 0);
+  if (total <= 1) return total === 1 ? [0] : [];
+  const current = Math.min(Math.max(0, Number(page) || 0), total - 1);
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i);
+
+  const items = [0];
+  const start = Math.max(1, current - 1);
+  const end = Math.min(total - 2, current + 1);
+  if (start > 1) items.push('...');
+  for (let i = start; i <= end; i += 1) items.push(i);
+  if (end < total - 2) items.push('...');
+  items.push(total - 1);
+  return items;
+}
+
+/** Renderiza `Anterior | 1 | 2 | 3 | … | Siguiente` dentro de `<nav aria-label="...">`. */
+export function renderPagination({ page, totalPages, busy = false, idPrefix, label = 'Paginación' }) {
+  const total = Math.max(0, Number(totalPages) || 0);
+  if (total <= 0) return '';
+  const current = Math.min(Math.max(0, Number(page) || 0), total - 1);
+  const items = buildPaginationItems(current, total);
+  const prevDisabled = current <= 0 || busy;
+  const nextDisabled = current + 1 >= total || busy;
+
+  const pagesHtml = items.map((item) => {
+    if (item === '...') {
+      return '<li class="pagination-gap"><span class="pagination-ellipsis" aria-hidden="true">…</span></li>';
+    }
+    const isCurrent = item === current;
+    return `<li class="pagination-page ${isCurrent ? 'is-current' : ''}"><button type="button" class="pagination-btn" id="${escapeHtml(idPrefix)}-page-${item}" data-page="${item}" ${isCurrent ? 'aria-current="page"' : ''} ${busy ? 'disabled' : ''} aria-label="Página ${item + 1}">${item + 1}</button></li>`;
+  }).join('');
+
+  return `
+    <nav class="pagination" aria-label="${escapeHtml(label)}" data-pagination="${escapeHtml(idPrefix)}">
+      <p class="pagination-caption" role="status">Página ${current + 1} de ${total}</p>
+      <ul class="pagination-list">
+        <li><button type="button" class="pagination-btn" id="${escapeHtml(idPrefix)}-prev" ${prevDisabled ? 'disabled' : ''}>Anterior</button></li>
+        ${pagesHtml}
+        <li><button type="button" class="pagination-btn" id="${escapeHtml(idPrefix)}-next" ${nextDisabled ? 'disabled' : ''}>Siguiente</button></li>
+      </ul>
+    </nav>`;
+}
+
+export function bindPagination(docOrRoot, idPrefix, { page, totalPages, onPage }) {
+  const total = Math.max(0, Number(totalPages) || 0);
+  if (total <= 0) return;
+  const current = Math.min(Math.max(0, Number(page) || 0), total - 1);
+  const byId = (id) => (typeof docOrRoot?.getElementById === 'function'
+    ? docOrRoot.getElementById(id)
+    : docOrRoot?.querySelector?.(`#${id}`));
+  byId(`${idPrefix}-prev`)?.addEventListener('click', () => {
+    if (current > 0) onPage(current - 1);
+  });
+  byId(`${idPrefix}-next`)?.addEventListener('click', () => {
+    if (current + 1 < total) onPage(current + 1);
+  });
+  for (const item of buildPaginationItems(current, total)) {
+    if (item === '...') continue;
+    byId(`${idPrefix}-page-${item}`)?.addEventListener('click', () => {
+      if (item !== current) onPage(item);
+    });
+  }
+}

@@ -32,3 +32,50 @@ La interfaz pública ya no ofrece selector de entorno, campo de URL ni enlaces a
 - `GPAGO_ENTORNO=simulacion` apunta al backend de simulación y muestra el aviso de dinero ficticio.
 
 Es una variable del **servidor** (`server.mjs`): al servir `index.html` rellena `<meta name="gpago-entorno">`. Un hosting puramente estático no puede leer variables de entorno en ejecución; allí el valor queda en `principal`. Para la simulación, crea un servicio web aparte con `GPAGO_ENTORNO=simulacion`. En desarrollo local, `?apiBase=` sigue aceptándose solo desde loopback.
+
+## Recargas en el Static Site público (corrección aplicada)
+
+El 1 de diciembre de 2026 se configuró en el panel de gpago-web, Static Site
+srv-dc6t03vavr4c73fpipug, Redirects/Rewrites:
+
+| Source | Destination | Action |
+|---|---|---|
+| /* | /index.html | Rewrite |
+
+Esta regla hace que los enlaces directos y recargas de /inicio, /login y
+/crear-cuenta carguen el shell y después el router de la aplicación. No es una
+redirección 301/302 ni modifica las reglas del backend. Render conserva los
+archivos existentes (CSS, JS, imágenes) al aplicar la regla comodín.
+
+Se verificaron en navegador la navegación directa a /inicio (redirige al login
+cuando no hay sesión), la recarga de ese login y el enlace directo al registro.
+El ajuste se guardó directamente en Render; no requiere nuevo commit ni deploy.
+Al recrear el Static Site debe conservarse esta regla. La configuración Docker
+anterior es una alternativa: el sitio público actual es estático y no ejecuta
+server.mjs ni su fallback de rutas.
+
+Fuente: https://render.com/docs/redirects-rewrites
+
+## Compra web en el entorno simulado
+
+La web conecta catálogo, saldo, compra, procesamiento, recuperación por clave,
+historial paginado y detalle a `/api/simulacion`. Nunca usa `/api/gestopago`
+para una operación ficticia. La confirmación usa el escenario EXITO; el importe
+se descuenta exclusivamente de `simulacion_saldos`. El resultado se conserva
+antes de procesar para poder consultarlo si se pierde la respuesta.
+
+El HTML estático y el servidor Node seleccionan simulación por defecto.
+`GPAGO_ENTORNO=principal` permite publicar la integración principal separadamente.
+Reinicia `node frontend_web/server.mjs` después de actualizarlo. En un Static Site,
+la etiqueta meta de index.html fija el entorno; una variable de runtime no cambia HTML estático.
+
+Antes de usarlo en Render: desplegar este backend en el servicio con perfil
+`simulacion`, aplicar V19 y configurar SMTP/Mailjet y SIMULACION_STORAGE_KEY_BASE64
+allí. Son usuarios, cuentas y saldo del entorno aislado; no se trasladan los del
+principal. El catálogo extendido requiere productos activos en su base local.
+El endpoint de fondeo ficticio existente es POST /api/simulacion/cuentas/{id}/fondear.
+
+El ticket se obtiene de la operación persistida y el correo se encola únicamente
+tras CAPTURED. Su envío requiere el worker y Mailjet configurados; una compra
+exitosa no prueba la entrega del correo. Los tickets identifican la simulación
+explícitamente. No se hicieron transacciones externas ni envíos de correo en las pruebas.

@@ -596,3 +596,150 @@ class _Orb extends StatelessWidget {
     );
   }
 }
+
+/// Paginación unificada y accesible: `Anterior | 1 | 2 | … | Siguiente`.
+/// Reutilizable en Historial, Gestión y listados paginados por el servidor.
+class GpagoPaginationBar extends StatelessWidget {
+  const GpagoPaginationBar({
+    super.key,
+    required this.currentPage,
+    required this.totalPages,
+    required this.onPageSelected,
+    this.isLoading = false,
+    this.semanticsLabel = 'Paginación',
+    this.prevButtonKey,
+    this.nextButtonKey,
+  });
+
+  final int currentPage;
+  final int totalPages;
+  final ValueChanged<int> onPageSelected;
+  final bool isLoading;
+  final String semanticsLabel;
+  final Key? prevButtonKey;
+  final Key? nextButtonKey;
+
+  static List<int?> buildItems(int page, int total) {
+    if (total <= 0) return const [];
+    if (total == 1) return const [0];
+    final current = page.clamp(0, total - 1);
+    if (total <= 7) {
+      return List<int?>.generate(total, (i) => i);
+    }
+    final items = <int?>[0];
+    final start = (current - 1).clamp(1, total - 2);
+    final end = (current + 1).clamp(1, total - 2);
+    if (start > 1) items.add(null);
+    for (var i = start; i <= end; i++) {
+      items.add(i);
+    }
+    if (end < total - 2) items.add(null);
+    items.add(total - 1);
+    return items;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final totalSafe = totalPages > 0 ? totalPages : 1;
+    final currentSafe = currentPage.clamp(0, totalSafe - 1);
+    final items = buildItems(currentSafe, totalSafe);
+
+    return Semantics(
+      container: true,
+      label: semanticsLabel,
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              OutlinedButton.icon(
+                key: prevButtonKey,
+                onPressed: (!isLoading && currentSafe > 0)
+                    ? () => onPageSelected(currentSafe - 1)
+                    : null,
+                icon: const Icon(Icons.chevron_left_rounded),
+                label: const Text('Anterior'),
+              ),
+              for (final item in items)
+                if (item == null)
+                  const ExcludeSemantics(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 6),
+                      child: Text('…', style: GpagoTokens.helpStyle),
+                    ),
+                  )
+                else
+                  _PageNumberButton(
+                    pageIndex: item,
+                    isCurrent: item == currentSafe,
+                    disabled: isLoading,
+                    onTap: () => onPageSelected(item),
+                  ),
+              OutlinedButton.icon(
+                key: nextButtonKey,
+                onPressed: (!isLoading && currentSafe + 1 < totalSafe)
+                    ? () => onPageSelected(currentSafe + 1)
+                    : null,
+                icon: const Icon(Icons.chevron_right_rounded),
+                label: const Text('Siguiente'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PageNumberButton extends StatelessWidget {
+  const _PageNumberButton({
+    required this.pageIndex,
+    required this.isCurrent,
+    required this.disabled,
+    required this.onTap,
+  });
+
+  final int pageIndex;
+  final bool isCurrent;
+  final bool disabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = '${pageIndex + 1}';
+    return Semantics(
+      button: true,
+      selected: isCurrent,
+      label: 'Página $label',
+      child: isCurrent
+          ? FilledButton(
+              onPressed: disabled ? null : () {},
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(
+                  GpagoTokens.minTouchTarget,
+                  GpagoTokens.minTouchTarget,
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                backgroundColor: GpagoTokens.primary,
+                foregroundColor: Colors.white,
+              ),
+              child: Text(label),
+            )
+          : OutlinedButton(
+              onPressed: disabled ? null : onTap,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(
+                  GpagoTokens.minTouchTarget,
+                  GpagoTokens.minTouchTarget,
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+              ),
+              child: Text(label),
+            ),
+    );
+  }
+}

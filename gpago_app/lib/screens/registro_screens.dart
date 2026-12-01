@@ -206,9 +206,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
                 child: Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      maxWidth: GpagoTokens.maxFormWidth,
-                    ),
+                    constraints: const BoxConstraints(maxWidth: 720),
                     child: FocusTraversalGroup(
                       policy: OrderedTraversalPolicy(),
                       child: Column(
@@ -260,6 +258,13 @@ class _RegistroScreenState extends State<RegistroScreen> {
   // ── Paso 1: datos personales ───────────────────────────────────────────
 
   List<Widget> _pasoDatosPersonales() => [
+    if (!_ctrl.esEdicion) ...[
+      const Text(
+        'Necesitarás tus datos personales, entidad de nacimiento, CURP y RFC, domicilio con código postal, correo, teléfono y ocupación.',
+        style: GpagoTokens.helpStyle,
+      ),
+      const SizedBox(height: 16),
+    ],
     _texto(
       RegistroCampo.nombre,
       'Nombre',
@@ -750,6 +755,56 @@ class _IndicadorPaso extends StatelessWidget {
             color: GpagoTokens.primary,
             backgroundColor: GpagoTokens.primarySoft,
           ),
+        ),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth < 560) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: ExcludeSemantics(
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (var i = 0; i < total; i++)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: i == paso
+                              ? GpagoTokens.primary
+                              : (i < paso
+                                    ? GpagoTokens.primarySoft
+                                    : GpagoTokens.surfaceSoft),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: i == paso
+                                ? GpagoTokens.primary
+                                : GpagoTokens.hairline,
+                          ),
+                        ),
+                        child: Text(
+                          '${i + 1}. ${_titulosPaso[i]}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: i == paso
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                            color: i == paso
+                                ? Colors.white
+                                : (i < paso
+                                      ? GpagoTokens.primary
+                                      : GpagoTokens.muted),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
         ),
         const SizedBox(height: 6),
         Text(
