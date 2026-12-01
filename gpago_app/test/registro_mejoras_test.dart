@@ -92,4 +92,18 @@ void main() {
       contains('ya está registrado'),
     );
   });
+  test('avanzar espera verificación de correo en vuelo antes de decidir', () async {
+    final c = controlador(disponible: false);
+    addTearDown(c.dispose);
+    c.irAPaso(4);
+    c.cambiar(RegistroCampo.correoElectronico, 'ocupado@example.com');
+    c.salir(RegistroCampo.correoElectronico);
+    expect(c.verificandoCorreo, isTrue);
+    expect(await c.avanzar(), RegistroCampo.correoElectronico);
+    expect(c.paso, 4);
+    expect(
+      c.error(RegistroCampo.correoElectronico),
+      contains('ya está registrado'),
+    );
+  });
 }

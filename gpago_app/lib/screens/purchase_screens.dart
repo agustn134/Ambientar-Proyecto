@@ -956,10 +956,22 @@ class _ResultStep extends StatelessWidget {
         onClose: onClose,
       ),
     };
-    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      if(op?.codigoProveedor == '-1') const Padding(padding:EdgeInsets.only(bottom:12),child:Text('GestoPago respondió con el código -1. El pago no está confirmado. Consulta su estado antes de volver a pagar.')),
-      contenido,
-    ]);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (op?.codigoProveedor == '-1') ...[
+          const GpagoStatusBanner(
+            key: Key('purchase_provider_minus_one_banner'),
+            tone: GpagoBannerTone.network,
+            title: 'Servicio temporalmente no disponible (código -1)',
+            description:
+                'GestoPago respondió con el código -1. El pago no está confirmado. Consulta su estado antes de volver a pagar.',
+          ),
+          const SizedBox(height: 12),
+        ],
+        contenido,
+      ],
+    );
   }
 }
 
@@ -1067,6 +1079,15 @@ class _CapturedReceiptCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 12),
+                if (operacion.referenciaInternaUpc != null &&
+                    operacion.referenciaInternaUpc!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  _SummaryRow(
+                    label: 'Referencia interna (UPC)',
+                    value: operacion.referenciaInternaUpc!.trim(),
+                  ),
+                ],
+                const SizedBox(height: 6),
                 _SummaryRow(
                   label: 'Cuenta ID',
                   value: '#${operacion.cuentaId}',
@@ -1085,6 +1106,19 @@ class _CapturedReceiptCard extends StatelessWidget {
                   _SummaryRow(
                     label: 'Saldo disponible actualizado',
                     value: GpagoTokens.formatMxn(saldo!.disponible),
+                  ),
+                ],
+                if (producto.textoAyuda != null) ...[
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Información del producto',
+                    style: GpagoTokens.helpStyle,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    producto.textoAyuda!,
+                    key: const Key('purchase_receipt_legend'),
+                    style: GpagoTokens.helpStyle.copyWith(color: GpagoTokens.ink),
                   ),
                 ],
               ],
