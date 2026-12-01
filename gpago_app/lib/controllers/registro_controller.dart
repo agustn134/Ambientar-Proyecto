@@ -112,6 +112,7 @@ class RegistroController extends ChangeNotifier {
   String _correoVerificado = '';
   bool? _correoDisponible;
   int _secuenciaCorreo = 0;
+  Future<bool>? _verificacionCorreoEnCurso;
   String get ayudaIdentificadores =>
       'Sugerencia parcial: completa los últimos 3 caracteres del RFC y los últimos 2 de la CURP según tus documentos. Revisa la información; no es una consulta oficial.';
   bool get enviando => _enviando;
@@ -243,50 +244,63 @@ class RegistroController extends ChangeNotifier {
     }
   }
 
-  Future<bool> verificarCorreo() async {
-    if (esEdicion) return true;
+  Future<bool> verificarCorreo() {
+    if (esEdicion) return Future.value(true);
     final correo = valor(RegistroCampo.correoElectronico).trim().toLowerCase();
     if (_correoVerificado == correo && _correoDisponible != null) {
       if (!_correoDisponible!) {
         _errores[RegistroCampo.correoElectronico] =
             'Este correo ya está registrado. Usa otro o inicia sesión.';
       }
-      return _correoDisponible!;
+      return Future.value(_correoDisponible!);
     }
-    if (RegistroValidators.correo(correo) != null) return false;
+    if (RegistroValidators.correo(correo) != null) return Future.value(false);
+    if (_verificacionCorreoEnCurso != null) {
+      return _verificacionCorreoEnCurso!;
+    }
     final secuencia = ++_secuenciaCorreo;
     verificandoCorreo = true;
     _notificar();
-    try {
-      final disponible = await _api.consultarDisponibilidadCorreo(correo);
-      if (_disposed || secuencia != _secuenciaCorreo) return false;
-      _correoVerificado = correo;
-      _correoDisponible = disponible;
-      if (!disponible) {
-        _errores[RegistroCampo.correoElectronico] =
-            'Este correo ya está registrado. Usa otro o inicia sesión.';
-      } else {
-        _errores.remove(RegistroCampo.correoElectronico);
+    final futuro = () async {
+      try {
+        final disponible = await _api.consultarDisponibilidadCorreo(correo);
+        if (_disposed || secuencia != _secuenciaCorreo) return false;
+        _correoVerificado = correo;
+        _correoDisponible = disponible;
+        if (!disponible) {
+          _errores[RegistroCampo.correoElectronico] =
+              'Este correo ya está registrado. Usa otro o inicia sesión.';
+        } else {
+          _errores.remove(RegistroCampo.correoElectronico);
+        }
+        return disponible;
+      } on GpagoApiException catch (ex) {
+        if (!_disposed) {
+          final info = clasificarErrorConsultaPublica(ex);
+          _errorGeneral = GpagoErrorInfo(
+            kind: info.kind,
+            titulo: 'No se pudo verificar el correo',
+            mensaje: info.kind == GpagoErrorKind.limiteSolicitudes
+                ? info.mensaje
+                : 'Intenta nuevamente antes de continuar.',
+            accion: info.accion,
+          );
+        }
+        return false;
+      } finally {
+        verificandoCorreo = false;
+        _verificacionCorreoEnCurso = null;
+        _notificar();
       }
-      return disponible;
-    } on GpagoApiException {
-      if (!_disposed) {
-        _errorGeneral = const GpagoErrorInfo(
-          kind: GpagoErrorKind.sinConexion,
-          titulo: 'No se pudo verificar el correo',
-          mensaje: 'Intenta nuevamente antes de continuar.',
-          accion: GpagoRecoveryAction.reintentar,
-        );
-      }
-      return false;
-    } finally {
-      verificandoCorreo = false;
-      _notificar();
-    }
+    }();
+    _verificacionCorreoEnCurso = futuro;
+    return futuro;
   }
 
   Future<RegistroCampo?> avanzar() async {
-    if (verificandoCorreo) return RegistroCampo.correoElectronico;
+    if (_verificacionCorreoEnCurso != null) {
+      await _verificacionCorreoEnCurso;
+    }
     if (_paso == 4 && !esEdicion) {
       if (_correoVerificado !=
           valor(RegistroCampo.correoElectronico).trim().toLowerCase()) {

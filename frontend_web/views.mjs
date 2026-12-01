@@ -210,6 +210,8 @@ function viewPurchase({ controller, doc, win, appEl }) {
             <div class="summary-row"><span>Servicio</span><strong>${escapeHtml(p.producto)}</strong></div>
             <div class="summary-row"><span>Fecha (servidor)</span><span>${escapeHtml(formatServerTimestamp(op.serverTimestamp) || 'No incluida en la respuesta')}</span></div>
             <div class="summary-row"><span>Folio de seguimiento</span><span class="folio">${escapeHtml(op.id)}</span></div>
+            ${op.referenciaInternaUpc ? `<div class="summary-row"><span>Referencia interna (UPC)</span><span class="folio">${escapeHtml(op.referenciaInternaUpc)}</span></div>` : ''}
+            ${p.legend ? `<p class="help-text">${escapeHtml(p.legend)}</p>` : ''}
           </div>
           <div class="actions-wrap no-print"><button type="button" id="purchase-copy-uuid-btn" class="btn btn-secondary">${icon('copy', { cls: 'icon-sm' })}Copiar folio</button>
             <button type="button" id="purchase-print-btn" class="btn btn-secondary">Imprimir o guardar PDF</button>

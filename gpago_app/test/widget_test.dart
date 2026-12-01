@@ -936,6 +936,7 @@ void main() {
             'monto': 40.00,
             'estado': 'CAPTURED',
             'revisionManual': false,
+            'referenciaInternaUpc': '000000123456789',
           });
         }
         fail('Ruta inesperada: $method $path');
@@ -1006,6 +1007,9 @@ void main() {
         find.text('aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'),
         findsOneWidget,
       );
+      expect(find.text('000000123456789'), findsOneWidget);
+      expect(find.byKey(const Key('purchase_receipt_legend')), findsOneWidget);
+      expect(find.text('Recarga tiempo aire 10 dígitos'), findsWidgets);
       expect(
         find.text(
           GpagoTokens.formatServerTimestamp(

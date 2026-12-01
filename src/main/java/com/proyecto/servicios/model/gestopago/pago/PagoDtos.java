@@ -12,8 +12,13 @@ public final class PagoDtos {
     public record Solicitud(@NotNull @Positive Long cuentaId, @NotNull @Valid CrearPagoRequest pago) {
         @Override public String toString() { return "Solicitud[pago protegido]"; }
     }
-    public record Pago(UUID id, long cuentaId, BigDecimal monto, Estado estado, boolean revisionManual,String codigoProveedor) {
-        public Pago(UUID id,long cuentaId,BigDecimal monto,Estado estado,boolean revisionManual){this(id,cuentaId,monto,estado,revisionManual,null);}
+    public record Pago(UUID id, long cuentaId, BigDecimal monto, Estado estado, boolean revisionManual, String codigoProveedor, String referenciaInternaUpc) {
+        public Pago(UUID id, long cuentaId, BigDecimal monto, Estado estado, boolean revisionManual) {
+            this(id, cuentaId, monto, estado, revisionManual, null, null);
+        }
+        public Pago(UUID id, long cuentaId, BigDecimal monto, Estado estado, boolean revisionManual, String codigoProveedor) {
+            this(id, cuentaId, monto, estado, revisionManual, codigoProveedor, null);
+        }
     }
     public record Saldo(long cuentaId, BigDecimal contabilizado, BigDecimal reservado, BigDecimal disponible) {}
     public record ComprobanteHistorial(

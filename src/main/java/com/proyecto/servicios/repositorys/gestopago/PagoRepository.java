@@ -31,7 +31,7 @@ public class PagoRepository {
     private record Operacion(Pago pago,long usuario,int producto,int servicio,LocalDateTime version,String cifrado,boolean enviado) {}
     private Operacion leer(UUID id) {
         return sql.query("SELECT * FROM pago_operaciones WHERE id=?",(r,n)->new Operacion(
-                new Pago(id,r.getLong("cuenta_id"),r.getBigDecimal("monto"),Estado.valueOf(r.getString("estado")),r.getBoolean("revision_manual"),r.getString("codigo_proveedor")),
+                new Pago(id,r.getLong("cuenta_id"),r.getBigDecimal("monto"),Estado.valueOf(r.getString("estado")),r.getBoolean("revision_manual"),r.getString("codigo_proveedor"),r.getString("upc")),
                 r.getLong("usuario_id"),r.getInt("id_producto"),r.getInt("id_servicio"),
                 r.getTimestamp("catalogo_version").toLocalDateTime(),r.getString("payload_cifrado"),r.getTimestamp("enviado_en")!=null),id)
                 .stream().findFirst().orElseThrow(()->new PagoException(404,"RECURSO_NO_ENCONTRADO"));
