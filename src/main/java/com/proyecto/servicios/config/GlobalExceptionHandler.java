@@ -22,7 +22,23 @@ public class GlobalExceptionHandler {
     public ResponseEntity<RegistroClienteExceptionHandler.ErrorRegistro> handlePago(
             com.proyecto.servicios.exception.PagoException ex, HttpServletRequest request) {
         return buildErrorResponse(HttpStatus.valueOf(ex.getStatus()),
-                "Consulta el estado de la operación. No reenvíes un pago incierto con una clave nueva.",
+                "SALDO_DEMOSTRACION_NO_UTILIZABLE_EN_PAGO_REAL".equals(ex.getCodigo())
+                    ? "Esta cuenta tiene saldo de demostración y no puede utilizarse para pagos reales."
+                    : "Consulta el estado de la operación. No reenvíes un pago incierto con una clave nueva.",
+                request.getRequestURI(),ex.getCodigo());
+    }
+    @ExceptionHandler(com.proyecto.servicios.exception.FondeoDemoException.class)
+    public ResponseEntity<RegistroClienteExceptionHandler.ErrorRegistro> handleFondeoDemo(
+            com.proyecto.servicios.exception.FondeoDemoException ex, HttpServletRequest request) {
+        return buildErrorResponse(HttpStatus.valueOf(ex.getStatus()),
+                "No fue posible registrar el abono de demostración.",
+                request.getRequestURI(),ex.getCodigo());
+    }
+    @ExceptionHandler(com.proyecto.servicios.exception.GestionException.class)
+    public ResponseEntity<RegistroClienteExceptionHandler.ErrorRegistro> handleGestion(
+            com.proyecto.servicios.exception.GestionException ex, HttpServletRequest request) {
+        return buildErrorResponse(HttpStatus.valueOf(ex.getStatus()),
+                "No fue posible completar la operación administrativa solicitada.",
                 request.getRequestURI(),ex.getCodigo());
     }
     @ExceptionHandler(com.proyecto.servicios.exception.SimulacionException.class)
@@ -83,6 +99,13 @@ public class GlobalExceptionHandler {
     public ResponseEntity<RegistroClienteExceptionHandler.ErrorRegistro> handleTimeoutException(Exception ex, HttpServletRequest request) {
         log.error("Error de comunicación; status=504; tipo={}", ex.getClass().getSimpleName());
         return buildErrorResponse(HttpStatus.GATEWAY_TIMEOUT, "Error de comunicación o timeout al intentar conectar con el servicio externo.", request.getRequestURI());
+    }
+
+    @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
+    public ResponseEntity<RegistroClienteExceptionHandler.ErrorRegistro> handleAccesoDenegado(
+            org.springframework.security.access.AccessDeniedException ex, HttpServletRequest request) {
+        return buildErrorResponse(HttpStatus.FORBIDDEN, "No tienes permiso para esta operación",
+                request.getRequestURI(), "ACCESO_DENEGADO");
     }
 
     @ExceptionHandler(Exception.class)

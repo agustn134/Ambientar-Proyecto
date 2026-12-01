@@ -55,9 +55,15 @@ public class PagoRepository {
         return sql.queryForObject("SELECT saldo,saldo_reservado FROM cuentas WHERE id=?",(r,n)->
                 new Saldo(cuenta,r.getBigDecimal(1),r.getBigDecimal(2),r.getBigDecimal(1).subtract(r.getBigDecimal(2))),cuenta);
     }
+    private void exigirSaldoReal(long cuenta) {
+        if (Boolean.TRUE.equals(sql.queryForObject(
+                "SELECT saldo_demostracion FROM cuentas WHERE id=?", Boolean.class, cuenta)))
+            throw new PagoException(422,"SALDO_DEMOSTRACION_NO_UTILIZABLE_EN_PAGO_REAL");
+    }
     public Saldo saldo(long usuario,long cuenta){return tx.execute(s->{cuenta(usuario,cuenta,false);return saldoBloqueado(cuenta);});}
     public void prevalidar(long usuario,long cuenta,BigDecimal monto){tx.executeWithoutResult(s->{
         cuenta(usuario,cuenta,true);
+        exigirSaldoReal(cuenta);
         if(saldoBloqueado(cuenta).disponible().compareTo(monto)<0)throw new PagoException(422,"SALDO_INSUFICIENTE");
     });}
     public Pago consultar(long usuario,UUID id){return tx.execute(s->{var p=leer(id);cuenta(usuario,p.pago.cuentaId(),false);return leer(id).pago;});}
@@ -95,6 +101,7 @@ public class PagoRepository {
             if(bloqueo24h)sql.queryForObject("SELECT pg_advisory_xact_lock(7853,hashtext(?))",Object.class,servicio+":"+monto.setScale(2));
             long cliente=cuenta(usuario,cuenta,true);
             Pago anterior=previo(cliente,key,huella);if(anterior!=null)return anterior;
+            exigirSaldoReal(cuenta);
             if(!catalogoValido(producto,servicio,version))throw new PagoException(422,"CATALOGO_CAMBIO");
             if(bloqueo24h && sql.queryForObject("""
                 SELECT count(*) FROM pago_operaciones WHERE id_servicio=? AND monto=?
@@ -152,7 +159,7 @@ public class PagoRepository {
                 evento(t.id(),"CONFIRM_REQUEST",null,null);return true;
             }
             if(p.pago.estado()!=Estado.PROCESSING || p.enviado)return false;
-            try {cuenta(p.usuario,p.pago.cuentaId(),true);}
+            try {exigirSaldoReal(p.pago.cuentaId());cuenta(p.usuario,p.pago.cuentaId(),true);}
             catch(PagoException ex){resolver(p.pago,Estado.FAILED);return false;}
             if(!catalogoValido(p.producto,p.servicio,p.version)){resolver(p.pago,Estado.FAILED);return false;}
             sql.update("UPDATE pago_operaciones SET enviado_en=clock_timestamp() WHERE id=? AND enviado_en IS NULL",t.id());

@@ -412,6 +412,213 @@ export class GpagoWebApiClient {
     return { ...env.datos, serverTimestamp: env.timestamp || null, serverMessage: env.mensaje || null };
   }
 
+  /** Búsqueda de clientes para el flujo de fondeo (solo EJECUTIVO con permiso explícito). */
+  async buscarClientesEjecutivo({ accessToken, filtro = {} }) {
+    const env = await this.#requestEnvelope({
+      method: 'POST',
+      path: '/clientes/listar',
+      accessToken,
+      body: { page: 0, size: 10, ordenarPor: 'id', direccion: 'ASC', ...filtro },
+    });
+    const payload = env.datos || {};
+    return {
+      contenido: Array.isArray(payload.contenido) ? payload.contenido : [],
+      page: Number(payload.page ?? 0),
+      size: Number(payload.size ?? 10),
+      totalElementos: Number(payload.totalElementos ?? 0),
+      totalPaginas: Number(payload.totalPaginas ?? 0),
+    };
+  }
+
+  /** Cuentas activas o no de un cliente localizado por el ejecutivo (vista administrativa). */
+  async consultarCuentasDeClienteEjecutivo({ accessToken, clienteId }) {
+    const env = await this.#requestEnvelope({
+      method: 'POST',
+      path: '/clientes/cuentas',
+      accessToken,
+      body: { id: clienteId },
+    });
+    return Array.isArray(env.datos) ? env.datos : [];
+  }
+
+  /**
+   * Registra un abono administrativo de demostración. Idempotente por clave: repetir la misma
+   * clave con el mismo contenido devuelve el mismo folio; con contenido distinto, 409.
+   */
+  async registrarAbonoDemo({ accessToken, idempotencyKey, cuentaId, monto, motivo, referencia }) {
+    const env = await this.#requestEnvelope({
+      method: 'POST',
+      path: '/ejecutivo/abonos',
+      accessToken,
+      extraHeaders: { 'Idempotency-Key': idempotencyKey },
+      body: { cuentaId, monto, motivo, ...(referencia ? { referencia } : {}) },
+    });
+    return env.datos;
+  }
+
+  /** Vista del ejecutivo de un abono ya registrado (constancia). */
+  async consultarAbonoComoEjecutivo({ accessToken, folio }) {
+    const env = await this.#requestEnvelope({
+      method: 'GET',
+      path: `/ejecutivo/abonos/${encodeURIComponent(folio)}`,
+      accessToken,
+    });
+    return env.datos;
+  }
+
+  /** Abonos propios del cliente autenticado, paginados. */
+  async listarAbonosPropios({ accessToken, page = 0, size = 10 }) {
+    const query = new URLSearchParams({ page: String(Number(page)), size: String(Number(size)) });
+    const env = await this.#requestEnvelope({
+      method: 'GET',
+      path: `/abonos/me?${query.toString()}`,
+      accessToken,
+    });
+    const payload = env.datos || {};
+    return {
+      contenido: Array.isArray(payload.contenido) ? payload.contenido : [],
+      page: Number(payload.page ?? page),
+      size: Number(payload.size ?? size),
+      totalElementos: Number(payload.totalElementos ?? 0),
+      totalPaginas: Number(payload.totalPaginas ?? 0),
+    };
+  }
+
+  /** Detalle de un abono propio (vista del cliente dueño de la cuenta). */
+  async consultarAbonoPropio({ accessToken, folio }) {
+    const env = await this.#requestEnvelope({
+      method: 'GET',
+      path: `/abonos/${encodeURIComponent(folio)}`,
+      accessToken,
+    });
+    return env.datos;
+  }
+
+  // ---- Administración de clientes y usuarios (Unidad II, Tarea 3) ----
+
+  /** Perfil propio (rol + los 5 permisos administrativos), nunca contraseña/hash/OTP/tokens. */
+  async consultarUsuarioPropio({ accessToken }) {
+    const env = await this.#requestEnvelope({ method: 'GET', path: '/usuarios/me', accessToken });
+    return env.datos;
+  }
+
+  /** Detalle de un cliente localizado por el ejecutivo (para editar). Igual autorización que /clientes/consultar. */
+  async consultarClienteEjecutivo({ accessToken, clienteId }) {
+    const env = await this.#requestEnvelope({
+      method: 'POST',
+      path: '/clientes/consultar',
+      accessToken,
+      body: { id: clienteId },
+    });
+    return env.datos;
+  }
+
+  async buscarCuentasEjecutivo({accessToken, filtro}) {
+    const env=await this.#requestEnvelope({method:'POST',path:'/cuentas/listar',accessToken,body:filtro});
+    return env.datos;
+  }
+
+  /**
+   * Actualiza los datos editables de un cliente. `version` debe ser la que se leyó al
+   * consultar; si otro ejecutivo ya lo editó, el servidor responde 409 CONFLICTO_VERSION
+   * y hay que volver a consultar antes de reintentar.
+   */
+  async actualizarCliente({ accessToken, clienteId, datos }) {
+    const env = await this.#requestEnvelope({
+      method: 'PUT',
+      path: '/clientes',
+      accessToken,
+      body: { id: clienteId, datos },
+    });
+    return env.datos;
+  }
+
+  async desactivarCliente({ accessToken, clienteId }) {
+    await this.#requestEnvelope({ method: 'DELETE', path: '/clientes', accessToken, body: { id: clienteId } });
+  }
+
+  async reactivarCliente({ accessToken, clienteId }) {
+    await this.#requestEnvelope({ method: 'POST', path: '/clientes/reactivar', accessToken, body: { id: clienteId } });
+  }
+
+  /** Búsqueda paginada de usuarios (solo EJECUTIVO ve a todos; un CLIENTE solo se ve a sí mismo). */
+  async buscarUsuarios({ accessToken, filtro = {} }) {
+    const env = await this.#requestEnvelope({
+      method: 'POST',
+      path: '/usuarios/buscar',
+      accessToken,
+      body: { page: 0, size: 20, ...filtro },
+    });
+    const payload = env.datos || {};
+    return {
+      contenido: Array.isArray(payload.contenido) ? payload.contenido : [],
+      page: Number(payload.page ?? 0),
+      size: Number(payload.size ?? 20),
+      totalElementos: Number(payload.totalElementos ?? 0),
+      totalPaginas: Number(payload.totalPaginas ?? 0),
+    };
+  }
+
+  /**
+   * Reemplaza el rol y los 5 permisos administrativos de un usuario (requiere permiso de
+   * gestión de roles). Siempre envía el estado COMPLETO deseado: no hay parches parciales.
+   */
+  async asignarRolPermisos({ accessToken, usuarioId, rol, permisoEdicionClientes, permisoHistorialAjeno,
+      permisoFondeoDemo, permisoRestablecimiento, permisoGestionRoles, permisoConsultaClientes = false }) {
+    const env = await this.#requestEnvelope({
+      method: 'POST',
+      path: '/ejecutivo/usuarios/permisos',
+      accessToken,
+      body: { usuarioId, rol, permisoEdicionClientes, permisoHistorialAjeno, permisoFondeoDemo, permisoRestablecimiento, permisoGestionRoles, permisoConsultaClientes },
+    });
+    return env.datos;
+  }
+
+  /** El ejecutivo inicia un restablecimiento; nunca recibe el token ni la contraseña nueva. */
+  async iniciarRestablecimientoEjecutivo({ accessToken, usuarioId }) {
+    await this.#requestEnvelope({ method: 'POST', path: '/ejecutivo/usuarios/restablecimiento', accessToken, body: { usuarioId } });
+  }
+
+  /** Autoservicio público "olvidé mi contraseña". Responde igual exista o no la cuenta. */
+  async solicitarRestablecimientoPublico({ correo }) {
+    await this.#requestEnvelope({ method: 'POST', path: '/auth/restablecimiento/solicitar', body: { correo } });
+  }
+
+  /** Completa el restablecimiento con el token recibido por correo y la contraseña nueva. */
+  async completarRestablecimientoPublico({ token, passwordNueva }) {
+    await this.#requestEnvelope({ method: 'POST', path: '/auth/restablecimiento/completar', body: { token, passwordNueva } });
+  }
+
+  /** Historial de pagos de un cliente distinto del propio (requiere permiso específico; queda auditado). */
+  async consultarHistorialAjeno({ accessToken, clienteId, page = 0, size = 10, estado, desde, hasta }) {
+    const env = await this.#requestEnvelope({
+      method: 'POST',
+      path: '/ejecutivo/clientes/historial',
+      accessToken,
+      body: { clienteId, page, size, ...(estado ? { estado } : {}), ...(desde ? { desde } : {}), ...(hasta ? { hasta } : {}) },
+    });
+    const payload = env.datos || {};
+    return {
+      contenido: Array.isArray(payload.contenido) ? payload.contenido : [],
+      page: Number(payload.page ?? page),
+      size: Number(payload.size ?? size),
+      totalElementos: Number(payload.totalElementos ?? 0),
+      totalPaginas: Number(payload.totalPaginas ?? 0),
+    };
+  }
+
+  /** Revierte (cargo compensatorio) un abono de demostración. Idempotente por clave. */
+  async revertirAbonoDemo({ accessToken, idempotencyKey, abonoFolio, motivo }) {
+    const env = await this.#requestEnvelope({
+      method: 'POST',
+      path: '/ejecutivo/abonos/revertir',
+      accessToken,
+      extraHeaders: { 'Idempotency-Key': idempotencyKey },
+      body: { abonoFolio, motivo },
+    });
+    return env.datos;
+  }
+
   get entorno() {
     return entornoDeBaseUrl(this.baseUrl);
   }
@@ -530,6 +737,9 @@ export class GpagoWebApiClient {
     }
 
     const rawText = await response.text();
+    if (response.status === 202 && rawText.trim() === '') {
+      return { statusCode: 202, datos: null, timestamp: null, mensaje: null };
+    }
     let parsed;
     try {
       parsed = JSON.parse(rawText);

@@ -19,13 +19,36 @@ import java.util.List;
 @Configuration
 public class SecurityConfig {
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityErrorHandler errors) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityErrorHandler errors,
+            org.springframework.beans.factory.ObjectProvider<com.proyecto.servicios.service.gestion.AuditoriaService> auditoria) throws Exception {
         var authorities=new org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter();
         authorities.setAuthoritiesClaimName("rol");
         authorities.setAuthorityPrefix("ROLE_");
         var converter=new org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(authorities);
         return http
+            .addFilterAfter(new org.springframework.web.filter.OncePerRequestFilter() {
+                @Override protected void doFilterInternal(jakarta.servlet.http.HttpServletRequest request,
+                        jakarta.servlet.http.HttpServletResponse response, jakarta.servlet.FilterChain chain)
+                        throws jakarta.servlet.ServletException, java.io.IOException {
+                    chain.doFilter(request,response);
+                    var auth=org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+                    String ruta=request.getRequestURI();
+                    boolean administrativa=ruta.startsWith("/ejecutivo/") ||
+                        (("PUT".equals(request.getMethod()) || "DELETE".equals(request.getMethod())) && ruta.startsWith("/clientes"));
+                    if(response.getStatus()>=400 && administrativa && auth instanceof org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken jwt) {
+                        var registro=auditoria.getIfAvailable();
+                        if(registro!=null) {
+                            try { registro.registrar(Long.parseLong(jwt.getToken().getSubject()),
+                                "RECHAZO_ADMIN_"+request.getMethod(),"HTTP",null,
+                                com.proyecto.servicios.service.gestion.AuditoriaService.Resultado.RECHAZADO); }
+                            catch(org.springframework.dao.DataAccessException ex) {
+                                org.slf4j.LoggerFactory.getLogger(SecurityConfig.class).error("No se pudo registrar auditoría del rechazo administrativo");
+                            }
+                        }
+                    }
+                }
+            }, org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter.class)
             .cors(Customizer.withDefaults())
             .csrf(csrf -> csrf.disable())
             .headers(headers -> headers
@@ -36,11 +59,19 @@ public class SecurityConfig {
                 .httpStrictTransportSecurity(hsts -> hsts.includeSubDomains(true).maxAgeInSeconds(31536000)))
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers(HttpMethod.POST,"/clientes","/auth/login","/auth/otp/verificar","/auth/otp/reenviar","/auth/sesion/reemplazar").permitAll()
+                .requestMatchers(HttpMethod.POST,"/clientes","/auth/login","/auth/otp/verificar","/auth/otp/reenviar","/auth/sesion/reemplazar",
+                        "/auth/restablecimiento/solicitar","/auth/restablecimiento/completar").permitAll()
                 .requestMatchers(HttpMethod.GET,"/catalogos/**").permitAll()
                 .requestMatchers(HttpMethod.POST,"/catalogos/codigos-postales/consultar").permitAll()
                 .requestMatchers(HttpMethod.GET,"/swagger-ui.html","/swagger-ui/**","/v3/api-docs/**").permitAll()
                 .requestMatchers(HttpMethod.POST,"/clientes/listar","/cuentas/listar").hasRole("EJECUTIVO")
+                .requestMatchers(HttpMethod.POST,"/ejecutivo/abonos").hasRole("EJECUTIVO")
+                .requestMatchers(HttpMethod.GET,"/ejecutivo/abonos/**").hasRole("EJECUTIVO")
+                .requestMatchers(HttpMethod.POST,"/ejecutivo/usuarios/permisos").hasRole("EJECUTIVO")
+                .requestMatchers(HttpMethod.POST,"/ejecutivo/abonos/revertir").hasRole("EJECUTIVO")
+                .requestMatchers(HttpMethod.POST,"/ejecutivo/clientes/historial").hasRole("EJECUTIVO")
+                .requestMatchers(HttpMethod.POST,"/ejecutivo/usuarios/restablecimiento").hasRole("EJECUTIVO")
+                .requestMatchers(HttpMethod.POST,"/clientes/reactivar").hasRole("EJECUTIVO")
                 // APIs antiguas de personas no se exponen a clientes sin una política de permisos.
                 .requestMatchers("/personas","/personasActualiza","/personasElimina").denyAll()
                 .anyRequest().authenticated())

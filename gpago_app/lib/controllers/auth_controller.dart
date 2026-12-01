@@ -400,6 +400,7 @@ class AuthController extends ChangeNotifier {
         .map(
           (c) => c.cuentaId == cuentaId
               ? CuentaPropiaDto(
+                  saldoDemostracion: c.saldoDemostracion,
                   cuentaId: c.cuentaId,
                   numeroCuenta: c.numeroCuenta,
                   clienteId: c.clienteId,

@@ -35,10 +35,11 @@ const estadoCatalogoVacio = () => ({ items: [], loading: false, loaded: false, e
 export class GpagoRegistroController {
   #notify;
 
-  constructor({ api, notify = () => {}, hoy = undefined } = {}) {
+  constructor({ api, notify = () => {}, hoy = undefined, edicion = null } = {}) {
     this.api = api;
     this.#notify = notify;
     this.hoy = hoy;
+    this.edicion = edicion;
     this.pasos = PASOS;
     this.reiniciar();
   }
@@ -58,6 +59,14 @@ export class GpagoRegistroController {
     this.feedback = null;
     this.exito = null; // { correo }
     this.#secuenciaCp = 0;
+    if (this.edicion) {
+      const d = this.edicion.detalle; const c = d.cliente;
+      this.valores = { ...this.valores, ...c, ...d.domicilio, ...d.informacionLaboral,
+        correoElectronico: c.correo, fechaNacimiento: d.fechaNacimiento,
+        sexoId: d.sexoId, nacionalidadId: d.nacionalidadId, estadoCivilId: d.estadoCivilId,
+        telefonoMovil: d.telefonoMovil, telefonoAlternativo: d.telefonoAlternativo ?? '' };
+      for (const [k,v] of Object.entries(this.valores)) this.valores[k] = String(v ?? '');
+    }
   }
 
   #secuenciaCp = 0;
@@ -151,6 +160,7 @@ export class GpagoRegistroController {
 
   /** Valida un campo suelto (al salir de él) sin tocar el resto. */
   validarCampo(campo) {
+    if (this.edicion && ['curp','rfc','password','confirmacionPassword'].includes(campo)) return null;
     const mapa = validarPaso(CAMPOS[campo].paso, this.valores, this.opciones, this.hoy);
     if (mapa[campo]) this.errores[campo] = mapa[campo];
     else delete this.errores[campo];
@@ -159,6 +169,7 @@ export class GpagoRegistroController {
 
   #validarPasoActual(paso) {
     const errores = validarPaso(paso, this.valores, this.opciones, this.hoy);
+    if (this.edicion) for (const k of ['curp','rfc','password','confirmacionPassword']) delete errores[k];
     for (const campo of camposDelPaso(paso)) delete this.errores[campo];
     Object.assign(this.errores, errores);
     return Object.keys(errores);
@@ -211,17 +222,22 @@ export class GpagoRegistroController {
     let primerCampo = null;
     try {
       const solicitud = construirSolicitudRegistro(this.valores);
-      await this.api.registrarCliente({ solicitud });
+      if (this.edicion) {
+        const { curp, rfc, password, ...datos } = solicitud;
+        await this.api.actualizarCliente({ accessToken: this.edicion.accessToken,
+          clienteId: this.edicion.detalle.cliente.clienteId,
+          datos: { ...datos, version: this.edicion.detalle.cliente.version } });
+      } else await this.api.registrarCliente({ solicitud });
       this.exito = { correo: solicitud.correoElectronico };
       this.valores = valoresIniciales(); // borra contraseña y datos personales de memoria
       this.errores = {};
     } catch (err) {
-      const info = clasificarErrorRegistro(err);
+      const info = clasificarErrorRegistro(err, {edicion: Boolean(this.edicion)});
       this.feedback = { tone: info.tone, title: info.title, description: info.description };
       if (info.kind === 'validacion' || info.kind === 'duplicado') {
         let menorPaso = null;
         for (const e of err?.errores ?? []) {
-          const campo = campoDesdeApi(String(e?.campo ?? ''));
+          const campo = campoDesdeApi(String(e?.campo ?? '').replace(/^datos\./, ''));
           if (!campo) continue;
           this.errores[campo] = String(e?.mensaje || 'Dato no válido');
           primerCampo ??= campo;

@@ -44,6 +44,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
     _ctrl.addListener(_alCambiarControlador);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _ctrl.cargarCatalogos();
+      if (mounted && _ctrl.esEdicion) _ctrl.reintentarAsentamientos();
     });
   }
 
@@ -183,7 +184,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
                 icon: const Icon(Icons.close_rounded),
                 onPressed: _pedirSalida,
               ),
-              title: Semantics(header: true, child: const Text('Crear cuenta')),
+              title: Semantics(header: true, child: Text(_ctrl.esEdicion ? 'Editar cliente' : 'Crear cuenta')),
             ),
             body: SafeArea(
               child: SingleChildScrollView(
@@ -213,6 +214,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
                           ..._contenidoDelPaso(),
                           const SizedBox(height: 8),
                           _Botones(
+                            edicion: _ctrl.esEdicion,
                             paso: _ctrl.paso,
                             enviando: _ctrl.enviando,
                             onContinuar: _continuar,
@@ -447,6 +449,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
       ayuda: 'Solo números, hasta 2 decimales. Ej. 12500.50',
     ),
     const SizedBox(height: 4),
+    if (!_ctrl.esEdicion) ...[
     const _EncabezadoSeccion('Seguridad de tu cuenta'),
     Padding(
       padding: const EdgeInsets.only(bottom: 16),
@@ -480,6 +483,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
         onBlur: () => _ctrl.salir(RegistroCampo.confirmacionPassword),
       ),
     ),
+    ],
     Semantics(
       header: true,
       child: const Text('Revisa tus datos', style: GpagoTokens.subtitleStyle),
@@ -582,7 +586,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
         focusNode: _nodo(campo),
         error: _ctrl.error(campo),
         ayuda: ayuda,
-        enabled: !_ctrl.enviando,
+        enabled: !_ctrl.enviando && !_ctrl.inmutable(campo),
         keyboardType: teclado,
         textCapitalization: capitalizacion,
         autofillHints: autofill,
@@ -789,6 +793,7 @@ class _SeccionRevision extends StatelessWidget {
 class _Botones extends StatelessWidget {
   const _Botones({
     required this.paso,
+    this.edicion = false,
     required this.enviando,
     required this.onContinuar,
     required this.onEnviar,
@@ -797,6 +802,7 @@ class _Botones extends StatelessWidget {
   });
 
   final int paso;
+  final bool edicion;
   final bool enviando;
   final VoidCallback onContinuar;
   final VoidCallback onEnviar;
@@ -829,7 +835,7 @@ class _Botones extends StatelessWidget {
                     Flexible(child: Text('Creando cuenta…')),
                   ],
                 )
-              : Text(ultimo ? 'Crear cuenta' : 'Continuar'),
+              : Text(ultimo ? (edicion ? 'Guardar cambios' : 'Crear cuenta') : 'Continuar'),
         ),
         if (paso > 0) ...[
           const SizedBox(height: 12),

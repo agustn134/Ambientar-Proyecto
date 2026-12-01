@@ -52,7 +52,7 @@ class HistorialPagosIntegrationTest {
         ConfigDB.class, RegistroClienteService.class, ClienteController.class,
         com.proyecto.servicios.repositorys.cliente.CatalogoRepository.class, CatalogoController.class,
         ConsultaClienteService.class, CuentaController.class,
-        ValidacionDatosCliente.class, MantenimientoClienteService.class,
+        ValidacionDatosCliente.class, MantenimientoClienteService.class, com.proyecto.servicios.service.gestion.PermisoAdministrativoService.class, com.proyecto.servicios.service.gestion.AuditoriaService.class, com.proyecto.servicios.service.gestion.GestionControlService.class,
         MantenimientoUsuarioService.class, UsuarioController.class,
         RegistroClienteExceptionHandler.class, GlobalExceptionHandler.class,
         RespuestaExitosaAdvice.class, PasswordConfig.class, LoggingAspect.class,
@@ -79,6 +79,8 @@ class HistorialPagosIntegrationTest {
                 new ByteArrayResource(v13.getBytes(StandardCharsets.UTF_8), "V13__pagos_reales.sql"),
                 new ClassPathResource("db/migration/V14__auth_otp_y_sesion_unica.sql"),
                 new ClassPathResource("db/migration/V15__historial_referencia_enmascarada.sql"),
+                new ClassPathResource("db/migration/V16__fondeo_demo.sql"),
+                new ClassPathResource("db/migration/V17__gestion_clientes_usuarios.sql"),
                 new ClassPathResource("catalogo-postal-prueba.sql")
             ).execute(dataSource);
             return new Object();
@@ -110,6 +112,9 @@ class HistorialPagosIntegrationTest {
         sql.update("DELETE FROM gestopago_productos");
         sql.update("DELETE FROM usuario_desafios_otp");
         sql.update("DELETE FROM usuario_sesiones_activas");
+        sql.update("DELETE FROM auditoria_eventos");
+        sql.update("DELETE FROM restablecimientos_password");
+        sql.update("DELETE FROM pago_abonos_demo_reversiones");
         sql.update("DELETE FROM usuarios");
         sql.update("DELETE FROM cuentas");
         sql.update("DELETE FROM domicilios");

@@ -12,6 +12,7 @@ class ProfileView extends StatelessWidget {
     required this.controller,
     required this.onLogout,
     this.onBackHome,
+    this.misAbonosDemo,
   });
 
   /// Vuelve a Inicio; si es nulo no se muestra el botón.
@@ -19,6 +20,11 @@ class ProfileView extends StatelessWidget {
 
   final AuthController controller;
   final VoidCallback onLogout;
+
+  /// Bloque opcional "Abonos de demostración" (dinero ficticio de aula) para
+  /// el cliente dueño de la cuenta. Null si no aplica (p. ej. sin abonos aún
+  /// consultados).
+  final Widget? misAbonosDemo;
 
   @override
   Widget build(BuildContext context) {
@@ -199,6 +205,10 @@ class ProfileView extends StatelessWidget {
               ),
               ),
               const SizedBox(height: 16),
+              if (misAbonosDemo != null) ...[
+                misAbonosDemo!,
+                const SizedBox(height: 16),
+              ],
             ],
           ),
         ),

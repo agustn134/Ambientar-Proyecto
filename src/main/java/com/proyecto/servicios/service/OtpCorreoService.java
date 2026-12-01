@@ -97,6 +97,42 @@ public class OtpCorreoService {
             "El servicio de correo para envío de OTP no está configurado");
     }
 
+    /** Reutiliza la misma infraestructura de correo transaccional que el OTP de inicio de
+     * sesión (Mailjet si hay plantilla, SMTP simple si no, buzón local de pruebas si está
+     * habilitado). El token NUNCA se registra en logs; solo se envía al titular. */
+    public void enviarRestablecimiento(String correo, String token, long ttlMinutes) {
+        String normalizado = correo.toLowerCase(Locale.ROOT);
+        JavaMailSender sender = mailSenderProvider.getIfAvailable();
+        if (!mailHost.isEmpty() && sender != null) {
+            try {
+                SimpleMailMessage mensaje = new SimpleMailMessage();
+                if (remitente != null && !remitente.isBlank()) mensaje.setFrom(remitente);
+                mensaje.setTo(normalizado);
+                mensaje.setSubject("GPago · Restablecimiento de contraseña");
+                mensaje.setText("Se solicitó un restablecimiento de tu contraseña en GPago.\n\n"
+                    + "Tu código de restablecimiento de un solo uso es: " + token
+                    + "\n\nVálido durante " + ttlMinutes + " minutos."
+                    + "\nSi no solicitaste este cambio, ignora este mensaje: tu contraseña actual sigue vigente.");
+                sender.send(mensaje);
+                log.info("Correo de restablecimiento de contraseña enviado");
+                if (buzonLocalPruebas) ultimoCodigoPorCorreo.put("reset:" + normalizado, token);
+                return;
+            } catch (MailException ex) {
+                log.error("Fallo al enviar correo de restablecimiento; tipo={}", ex.getClass().getSimpleName());
+                throw new OtpException(503, "SERVICIO_CORREO_NO_DISPONIBLE",
+                    "No fue posible entregar el correo de restablecimiento; intenta más tarde");
+            }
+        }
+        if (buzonLocalPruebas) {
+            ultimoCodigoPorCorreo.put("reset:" + normalizado, token);
+            log.info("Token de restablecimiento registrado en buzón local de pruebas");
+            return;
+        }
+        log.warn("Envío de restablecimiento rechazado: servidor SMTP no configurado");
+        throw new OtpException(503, "SERVICIO_CORREO_NO_DISPONIBLE",
+            "El servicio de correo para restablecimiento no está configurado");
+    }
+
     public String obtenerUltimoCodigoParaPruebas(String correo) {
         if (!buzonLocalPruebas || correo == null) {
             return null;

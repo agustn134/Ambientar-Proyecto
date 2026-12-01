@@ -17,8 +17,12 @@ import 'catalog_screens.dart';
 import 'history_screens.dart';
 import 'home_screens.dart';
 import 'profile_screens.dart';
+import '../controllers/fondeo_controller.dart';
+import 'fondeo_screens.dart';
 import 'purchase_screens.dart';
 import 'registro_screens.dart';
+import 'gestion_screens.dart';
+import 'restablecimiento_screen.dart';
 
 class _CenteredFormShell extends StatelessWidget {
   const _CenteredFormShell({
@@ -300,6 +304,9 @@ class _LoginScreenState extends State<LoginScreen> {
                     onPressed: ctrl.isBusy ? null : _abrirRegistro,
                     child: const Text('¿No tienes cuenta? Crear cuenta'),
                   ),
+                  TextButton(onPressed: ctrl.isBusy ? null : () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => RestablecimientoScreen(api: ctrl.apiClient))),
+                    child: const Text('¿Olvidaste tu contraseña?')),
                 ],
               ),
             ),
@@ -789,7 +796,11 @@ class ProtectedHomeScreen extends StatefulWidget {
 class _ProtectedHomeScreenState extends State<ProtectedHomeScreen> {
   late final CatalogController _catalogController;
   late final HistoryController _historyController;
+  late final MisAbonosDemoController _misAbonosController;
+  FondeoController? _fondeoController;
   int _selectedIndex = 0;
+
+  bool get _esEjecutivo => widget.controller.perfil?.rol == 'EJECUTIVO';
 
   @override
   void initState() {
@@ -800,12 +811,24 @@ class _ProtectedHomeScreenState extends State<ProtectedHomeScreen> {
     _historyController = HistoryController(
       apiClient: widget.controller.apiClient,
     );
+    _misAbonosController = MisAbonosDemoController(
+      apiClient: widget.controller.apiClient,
+    );
+    if (_esEjecutivo) {
+      _fondeoController = FondeoController(
+        apiClient: widget.controller.apiClient,
+        readAccessToken: () => widget.controller.tokens?.accessToken ?? '',
+        onUnauthorized: _expulsarPorSesionInvalida,
+      );
+    }
   }
 
   @override
   void dispose() {
     _catalogController.dispose();
     _historyController.dispose();
+    _misAbonosController.dispose();
+    _fondeoController?.dispose();
     super.dispose();
   }
 
@@ -918,7 +941,19 @@ class _ProtectedHomeScreenState extends State<ProtectedHomeScreen> {
       _cargarCatalogo();
     } else if (index == 2 && !_historyController.hasLoadedOnce) {
       _cargarHistorial(page: 0);
+    } else if (index == 3 && !_misAbonosController.hasLoadedOnce) {
+      _cargarMisAbonosDemo();
     }
+  }
+
+  Future<void> _cargarMisAbonosDemo() async {
+    if (!await _asegurarSesionVigente()) return;
+    final token = widget.controller.tokens?.accessToken;
+    if (token == null || token.isEmpty) return;
+    await _misAbonosController.cargar(
+      accessToken: token,
+      onUnauthorized: _expulsarPorSesionInvalida,
+    );
   }
 
   Future<void> _abrirFlujoCompra(ProductoCatalogoDto producto) async {
@@ -958,6 +993,8 @@ class _ProtectedHomeScreenState extends State<ProtectedHomeScreen> {
     void handleLogout() {
       _catalogController.limpiar();
       _historyController.limpiar();
+      _misAbonosController.limpiar();
+      _fondeoController?.reiniciar();
       controller.cerrarSesion();
     }
 
@@ -985,11 +1022,25 @@ class _ProtectedHomeScreenState extends State<ProtectedHomeScreen> {
         onApplyFilters: _aplicarFiltrosHistorial,
         onBackHome: () => _onDestinationSelected(0),
       ),
-      _ => ProfileView(
+      3 => ProfileView(
         controller: controller,
         onLogout: handleLogout,
         onBackHome: () => _onDestinationSelected(0),
+        misAbonosDemo: MisAbonosDemoSection(controller: _misAbonosController),
       ),
+      _ => _fondeoController != null
+          ? GestionScreen(api: controller.apiClient,
+              readToken: () => controller.tokens?.accessToken ?? '',
+              onUnauthorized: () { _expulsarPorSesionInvalida(const GpagoApiException(statusCode: 401, codigo: 'SESION_INVALIDA', mensaje: 'Inicia sesión de nuevo.')); },
+              onFondeo: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) =>
+                Scaffold(appBar: AppBar(title: const Text('Abonos de demostración')),
+                  body: FondeoHomeScreen(controller: _fondeoController!)))))
+          : ProfileView(
+              controller: controller,
+              onLogout: handleLogout,
+              onBackHome: () => _onDestinationSelected(0),
+              misAbonosDemo: MisAbonosDemoSection(controller: _misAbonosController),
+            ),
     };
 
     // El botón "atrás" del sistema regresa primero a Inicio y solo allí sale.
@@ -1007,31 +1058,40 @@ class _ProtectedHomeScreenState extends State<ProtectedHomeScreen> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: _selectedIndex,
         onDestinationSelected: _onDestinationSelected,
-        destinations: const [
-          NavigationDestination(
+        destinations: [
+          const NavigationDestination(
             key: Key('nav_home_tab'),
             icon: Icon(Icons.home_rounded),
             selectedIcon: Icon(Icons.home_rounded),
             label: 'Inicio',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             key: Key('nav_catalog_tab'),
             icon: Icon(Icons.grid_view_rounded),
             selectedIcon: Icon(Icons.grid_view_rounded),
             label: 'Servicios',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             key: Key('nav_history_tab'),
             icon: Icon(Icons.receipt_long_rounded),
             selectedIcon: Icon(Icons.receipt_long_rounded),
             label: 'Historial',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             key: Key('nav_profile_tab'),
             icon: Icon(Icons.person_outline_rounded),
             selectedIcon: Icon(Icons.person_rounded),
             label: 'Perfil',
           ),
+          // Ocultar esta pestaña a quien no es EJECUTIVO no es la autorización
+          // real: el backend siempre revalida rol y permiso explícito.
+          if (_fondeoController != null)
+            const NavigationDestination(
+              key: Key('nav_fondeo_tab'),
+              icon: Icon(Icons.science_outlined),
+              selectedIcon: Icon(Icons.science_rounded),
+              label: 'Gestión',
+            ),
         ],
       ),
       ),

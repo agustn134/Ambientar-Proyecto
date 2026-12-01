@@ -62,4 +62,11 @@ public class ClienteController {
         mantenimiento.desactivar(request.id(),Long.parseLong(jwt.getSubject()));
         return ResponseEntity.noContent().build();
     }
+
+    @PostMapping("/reactivar")
+    public ResponseEntity<Void> reactivar(@Valid @RequestBody OperacionRequest.Id request,
+            @org.springframework.security.core.annotation.AuthenticationPrincipal org.springframework.security.oauth2.jwt.Jwt jwt) {
+        mantenimiento.reactivar(request.id(),Long.parseLong(jwt.getSubject()));
+        return ResponseEntity.noContent().build();
+    }
 }
