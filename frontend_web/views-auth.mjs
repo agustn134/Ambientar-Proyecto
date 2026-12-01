@@ -106,10 +106,11 @@ export function viewLogin({ controller, doc, appEl, state }) {
     : '';
   const email = state.loginEmail || controller.loginEmailPrefill || '';
   appEl.innerHTML = `
-    <section class="form-shell stack-lg" aria-labelledby="login-heading">
-      <div class="card stack-md">
+    <section class="auth-experience" aria-labelledby="login-heading">
+      <div class="auth-panel stack-md">
         <div class="stack-sm">
-          <span class="brand-mark" aria-hidden="true">G</span>
+          <div class="auth-brand"><span class="brand-mark" aria-hidden="true">G</span><span>GPago</span></div>
+          <p class="auth-welcome">¡Qué bueno tenerte aquí!</p>
           <h1 id="login-heading" tabindex="-1">Iniciar sesión</h1>
           <p class="help-text">Ingresa con tu correo y contraseña. Te enviaremos un código de verificación de 6 dígitos a tu correo.</p>
         </div>
@@ -123,7 +124,9 @@ export function viewLogin({ controller, doc, appEl, state }) {
         <p class="help-text" style="text-align:center">¿Aún no tienes cuenta?</p>
         <a class="btn btn-secondary btn-full" href="${ROUTES.registro.path}" data-route>Crear cuenta</a>
         <a href="${ROUTES.restablecimiento.path}" data-route>¿Olvidaste tu contraseña?</a>
+        <p class="auth-footnote">Tus servicios, en un solo lugar.</p>
       </div>
+      <div class="auth-story" aria-hidden="true"><span>Tu día, más simple.</span><p>Servicios y recargas.<br>Todo desde GPago.</p></div>
     </section>`;
 
   bindPasswordToggles(appEl);
