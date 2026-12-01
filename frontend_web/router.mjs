@@ -9,6 +9,7 @@ export const ROUTES = Object.freeze({
   otp: { path: '/verificacion', protegida: false, titulo: 'Verificación en dos pasos' },
   conflicto: { path: '/sesion-activa', protegida: false, titulo: 'Sesión activa en otra plataforma' },
   registro: { path: '/crear-cuenta', protegida: false, titulo: 'Crear cuenta' },
+  restablecimiento: { path: '/restablecer', protegida: false, titulo: 'Restablecer contraseña' },
   inicio: { path: '/inicio', protegida: true, titulo: 'Inicio' },
   servicios: { path: '/servicios', protegida: true, titulo: 'Servicios' },
   detalle: { path: '/servicios/:id', protegida: true, titulo: 'Detalle del servicio' },
@@ -16,6 +17,8 @@ export const ROUTES = Object.freeze({
   historial: { path: '/historial', protegida: true, titulo: 'Historial' },
   comprobante: { path: '/historial/:id', protegida: true, titulo: 'Comprobante' },
   perfil: { path: '/perfil', protegida: true, titulo: 'Perfil' },
+  fondeo: { path: '/fondeo', protegida: true, titulo: 'Fondeo de demostración' },
+  gestion: { path: '/gestion', protegida: true, titulo: 'Gestión de clientes y usuarios' },
   noEncontrada: { path: '/404', protegida: false, titulo: 'Página no encontrada' },
 });
 
@@ -25,12 +28,14 @@ export const NAV_ITEMS = Object.freeze([
   { name: 'servicios', tab: 'catalog', etiqueta: 'Servicios', icono: 'grid', path: '/servicios' },
   { name: 'historial', tab: 'history', etiqueta: 'Historial', icono: 'history', path: '/historial' },
   { name: 'perfil', tab: 'profile', etiqueta: 'Perfil', icono: 'person', path: '/perfil' },
+  { name: 'fondeo', tab: 'fondeo', etiqueta: 'Fondeo', icono: 'wallet', path: '/fondeo', soloEjecutivo: true },
+  { name: 'gestion', tab: 'gestion', etiqueta: 'Gestión', icono: 'shield', path: '/gestion', soloEjecutivo: true },
 ]);
 
-const TAB_TO_ROUTE = { home: 'inicio', catalog: 'servicios', purchase: 'pagar', history: 'historial', profile: 'perfil' };
+const TAB_TO_ROUTE = { home: 'inicio', catalog: 'servicios', purchase: 'pagar', history: 'historial', profile: 'perfil', fondeo: 'fondeo', gestion: 'gestion' };
 const ROUTE_TO_TAB = {
   inicio: 'home', servicios: 'catalog', detalle: 'catalog', pagar: 'purchase', historial: 'history',
-  comprobante: 'history', perfil: 'profile',
+  comprobante: 'history', perfil: 'profile', fondeo: 'fondeo', gestion: 'gestion',
 };
 
 export function tabParaRuta(name) {

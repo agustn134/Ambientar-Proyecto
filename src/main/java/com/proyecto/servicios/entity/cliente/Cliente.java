@@ -76,6 +76,13 @@ public class Cliente {
     @Column(name="fecha_registro",updatable=false)
     private java.time.LocalDateTime fechaRegistro;
 
+    /** Concurrencia optimista para ediciones administrativas: el cliente debe enviar la
+     * version que leyo; si no coincide con la persistida, la actualizacion se rechaza
+     * con 409 en lugar de sobrescribir en silencio el cambio de otro ejecutivo. */
+    @Column(name="version", nullable=false)
+    @Version
+    private Long version;
+
     @PrePersist
     void registrarFecha() {
         if (fechaRegistro==null) fechaRegistro=java.time.LocalDateTime.now();

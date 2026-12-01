@@ -175,6 +175,7 @@ class CuentaPropiaDto {
     required this.clienteId,
     required this.saldo,
     required this.estatus,
+    this.saldoDemostracion = false,
   });
 
   final int cuentaId;
@@ -182,6 +183,7 @@ class CuentaPropiaDto {
   final int clienteId;
   final double saldo;
   final String estatus;
+  final bool saldoDemostracion;
 
   factory CuentaPropiaDto.fromJson(Map<String, dynamic> json) {
     return CuentaPropiaDto(
@@ -190,6 +192,7 @@ class CuentaPropiaDto {
       clienteId: (json['clienteId'] as num).toInt(),
       saldo: (json['saldo'] as num).toDouble(),
       estatus: json['estatus']?.toString() ?? '',
+        saldoDemostracion: json['saldoDemostracion'] == true,
     );
   }
 }

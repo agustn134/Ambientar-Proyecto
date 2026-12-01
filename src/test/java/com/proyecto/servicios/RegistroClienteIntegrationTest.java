@@ -38,7 +38,7 @@ class RegistroClienteIntegrationTest {
     @Import({ConfigDB.class, RegistroClienteService.class, ClienteController.class,
         com.proyecto.servicios.repositorys.cliente.CatalogoRepository.class,com.proyecto.servicios.controller.CatalogoController.class,
         com.proyecto.servicios.service.ConsultaClienteService.class,com.proyecto.servicios.controller.CuentaController.class,
-        com.proyecto.servicios.service.ValidacionDatosCliente.class,com.proyecto.servicios.service.MantenimientoClienteService.class,
+        com.proyecto.servicios.service.ValidacionDatosCliente.class,com.proyecto.servicios.service.MantenimientoClienteService.class, com.proyecto.servicios.service.gestion.PermisoAdministrativoService.class, com.proyecto.servicios.service.gestion.AuditoriaService.class, com.proyecto.servicios.service.gestion.GestionControlService.class,
         com.proyecto.servicios.service.MantenimientoUsuarioService.class,com.proyecto.servicios.controller.UsuarioController.class,
         RegistroClienteExceptionHandler.class, GlobalExceptionHandler.class, RespuestaExitosaAdvice.class, PasswordConfig.class, LoggingAspect.class,
         JwtConfig.class,SecurityConfig.class,com.proyecto.servicios.security.UsuarioJwtValidator.class,
@@ -55,6 +55,8 @@ class RegistroClienteIntegrationTest {
                     new ClassPathResource("db/migration/V7__catalogos_mexico.sql"),
                     new ClassPathResource("db/migration/V8__roles_y_fecha_registro.sql"),
                     new ClassPathResource("db/migration/V14__auth_otp_y_sesion_unica.sql"),
+                    new ClassPathResource("db/migration/V16__fondeo_demo.sql"),
+                new ClassPathResource("db/migration/V17__gestion_clientes_usuarios.sql"),
                     new ClassPathResource("catalogo-postal-prueba.sql"))
                 .execute(dataSource);
             return new Object();
@@ -71,7 +73,7 @@ class RegistroClienteIntegrationTest {
     @Autowired com.proyecto.servicios.service.OtpCorreoService otpCorreo;
 
     ObjectNode editable(ObjectNode registro) {
-        ObjectNode body=registro.deepCopy();body.remove(java.util.List.of("curp","rfc","password"));return body;
+        ObjectNode body=registro.deepCopy();body.remove(java.util.List.of("curp","rfc","password"));body.put("version",0);return body;
     }
     org.springframework.test.web.servlet.ResultActions actualizar(long id,ObjectNode body,String token) throws Exception {
         return ejecutarContrato(put("/clientes/"+id).header("Authorization","Bearer "+token).contentType("application/json").content(body.toString()));
@@ -85,6 +87,11 @@ class RegistroClienteIntegrationTest {
         ObjectNode body=editable(valido());body.put("nombre","Agustín Actualizado");
         ((ObjectNode)body.get("domicilio")).put("numeroExterior","844");
         actualizar(id,body,token).andExpect(status().isOk()).andExpect(jsonPath("cliente.nombre").value("Agustín Actualizado"));
+        actualizar(id,body,token).andExpect(status().isConflict());
+        body.put("version",sql.queryForObject("SELECT version FROM clientes WHERE id=?",Long.class,id));
+        ((ObjectNode)body.get("domicilio")).put("numeroExterior","845");
+        actualizar(id,body,token).andExpect(status().isOk());
+        actualizar(id,body,token).andExpect(status().isConflict());
         assertEquals(antes,sql.queryForMap("SELECT curp,rfc,fecha_registro FROM clientes WHERE id=?",id));
         assertEquals(numero,sql.queryForObject("SELECT numero_cuenta FROM cuentas",String.class));
         assertEquals(new java.math.BigDecimal("0.00"),sql.queryForObject("SELECT saldo FROM cuentas",java.math.BigDecimal.class));
@@ -92,6 +99,10 @@ class RegistroClienteIntegrationTest {
             ObjectNode invalido=body.deepCopy();invalido.put(campo,"No permitido");
             actualizar(id,invalido,token).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("errores[0].campo").value("datos."+campo));
+        }
+        for(String campo:new String[]{"saldo","saldoDemostracion","passwordHash","permisoFondeoDemo","clienteId"}) {
+            ObjectNode invalido=body.deepCopy();invalido.put(campo,"No permitido");
+            actualizar(id,invalido,token).andExpect(status().isBadRequest());
         }
     }
 
@@ -102,10 +113,9 @@ class RegistroClienteIntegrationTest {
         actualizar(id,body,token).andExpect(status().isConflict());
         assertEquals(valido().get("correoElectronico").asText(),sql.queryForObject("SELECT correo_electronico FROM clientes WHERE id=?",String.class,id));
         body.put("correoElectronico","AGUSTIN.ACTUALIZADO@EXAMPLE.COM");
-        actualizar(id,body,token).andExpect(status().isOk());
-        assertEquals("agustin.actualizado@example.com",sql.queryForObject("SELECT correo FROM usuarios WHERE cliente_id=?",String.class,id));
-        ejecutarContrato(get("/clientes/me").header("Authorization","Bearer "+token)).andExpect(status().isUnauthorized());
-        tokenDe("agustin.actualizado@example.com");
+        actualizar(id,body,token).andExpect(status().isUnprocessableEntity());
+        assertEquals(valido().get("correoElectronico").asText(),sql.queryForObject("SELECT correo FROM usuarios WHERE cliente_id=?",String.class,id));
+        ejecutarContrato(get("/clientes/me").header("Authorization","Bearer "+token)).andExpect(status().isOk());
     }
 
     @Test void actualizacionInvalidaOAjenaNoModificaClienteYFalloUsuarioHaceRollback() throws Exception {
@@ -116,14 +126,14 @@ class RegistroClienteIntegrationTest {
         actualizar(id,body,token).andExpect(status().isBadRequest());
         body=editable(valido());((ObjectNode)body.get("domicilio")).put("codigoPostal","37900");
         actualizar(id,body,token).andExpect(status().isBadRequest());
-        sql.execute("ALTER TABLE usuarios ADD CONSTRAINT fallo_actualizacion CHECK (correo NOT LIKE 'rollback%')");
+        sql.execute("ALTER TABLE clientes ADD CONSTRAINT fallo_actualizacion CHECK (nombre NOT LIKE 'Nombre Revertido%')");
         try {
-            body=editable(valido());body.put("nombre","Nombre Revertido");body.put("correoElectronico","rollback@example.com");
+            body=editable(valido());body.put("nombre","Nombre Revertido");
             actualizar(id,body,token).andExpect(status().isInternalServerError());
             assertEquals("Agustín",sql.queryForObject("SELECT nombre FROM clientes WHERE id=?",String.class,id));
             assertEquals(valido().get("correoElectronico").asText(),sql.queryForObject("SELECT correo FROM usuarios WHERE cliente_id=?",String.class,id));
             ejecutarContrato(get("/clientes/me").header("Authorization","Bearer "+token)).andExpect(status().isOk());
-        } finally { sql.execute("ALTER TABLE usuarios DROP CONSTRAINT fallo_actualizacion"); }
+        } finally { sql.execute("ALTER TABLE clientes DROP CONSTRAINT fallo_actualizacion"); }
     }
 
     @Test void bajaLogicaDesactivaTodasLasCuentasYUsuarioConservandoSaldos() throws Exception {
@@ -220,7 +230,7 @@ class RegistroClienteIntegrationTest {
     }
 
     String ejecutivo(com.fasterxml.jackson.databind.JsonNode registro) throws Exception {
-        sql.update("UPDATE usuarios SET rol='EJECUTIVO',version_token=version_token+1 WHERE id=?",registro.get("usuario").get("usuarioId").asLong());
+        sql.update("UPDATE usuarios SET rol='EJECUTIVO',permiso_consulta_clientes=TRUE,permiso_edicion_clientes=TRUE,version_token=version_token+1 WHERE id=?",registro.get("usuario").get("usuarioId").asLong());
         return tokenDe(registro.get("usuario").get("correo").asText());
     }
 
@@ -397,6 +407,9 @@ class RegistroClienteIntegrationTest {
         otpCorreo.limpiarBuzonPruebas();
         sql.update("DELETE FROM usuario_desafios_otp");
         sql.update("DELETE FROM usuario_sesiones_activas");
+        sql.update("DELETE FROM auditoria_eventos");
+        sql.update("DELETE FROM restablecimientos_password");
+        sql.update("DELETE FROM pago_abonos_demo_reversiones");
         sql.update("DELETE FROM usuarios");
         sql.update("DELETE FROM cuentas");
         sql.update("DELETE FROM domicilios");

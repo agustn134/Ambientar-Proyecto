@@ -144,7 +144,7 @@ class PagoHttpYMigracionesTest {
     }
 
     @Test
-    void catalogoMigracionesFlywayV1AV15SinColisionesYCoexistenciaEnEsquemaDescartable() throws IOException {
+    void catalogoMigracionesFlywayV1AV17SinColisionesYCoexistenciaEnEsquemaDescartable() throws IOException {
         var ds = new DriverManagerDataSource(
             "jdbc:h2:mem:m3_flyway_" + UUID.randomUUID().toString().replace("-", "") + ";MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
             "sa", ""
@@ -156,9 +156,9 @@ class PagoHttpYMigracionesTest {
             .load();
 
         var infos = flyway.info().all();
-        assertEquals(15, infos.length, "Deben existir exactamente 15 migraciones V1..V15 sin colisiones");
+        assertEquals(17, infos.length, "Deben existir exactamente 17 migraciones V1..V17 sin colisiones");
         var versiones = Arrays.stream(infos).map(m -> m.getVersion().getVersion()).toList();
-        assertEquals(List.of("1","2","3","4","5","6","7","8","9","10","11","12","13","14","15"), versiones);
+        assertEquals(List.of("1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17"), versiones);
 
         var sql = new JdbcTemplate(ds);
         try {
@@ -176,7 +176,9 @@ class PagoHttpYMigracionesTest {
                 h2CompatResource("db/migration/V12__flujo_simulado.sql"),
                 h2CompatResource("db/migration/V13__pagos_reales.sql"),
                 new ClassPathResource("db/migration/V14__auth_otp_y_sesion_unica.sql"),
-                new ClassPathResource("db/migration/V15__historial_referencia_enmascarada.sql")
+                new ClassPathResource("db/migration/V15__historial_referencia_enmascarada.sql"),
+                new ClassPathResource("db/migration/V16__fondeo_demo.sql"),
+                new ClassPathResource("db/migration/V17__gestion_clientes_usuarios.sql")
             ).execute(ds);
 
             assertEquals(1, sql.queryForObject("SELECT COUNT(*) FROM gestopago_catalogo_consultas", Integer.class));

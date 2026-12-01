@@ -15,6 +15,9 @@ import {
 import {
   applyFieldError, bindPasswordToggles, fieldHtml, viewConflict, viewLogin, viewOtp, viewRegistro,
 } from './views-auth.mjs';
+import { renderMisAbonosDemostracion, viewFondeo } from './views-fondeo.mjs';
+import { viewGestion } from './views-gestion.mjs';
+import { viewRestablecimiento } from './views-restablecimiento.mjs';
 
 const SIM_NOTICE = () => `
   <div class="status-banner status-simulacion" role="status">
@@ -38,6 +41,7 @@ function viewHome({ controller, doc, appEl, state }) {
         <div><p class="help-text">Hola,</p><h1 id="home-heading" tabindex="-1">${escapeHtml(nombre || 'bienvenido')}</h1></div>
       </div>
       ${renderBanner(controller.feedback)}
+      ${cuenta?.saldoDemostracion ? '<p role="note">Saldo de demostración: dinero ficticio. Esta cuenta no puede usarse para pagos reales.</p>' : ''}
       ${controller.esSimulacion ? SIM_NOTICE() : ''}
       <div class="home-grid">
         <div class="stack-lg">
@@ -345,6 +349,7 @@ function viewHistory({ controller, doc, appEl }) {
         <button type="submit" class="btn btn-secondary">Aplicar fechas</button>
       </form>`}
       ${body}
+      ${!controller.esSimulacion ? renderMisAbonosDemostracion(controller) : ''}
     </section>`;
   doc.getElementById('history-refresh-btn')?.addEventListener('click', () => controller.cargarHistorial(hs.page));
   doc.getElementById('history-retry-btn')?.addEventListener('click', () => controller.cargarHistorial(0));
@@ -546,7 +551,8 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
     if (frameEl) frameEl.dataset.auth = home ? 'true' : 'false';
     if (!home || !navList) return;
     const activeTab = tabParaRuta(controller.rutaActual.name);
-    navList.innerHTML = NAV_ITEMS.map((n) => `<li><a class="nav-link" href="${n.path}" data-route ${n.tab === activeTab ? 'aria-current="page"' : ''}>${icon(n.icono)}<span>${n.etiqueta}</span></a></li>`).join('');
+    const itemsVisibles = NAV_ITEMS.filter((n) => !n.soloEjecutivo || controller.esEjecutivo);
+    navList.innerHTML = itemsVisibles.map((n) => `<li><a class="nav-link" href="${n.path}" data-route ${n.tab === activeTab ? 'aria-current="page"' : ''}>${icon(n.icono)}<span>${n.etiqueta}</span></a></li>`).join('');
   }
 
   function renderEnv() {
@@ -593,6 +599,7 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
     switch (route.name) {
       case 'login': viewLogin(c); break;
       case 'registro': viewRegistro(c); break;
+      case 'restablecimiento': viewRestablecimiento(c); break;
       case 'otp': viewOtp(c); break;
       case 'conflicto': viewConflict(c); break;
       case 'inicio': viewHome(c); break;
@@ -602,6 +609,8 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
       case 'historial': viewHistory(c); break;
       case 'comprobante': viewReceipt(c); break;
       case 'perfil': viewProfile(c); break;
+      case 'fondeo': viewFondeo(c); break;
+      case 'gestion': viewGestion(c); break;
       default: viewNotFound(c);
     }
     syncUrl();

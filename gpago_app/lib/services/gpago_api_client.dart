@@ -5,6 +5,7 @@ import '../models/auth_models.dart';
 import '../models/catalog_models.dart';
 import '../models/history_models.dart';
 import '../models/purchase_models.dart';
+import '../models/fondeo_models.dart';
 import '../models/registro_models.dart';
 import 'gpago_api_log.dart';
 
@@ -529,6 +530,134 @@ class GpagoApiClient {
     mensaje: 'El servidor devolvió una respuesta ilegible.',
   );
 
+  /// Búsqueda de clientes para el flujo de fondeo (solo EJECUTIVO con permiso
+  /// explícito; el servidor revalida en cada petición).
+  Future<PaginaClientesFondeoDto> buscarClientesEjecutivo({
+    required String accessToken,
+    String? nombre,
+    String? correo,
+    String? curp,
+  }) async {
+    final datos = await _requestJson(
+      method: 'POST',
+      path: '/clientes/listar',
+      accessToken: accessToken,
+      body: {
+        'page': 0,
+        'size': 10,
+        'ordenarPor': 'id',
+        'direccion': 'ASC',
+        if (nombre != null && nombre.trim().isNotEmpty) 'nombre': nombre.trim(),
+        if (correo != null && correo.trim().isNotEmpty) 'correo': correo.trim(),
+        if (curp != null && curp.trim().isNotEmpty) 'curp': curp.trim().toUpperCase(),
+      },
+    );
+    return _parsearRespuesta(
+      () => PaginaClientesFondeoDto.fromJson(datos as Map<String, dynamic>),
+    );
+  }
+
+  /// Cuentas de un cliente localizado por el ejecutivo (vista administrativa).
+  Future<List<CuentaFondeoDto>> consultarCuentasDeClienteEjecutivo({
+    required String accessToken,
+    required int clienteId,
+  }) async {
+    final datos = await _requestJson(
+      method: 'POST',
+      path: '/clientes/cuentas',
+      accessToken: accessToken,
+      body: {'id': clienteId},
+    );
+    return (datos as List? ?? const [])
+        .map((e) => CuentaFondeoDto.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Registra un abono administrativo de demostración. Idempotente por clave:
+  /// repetir la misma clave con el mismo contenido devuelve el mismo folio;
+  /// con contenido distinto, el servidor responde con conflicto.
+  Future<AbonoDemoDto> registrarAbonoDemo({
+    required String accessToken,
+    required String idempotencyKey,
+    required SolicitudAbonoDemoDto solicitud,
+  }) async {
+    final datos = await _requestJson(
+      method: 'POST',
+      path: '/ejecutivo/abonos',
+      accessToken: accessToken,
+      extraHeaders: {'Idempotency-Key': idempotencyKey},
+      body: solicitud.toJson(),
+    );
+    return _parsearRespuesta(
+      () => AbonoDemoDto.fromJson(datos as Map<String, dynamic>),
+    );
+  }
+
+  /// Abonos propios del cliente autenticado, paginados.
+  Future<PaginaAbonosClienteDto> listarAbonosPropios({
+    required String accessToken,
+    int page = 0,
+    int size = 10,
+  }) async {
+    final datos = await _requestJson(
+      method: 'GET',
+      path: '/abonos/me?page=$page&size=$size',
+      accessToken: accessToken,
+    );
+    return _parsearRespuesta(
+      () => PaginaAbonosClienteDto.fromJson(datos as Map<String, dynamic>),
+    );
+  }
+
+  /// Detalle de un abono propio (vista del cliente dueño de la cuenta).
+  Future<AbonoClienteDemoDto> consultarAbonoPropio({
+    required String accessToken,
+    required String folio,
+  }) async {
+    final datos = await _requestJson(
+      method: 'GET',
+      path: '/abonos/$folio',
+      accessToken: accessToken,
+    );
+    return _parsearRespuesta(
+      () => AbonoClienteDemoDto.fromJson(datos as Map<String, dynamic>),
+    );
+  }
+
+  /// Rutas administrativas cerradas; el servidor revalida rol y permisos.
+  Future<dynamic> gestion({required String accion, required String accessToken,
+      Map<String, dynamic>? datos, String? idempotencyKey}) {
+    const rutas = <String, (String, String)>{
+      'permisos': ('GET', '/usuarios/me'),
+      'clientes': ('POST', '/clientes/listar'),
+      'cuentas': ('POST', '/cuentas/listar'),
+      'cliente': ('POST', '/clientes/consultar'),
+      'editar': ('PUT', '/clientes'),
+      'desactivar': ('DELETE', '/clientes'),
+      'reactivar': ('POST', '/clientes/reactivar'),
+      'usuarios': ('POST', '/usuarios/buscar'),
+      'roles': ('POST', '/ejecutivo/usuarios/permisos'),
+      'restablecer': ('POST', '/ejecutivo/usuarios/restablecimiento'),
+      'historial': ('POST', '/ejecutivo/clientes/historial'),
+      'revertir': ('POST', '/ejecutivo/abonos/revertir'),
+    };
+    final ruta = rutas[accion];
+    if (ruta == null) throw ArgumentError.value(accion, 'accion');
+    return _requestJson(method: ruta.$1, path: ruta.$2,
+      accessToken: accessToken, body: datos,
+      extraHeaders: idempotencyKey == null ? const {} : {'Idempotency-Key': idempotencyKey});
+  }
+
+  Future<void> solicitarRestablecimiento(String correo) async {
+    await _requestJson(method: 'POST', path: '/auth/restablecimiento/solicitar',
+      body: {'correo': correo});
+  }
+
+  Future<void> completarRestablecimiento(String token, String passwordNueva) async {
+    await _requestJson(method: 'POST', path: '/auth/restablecimiento/completar',
+      body: {'token': token, 'passwordNueva': passwordNueva});
+  }
+
   Future<dynamic> _requestJson({
     required String method,
     required String path,
@@ -678,9 +807,10 @@ class GpagoApiClient {
       body: body != null ? jsonEncode(body) : null,
     );
 
-    if (response.statusCode == 204) {
+    if (response.statusCode == 204 ||
+        (response.statusCode == 202 && response.body.trim().isEmpty)) {
       return _ApiEnvelopeResult(
-        statusCode: 204,
+        statusCode: response.statusCode,
         datos: null,
         headers: response.headers,
       );

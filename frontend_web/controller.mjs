@@ -11,6 +11,7 @@ import {
 import { WebSecureSessionStore } from './session-store.mjs';
 import { entornoDeBaseUrl } from './environments.mjs';
 import { GpagoRegistroController } from './registro-controller.mjs';
+import { Validadores } from './registro.mjs';
 
 export class GpagoWebController {
   #listeners = new Set();
@@ -95,7 +96,71 @@ export class GpagoWebController {
       filtro: { estado: 'TODOS', desde: '', hasta: '' },
     };
 
+
+    // Fondeo administrativo de demostración M-EXTRA (solo EJECUTIVO con permiso explícito;
+    // el backend revalida el permiso en cada petición, la UI nunca es la autorización real).
+    this.fondeo = this.#estadoInicialFondeo();
+
+    // Administración de clientes y usuarios (Unidad II, Tarea 3). Mismo principio que
+    // fondeo: ocultar la pestaña o el botón nunca sustituye la autorización real, que
+    // siempre revalida el backend contra la base de datos en cada petición.
+    this.gestion = this.#estadoInicialGestion();
+    this.recuperacion = { correo: '', token: '', password: '', confirmar: '', busy: false, mensaje: '', error: '' };
+
     this.modal = null; // { kind: 'catalog-detail'|'history-detail' }
+  }
+
+  #estadoInicialGestion() {
+    return {
+      stage: 'menu', // 'menu' | 'clientes' | 'detalle-cliente' | 'usuarios' | 'detalle-usuario'
+      permisosPropios: null, // UsuarioResponse propio, cargado perezosamente desde /usuarios/me
+      isLoadingPermisos: false,
+      error: null,
+      mensaje: null,
+      clientesFiltro: { nombre: '', correo: '', curp: '' },
+      clientesResultados: [],
+      clientesBusquedaHecha: false,
+      isLoadingClientes: false,
+      clienteSeleccionado: null, // DetalleCliente completo, incluye version
+      isLoadingDetalleCliente: false,
+      historial: { isLoading: false, hasLoaded: false, error: null, items: [], page: 0, totalPaginas: 0 },
+      usuariosFiltro: { correo: '' },
+      usuariosResultados: [],
+      usuariosBusquedaHecha: false,
+      isLoadingUsuarios: false,
+      usuarioSeleccionado: null,
+      cuentas: {clienteId:'',items:[],page:0,totalPaginas:0,busy:false,error:null},
+      formPermisos: { rol: 'CLIENTE', permisoEdicionClientes: false, permisoHistorialAjeno: false,
+          permisoFondeoDemo: false, permisoRestablecimiento: false, permisoGestionRoles: false, permisoConsultaClientes: false },
+      isSubmittingPermisos: false,
+      isSubmittingRestablecimiento: false,
+      reversionFolio: '',
+      reversionMotivo: '',
+      isSubmittingReversion: false,
+      reversionKey: null, reversionPayload: null,
+      clientesPage: 0, clientesTotalPaginas: 0, usuariosPage: 0, usuariosTotalPaginas: 0,
+      editor: null,
+    };
+  }
+
+  #estadoInicialFondeo() {
+    return {
+      stage: 'buscar', // 'buscar' | 'cuentas' | 'formulario' | 'confirmar' | 'constancia'
+      isLoading: false,
+      error: null,
+      filtro: { nombre: '', correo: '', curp: '' },
+      resultados: [],
+      busquedaHecha: false,
+      clienteSeleccionado: null, // { clienteId, nombre, correo, estatus }
+      cuentas: [],
+      cuentaSeleccionadaId: null,
+      form: { monto: '', motivo: '', referencia: '' },
+      erroresForm: {},
+      idempotencyKey: null,
+      isSubmitting: false,
+      abono: null,
+      misAbonos: { isLoading: false, hasLoaded: false, error: null, items: [], page: 0, totalPaginas: 0 },
+    };
   }
 
   subscribe(fn) {
@@ -212,6 +277,8 @@ export class GpagoWebController {
       detailId: null,
       filtro: { estado: 'TODOS', desde: '', hasta: '' },
     };
+    this.fondeo = this.#estadoInicialFondeo();
+    this.gestion = this.#estadoInicialGestion();
   }
 
   async #handleApiError(err, fallbackTitle) {
@@ -486,6 +553,8 @@ export class GpagoWebController {
   async seleccionarTab(tab) {
     if (this.stage !== 'home') return;
     if (!(await this.verificarVigenciaLocal())) return;
+    if (tab === 'fondeo' && !this.esEjecutivo) return; // ocultar no autoriza; el backend igual revalida
+    if (tab === 'gestion' && !this.esEjecutivo) return; // ídem: la pestaña nunca es la autorización
     this.activeTab = tab;
     this.modal = null;
     if (tab !== 'catalog') this.catalog.detailId = null;
@@ -497,12 +566,20 @@ export class GpagoWebController {
       await this.cargarCatalogo();
     } else if (tab === 'history' && !this.history.hasLoaded && !this.esSimulacion) {
       await this.cargarHistorial(0);
+      await this.cargarAbonosPropios(0);
+    } else if (tab === 'gestion' && !this.gestion.permisosPropios) {
+      await this.cargarPermisosPropiosGestion();
     }
+  }
+
+  get esEjecutivo() {
+    return this.perfil?.rol === 'EJECUTIVO';
   }
 
   // ---- Enrutamiento (la vista sincroniza la URL con esto) ----
   /** Ruta lógica que corresponde al estado actual. */
   get rutaActual() {
+    if (this.stage === 'reset') return { name: 'restablecimiento', params: {} };
     switch (this.stage) {
       case 'otp': return { name: 'otp', params: {} };
       case 'conflict': return { name: 'conflicto', params: {} };
@@ -520,6 +597,8 @@ export class GpagoWebController {
             : { name: 'historial', params: {} };
         }
         if (this.activeTab === 'profile') return { name: 'perfil', params: {} };
+        if (this.activeTab === 'fondeo') return { name: 'fondeo', params: {} };
+        if (this.activeTab === 'gestion') return { name: 'gestion', params: {} };
         return { name: 'inicio', params: {} };
       default:
         return { name: 'login', params: {} };
@@ -528,7 +607,15 @@ export class GpagoWebController {
 
   /** Aplica una ruta (ya validada por el guardián) al estado del controlador. */
   async aplicarRuta({ name, params = {} }) {
+    if(this.stage === 'reset' && name !== 'restablecimiento') {
+      this.recuperacion = {correo:'',token:'',password:'',confirmar:'',busy:false,mensaje:'',error:''};
+    }
     if (this.stage !== 'home') {
+      if (name === 'restablecimiento') { this.stage = 'reset'; this.#notify(); return; }
+      if (name === 'login' && this.stage === 'reset') {
+        this.recuperacion = { correo: '', token: '', password: '', confirmar: '', busy: false, mensaje: '', error: '' };
+        this.stage = 'login'; this.#notify(); return;
+      }
       if (name === 'registro') this.irARegistro();
       else if (name === 'login' && (this.stage === 'register' || this.stage === 'otp' || this.stage === 'conflict')) {
         if (this.stage === 'register') this.salirDeRegistro();
@@ -542,7 +629,7 @@ export class GpagoWebController {
       return this.abrirDetalleHistorial(params.id, { modal: false });
     }
     if (name === 'pagar' && !this.purchase.producto) return this.seleccionarTab('catalog');
-    const tab = { inicio: 'home', servicios: 'catalog', pagar: 'purchase', historial: 'history', perfil: 'profile' }[name];
+    const tab = { inicio: 'home', servicios: 'catalog', pagar: 'purchase', historial: 'history', perfil: 'profile', fondeo: 'fondeo', gestion: 'gestion' }[name];
     if (tab) return this.seleccionarTab(tab);
     return this.seleccionarTab('home');
   }
@@ -1055,4 +1142,621 @@ export class GpagoWebController {
       this.#notify();
     }
   }
+
+  // ---- Fondeo administrativo de demostración (M-EXTRA, solo EJECUTIVO) ----
+
+  /** Valida en el cliente lo mismo que el servidor (espejo, nunca sustituto): la autorización
+   * y la verdad financiera siempre se revalidan en el backend. */
+  #validarCampoMonto(raw) {
+    const texto = String(raw ?? '').trim().replace(',', '.');
+    if (!texto) return 'El importe es obligatorio.';
+    if (!/^\d+(\.\d{1,2})?$/.test(texto)) return 'Usa un importe en pesos con máximo dos decimales.';
+    const valor = Number(texto);
+    if (!(valor > 0)) return 'El importe debe ser mayor a cero.';
+    return null;
+  }
+
+  #validarCampoMotivo(raw) {
+    const texto = String(raw ?? '').trim();
+    if (!texto) return 'El motivo es obligatorio.';
+    if (texto.length > 140) return 'El motivo no puede exceder 140 caracteres.';
+    return null;
+  }
+
+  #validarCampoReferencia(raw) {
+    const texto = String(raw ?? '').trim();
+    if (texto.length > 60) return 'La referencia no puede exceder 60 caracteres.';
+    return null;
+  }
+
+  reiniciarFondeo() {
+    // Nunca conserva datos de un cliente u operación anterior al salir del flujo.
+    this.fondeo = { ...this.#estadoInicialFondeo(), misAbonos: this.fondeo.misAbonos };
+    this.#notify();
+  }
+
+  actualizarFiltroFondeo(campo, valor) {
+    if (!['nombre', 'correo', 'curp'].includes(campo)) return;
+    this.fondeo.filtro = { ...this.fondeo.filtro, [campo]: valor };
+    this.#notify();
+  }
+
+  async buscarClientesFondeo() {
+    if (!this.esEjecutivo || this.fondeo.isLoading || !this.#requireOnline('buscar clientes')) return;
+    this.fondeo.isLoading = true;
+    this.fondeo.error = null;
+    this.#notify();
+    try {
+      const filtro = {};
+      const f = this.fondeo.filtro;
+      if (f.correo.trim()) filtro.correo = f.correo.trim();
+      if (f.curp.trim()) filtro.curp = f.curp.trim().toUpperCase();
+      if (f.nombre.trim()) filtro.nombre = f.nombre.trim();
+      const pagina = await this.api.buscarClientesEjecutivo({ accessToken: this.session.accessToken, filtro });
+      this.fondeo.resultados = pagina.contenido;
+      this.fondeo.busquedaHecha = true;
+    } catch (err) {
+      if (await this.#handleApiError(err, 'No se pudo buscar clientes')) return;
+      this.fondeo.error = this.#feedbackFromError(err, 'No se pudo buscar clientes');
+    } finally {
+      this.fondeo.isLoading = false;
+      this.#notify();
+    }
+  }
+
+  async seleccionarClienteFondeo(resumenCliente) {
+    if (!this.esEjecutivo || this.fondeo.isLoading || !this.#requireOnline('consultar cuentas')) return;
+    this.fondeo.isLoading = true;
+    this.fondeo.error = null;
+    this.#notify();
+    try {
+      const cuentas = await this.api.consultarCuentasDeClienteEjecutivo({
+        accessToken: this.session.accessToken,
+        clienteId: resumenCliente.clienteId,
+      });
+      this.fondeo.clienteSeleccionado = resumenCliente;
+      this.fondeo.cuentas = cuentas.filter((cu) => String(cu.estatus).toUpperCase() === 'ACTIVA');
+      this.fondeo.cuentaSeleccionadaId = null;
+      this.fondeo.stage = 'cuentas';
+    } catch (err) {
+      if (await this.#handleApiError(err, 'No se pudieron consultar las cuentas')) return;
+      this.fondeo.error = this.#feedbackFromError(err, 'No se pudieron consultar las cuentas');
+    } finally {
+      this.fondeo.isLoading = false;
+      this.#notify();
+    }
+  }
+
+  seleccionarCuentaFondeo(cuentaId) {
+    const cuenta = this.fondeo.cuentas.find((c) => c.cuentaId === cuentaId);
+    if (!cuenta) return;
+    this.fondeo.cuentaSeleccionadaId = cuentaId;
+    this.fondeo.form = { monto: '', motivo: '', referencia: '' };
+    this.fondeo.erroresForm = {};
+    this.fondeo.stage = 'formulario';
+    this.#notify();
+  }
+
+  actualizarCampoAbono(campo, valor) {
+    if (!['monto', 'motivo', 'referencia'].includes(campo)) return;
+    this.fondeo.form = { ...this.fondeo.form, [campo]: valor };
+    if (this.fondeo.erroresForm[campo]) {
+      this.fondeo.erroresForm = { ...this.fondeo.erroresForm, [campo]: null };
+    }
+    this.#notify();
+  }
+
+  /** Paso de revisión explícita antes de enviar: nunca se registra un abono sin confirmación. */
+  revisarAbono() {
+    const errores = {
+      monto: this.#validarCampoMonto(this.fondeo.form.monto),
+      motivo: this.#validarCampoMotivo(this.fondeo.form.motivo),
+      referencia: this.#validarCampoReferencia(this.fondeo.form.referencia),
+    };
+    this.fondeo.erroresForm = errores;
+    if (Object.values(errores).some(Boolean)) {
+      this.#notify();
+      return;
+    }
+    if (!this.fondeo.idempotencyKey) this.fondeo.idempotencyKey = this.#uuidGen();
+    this.fondeo.stage = 'confirmar';
+    this.#notify();
+  }
+
+  volverAFormularioAbono() {
+    this.fondeo.stage = 'formulario';
+    this.#notify();
+  }
+
+  volverACuentasFondeo() {
+    this.fondeo.stage = 'cuentas';
+    this.fondeo.form = { monto: '', motivo: '', referencia: '' };
+    this.fondeo.erroresForm = {};
+    this.fondeo.idempotencyKey = null;
+    this.#notify();
+  }
+
+  async confirmarYEnviarAbono() {
+    if (this.fondeo.isSubmitting || !this.#requireOnline('registrar el abono')) return;
+    this.fondeo.isSubmitting = true;
+    this.fondeo.error = null;
+    this.#notify();
+    try {
+      const f = this.fondeo.form;
+      const abono = await this.api.registrarAbonoDemo({
+        accessToken: this.session.accessToken,
+        idempotencyKey: this.fondeo.idempotencyKey,
+        cuentaId: this.fondeo.cuentaSeleccionadaId,
+        monto: f.monto.trim().replace(',', '.'),
+        motivo: f.motivo.trim(),
+        referencia: f.referencia.trim() || null,
+      });
+      this.fondeo.abono = abono;
+      this.fondeo.stage = 'constancia';
+    } catch (err) {
+      if (await this.#handleApiError(err, 'No se pudo registrar el abono')) return;
+      if (err?.codigo === 'FONDEO_DEMO_DESHABILITADO') {
+        this.fondeo.error = {
+          tone: 'rejected',
+          title: 'Fondeo de demostración deshabilitado',
+          description: 'Este servidor no tiene habilitado el fondeo administrativo de demostración.',
+        };
+      } else if (err?.codigo === 'IDEMPOTENCIA_CONFLICTO') {
+        this.fondeo.error = {
+          tone: 'rejected',
+          title: 'La solicitud cambió',
+          description: 'Ya se envió un abono distinto con esta misma operación. Vuelve a capturar los datos.',
+        };
+        this.fondeo.idempotencyKey = this.#uuidGen();
+      } else if (err?.codigo === 'REFERENCIA_DUPLICADA') {
+        this.fondeo.error = {
+          tone: 'rejected',
+          title: 'Referencia ya acreditada',
+          description: 'Esa referencia ya se usó para acreditar un abono. No se duplicó ningún depósito.',
+        };
+      } else if (err?.codigo === 'CUENTA_INACTIVA') {
+        this.fondeo.error = { tone: 'rejected', title: 'Cuenta no disponible', description: 'La cuenta o el cliente ya no están activos.' };
+      } else if (err?.codigo === 'IMPORTE_EXCEDE_LIMITE') {
+        this.fondeo.error = { tone: 'rejected', title: 'Importe excede el límite', description: 'El importe supera el máximo permitido para abonos de demostración.' };
+      } else {
+        this.fondeo.error = this.#feedbackFromError(err, 'No se pudo registrar el abono');
+      }
+    } finally {
+      this.fondeo.isSubmitting = false;
+      this.#notify();
+    }
+  }
+
+  volverABusquedaFondeo() {
+    this.reiniciarFondeo();
+  }
+
+  /** Vista del cliente: sus propios abonos de demostración y el saldo que reflejan. */
+  async cargarAbonosPropios(page = 0) {
+    if (this.fondeo.misAbonos.isLoading || !this.isOnline) return;
+    this.fondeo.misAbonos = { ...this.fondeo.misAbonos, isLoading: true, error: null };
+    this.#notify();
+    try {
+      const pagina = await this.api.listarAbonosPropios({ accessToken: this.session.accessToken, page, size: 5 });
+      this.fondeo.misAbonos = {
+        isLoading: false, hasLoaded: true, error: null,
+        items: pagina.contenido, page: pagina.page, totalPaginas: pagina.totalPaginas,
+      };
+    } catch (err) {
+      if (await this.#handleApiError(err, 'No se pudieron cargar tus abonos')) return;
+      this.fondeo.misAbonos = {
+        ...this.fondeo.misAbonos, isLoading: false,
+        error: this.#feedbackFromError(err, 'No se pudieron cargar tus abonos'),
+      };
+    } finally {
+      this.#notify();
+    }
+  }
+
+  // ---- Administración de clientes y usuarios (Unidad II, Tarea 3) ----
+  // Mismo principio en todo este bloque: el panel solo refleja lo que el servidor permite;
+  // nunca decide por sí mismo si una acción es válida. Cada método llama al backend y
+  // reacciona a su respuesta (incluido 403 por falta de permiso explícito).
+
+  /** Carga una sola vez los permisos administrativos propios (para mostrar/ocultar botones). */
+  async cargarPermisosPropiosGestion() {
+    const g=this.gestion;
+    if (this.gestion.isLoadingPermisos || !this.isOnline) return;
+    this.gestion.isLoadingPermisos = true;
+    this.#notify();
+    try {
+      const permisos=await this.api.consultarUsuarioPropio({ accessToken: this.session.accessToken });
+      if(this.gestion !== g) return;
+      this.gestion.permisosPropios = permisos;
+    } catch (err) {
+      if(this.gestion !== g) return;
+      await this.#handleApiError(err, 'No se pudieron cargar tus permisos');
+    } finally {
+      this.gestion.isLoadingPermisos = false;
+      this.#notify();
+    }
+  }
+
+  irAMenuGestion() {
+    this.gestion.stage = 'menu';
+    this.gestion.mensaje = null;
+    this.gestion.error = null;
+    this.#notify();
+  }
+
+  abrirClientesGestion() {
+    this.gestion.stage = 'clientes';
+    this.gestion.error = null;
+    this.#notify();
+  }
+
+  abrirUsuariosGestion() {
+    this.gestion.stage = 'usuarios';
+    this.gestion.error = null;
+    this.#notify();
+  }
+
+  abrirCuentasGestion() { this.gestion.stage='cuentas'; this.#notify(); }
+
+  async buscarCuentasGestion(page=0, clienteId=this.gestion.cuentas.clienteId) {
+    if(!this.esEjecutivo || this.gestion.cuentas.busy || !this.#requireOnline('consultar cuentas')) return;
+    const g=this.gestion; const c=g.cuentas;
+    c.clienteId=clienteId; c.error=null;
+    if(clienteId && !/^[1-9][0-9]{0,14}$/.test(clienteId)) {
+      c.error={tone:'rejected',title:'Identificador inválido',description:'Escribe un número entero positivo.'};this.#notify();return;
+    }
+    c.busy=true;this.#notify();
+    try {
+      const r=await this.api.buscarCuentasEjecutivo({accessToken:this.session.accessToken,
+        filtro:{page,size:10,...(clienteId?{clienteId:Number(clienteId)}:{})}});
+      if(this.gestion !== g) return;
+      c.items=r.contenido;c.page=r.page;c.totalPaginas=r.totalPaginas;
+    } catch(err) {
+      if(this.gestion !== g) return;
+      if(await this.#handleApiError(err,'No se pudieron consultar las cuentas')) return;
+      c.error=this.#feedbackFromError(err,'No se pudieron consultar las cuentas');
+    } finally {c.busy=false;this.#notify();}
+  }
+
+  actualizarFiltroClientesGestion(campo, valor) {
+    if (!['nombre', 'correo', 'curp'].includes(campo)) return;
+    this.gestion.clientesFiltro = { ...this.gestion.clientesFiltro, [campo]: valor };
+    this.#notify();
+  }
+
+  async buscarClientesGestion(page = 0) {
+    const g=this.gestion;
+    if (!this.esEjecutivo || this.gestion.isLoadingClientes || !this.#requireOnline('buscar clientes')) return;
+    this.gestion.isLoadingClientes = true;
+    this.gestion.error = null;
+    this.#notify();
+    try {
+      const filtro = { page, size: 10 };
+      const f = this.gestion.clientesFiltro;
+      if (f.correo.trim()) filtro.correo = f.correo.trim();
+      if (f.curp.trim()) filtro.curp = f.curp.trim().toUpperCase();
+      if (f.nombre.trim()) filtro.nombre = f.nombre.trim();
+      const pagina = await this.api.buscarClientesEjecutivo({ accessToken: this.session.accessToken, filtro });
+      if(this.gestion !== g) return;
+      this.gestion.clientesResultados = pagina.contenido;
+      this.gestion.clientesPage = pagina.page;
+      this.gestion.clientesTotalPaginas = pagina.totalPaginas;
+      this.gestion.clientesBusquedaHecha = true;
+    } catch (err) {
+      if(this.gestion !== g) return;
+      if (await this.#handleApiError(err, 'No se pudo buscar clientes')) return;
+      this.gestion.error = this.#feedbackFromError(err, 'No se pudo buscar clientes');
+    } finally {
+      this.gestion.isLoadingClientes = false;
+      this.#notify();
+    }
+  }
+
+  async seleccionarClienteGestion(resumenCliente) {
+    const g=this.gestion;
+    if (!this.esEjecutivo || this.gestion.isLoadingDetalleCliente || !this.#requireOnline('consultar el cliente')) return;
+    this.gestion.isLoadingDetalleCliente = true;
+    this.gestion.error = null;
+    this.#notify();
+    try {
+      const detalle = await this.api.consultarClienteEjecutivo({
+        accessToken: this.session.accessToken,
+        clienteId: resumenCliente.clienteId,
+      });
+      if(this.gestion !== g) return;
+      this.gestion.clienteSeleccionado = detalle;
+      this.gestion.historial = { isLoading: false, hasLoaded: false, error: null, items: [], page: 0, totalPaginas: 0 };
+      this.gestion.stage = 'detalle-cliente';
+    } catch (err) {
+      if(this.gestion !== g) return;
+      if (await this.#handleApiError(err, 'No se pudo consultar el cliente')) return;
+      this.gestion.error = this.#feedbackFromError(err, 'No se pudo consultar el cliente');
+    } finally {
+      this.gestion.isLoadingDetalleCliente = false;
+      this.#notify();
+    }
+  }
+
+  async reactivarClienteSeleccionado() {
+    const g=this.gestion;
+    const cliente = this.gestion.clienteSeleccionado?.cliente;
+    if (!cliente || !this.#requireOnline('reactivar el cliente')) return;
+    try {
+      await this.api.reactivarCliente({ accessToken: this.session.accessToken, clienteId: cliente.clienteId });
+      if(this.gestion !== g) return;
+      this.gestion.mensaje = { tone: 'success', title: 'Cliente reactivado', description: 'El cliente, su usuario y sus cuentas quedaron activos de nuevo.' };
+      await this.seleccionarClienteGestion({ clienteId: cliente.clienteId });
+    } catch (err) {
+      if(this.gestion !== g) return;
+      if (await this.#handleApiError(err, 'No se pudo reactivar al cliente')) return;
+      this.gestion.error = this.#feedbackFromError(err, 'No se pudo reactivar al cliente');
+      this.#notify();
+    }
+  }
+
+  async desactivarClienteSeleccionado() {
+    const g=this.gestion;
+    const cliente = this.gestion.clienteSeleccionado?.cliente;
+    if (!cliente || !this.#requireOnline('desactivar el cliente')) return;
+    try {
+      await this.api.desactivarCliente({ accessToken: this.session.accessToken, clienteId: cliente.clienteId });
+      if(this.gestion !== g) return;
+      this.gestion.mensaje = { tone: 'success', title: 'Cliente desactivado', description: 'El cliente, su usuario y sus cuentas quedaron inactivos.' };
+      await this.seleccionarClienteGestion({ clienteId: cliente.clienteId });
+    } catch (err) {
+      if(this.gestion !== g) return;
+      if (await this.#handleApiError(err, 'No se pudo desactivar al cliente')) return;
+      this.gestion.error = this.#feedbackFromError(err, 'No se pudo desactivar al cliente');
+      this.#notify();
+    }
+  }
+
+  /** Historial de TODAS las cuentas del cliente seleccionado; requiere permiso_historial_ajeno
+   * y queda registrado en auditoría en el servidor. */
+  async verHistorialAjenoDelSeleccionado(page = 0) {
+    const g=this.gestion;
+    const cliente = this.gestion.clienteSeleccionado?.cliente;
+    if (!cliente || this.gestion.historial.isLoading || !this.#requireOnline('consultar el historial')) return;
+    this.gestion.historial = { ...this.gestion.historial, isLoading: true, error: null };
+    this.#notify();
+    try {
+      const pagina = await this.api.consultarHistorialAjeno({
+        accessToken: this.session.accessToken, clienteId: cliente.clienteId, page, size: 10,
+      });
+      if(this.gestion !== g) return;
+      this.gestion.historial = {
+        isLoading: false, hasLoaded: true, error: null,
+        items: pagina.contenido, page: pagina.page, totalPaginas: pagina.totalPaginas,
+      };
+    } catch (err) {
+      if(this.gestion !== g) return;
+      if (await this.#handleApiError(err, 'No se pudo consultar el historial')) return;
+      this.gestion.historial = {
+        ...this.gestion.historial, isLoading: false,
+        error: this.#feedbackFromError(err, 'No se pudo consultar el historial'),
+      };
+    } finally {
+      this.#notify();
+    }
+  }
+
+  actualizarFiltroUsuariosGestion(campo, valor) {
+    if (campo !== 'correo') return;
+    this.gestion.usuariosFiltro = { ...this.gestion.usuariosFiltro, correo: valor };
+    this.#notify();
+  }
+
+  async buscarUsuariosGestion(page = 0) {
+    const g=this.gestion;
+    if (!this.esEjecutivo || this.gestion.isLoadingUsuarios || !this.#requireOnline('buscar usuarios')) return;
+    this.gestion.isLoadingUsuarios = true;
+    this.gestion.error = null;
+    this.#notify();
+    try {
+      const filtro = { page, size: 10 };
+      if (this.gestion.usuariosFiltro.correo.trim()) filtro.correo = this.gestion.usuariosFiltro.correo.trim();
+      const pagina = await this.api.buscarUsuarios({ accessToken: this.session.accessToken, filtro });
+      if(this.gestion !== g) return;
+      this.gestion.usuariosResultados = pagina.contenido;
+      this.gestion.usuariosPage = pagina.page;
+      this.gestion.usuariosTotalPaginas = pagina.totalPaginas;
+      this.gestion.usuariosBusquedaHecha = true;
+    } catch (err) {
+      if(this.gestion !== g) return;
+      if (await this.#handleApiError(err, 'No se pudo buscar usuarios')) return;
+      this.gestion.error = this.#feedbackFromError(err, 'No se pudo buscar usuarios');
+    } finally {
+      this.gestion.isLoadingUsuarios = false;
+      this.#notify();
+    }
+  }
+
+  seleccionarUsuarioGestion(usuario) {
+    this.gestion.usuarioSeleccionado = usuario;
+    this.gestion.formPermisos = {
+      rol: usuario.rol,
+      permisoEdicionClientes: Boolean(usuario.permisoEdicionClientes),
+      permisoHistorialAjeno: Boolean(usuario.permisoHistorialAjeno),
+      permisoFondeoDemo: Boolean(usuario.permisoFondeoDemo),
+      permisoRestablecimiento: Boolean(usuario.permisoRestablecimiento),
+      permisoGestionRoles: Boolean(usuario.permisoGestionRoles),
+      permisoConsultaClientes: Boolean(usuario.permisoConsultaClientes),
+    };
+    this.gestion.stage = 'detalle-usuario';
+    this.gestion.mensaje = null;
+    this.#notify();
+  }
+
+  actualizarCampoPermiso(campo, valor) {
+    if (!(campo in this.gestion.formPermisos)) return;
+    if (campo !== 'rol' && this.gestion.formPermisos.rol === 'CLIENTE' && valor === true) return;
+    this.gestion.formPermisos = { ...this.gestion.formPermisos, [campo]: valor };
+    if(campo === 'rol' && valor === 'CLIENTE') {
+      for(const key of Object.keys(this.gestion.formPermisos)) if(key !== 'rol') this.gestion.formPermisos[key] = false;
+    }
+    this.#notify();
+  }
+
+  actualizarFormularioPermisos(valores) {
+    const actual = this.gestion.formPermisos;
+    for(const key of Object.keys(actual)) {
+      actual[key] = key === 'rol' ? (valores.rol === 'EJECUTIVO' ? 'EJECUTIVO' : 'CLIENTE') : Boolean(valores[key]);
+    }
+    if(actual.rol === 'CLIENTE') for(const key of Object.keys(actual)) if(key !== 'rol') actual[key] = false;
+    this.#notify();
+  }
+
+  /** Reemplaza el estado COMPLETO de rol + permisos del usuario seleccionado. El backend
+   * rechaza autopromoción (403) y dejar el sistema sin ningún gestor de roles (409). */
+  async confirmarAsignarPermisos() {
+    const g=this.gestion;
+    const usuario = this.gestion.usuarioSeleccionado;
+    if (!usuario || this.gestion.isSubmittingPermisos || !this.#requireOnline('asignar permisos')) return;
+    this.gestion.isSubmittingPermisos = true;
+    this.gestion.error = null;
+    this.#notify();
+    try {
+      const actualizado = await this.api.asignarRolPermisos({
+        accessToken: this.session.accessToken, usuarioId: usuario.usuarioId, ...this.gestion.formPermisos,
+      });
+      if(this.gestion !== g) return;
+      this.gestion.usuarioSeleccionado = actualizado;
+      this.gestion.usuariosResultados = this.gestion.usuariosResultados.map((u) => (u.usuarioId === actualizado.usuarioId ? actualizado : u));
+      this.gestion.mensaje = { tone: 'success', title: 'Permisos actualizados', description: 'El usuario deberá iniciar sesión de nuevo para que el cambio tome efecto.' };
+    } catch (err) {
+      if(this.gestion !== g) return;
+      if (await this.#handleApiError(err, 'No se pudo actualizar los permisos')) return;
+      if (err?.codigo === 'AUTOPROMOCION_NO_PERMITIDA') {
+        this.gestion.error = { tone: 'rejected', title: 'No puedes modificarte a ti mismo', description: 'Pide a otro administrador que haga este cambio.' };
+      } else if (err?.codigo === 'ULTIMO_GESTOR_DE_ROLES') {
+        this.gestion.error = { tone: 'rejected', title: 'Quedaría sin administrador', description: 'Este usuario es el único con permiso de gestión de roles; concede el permiso a alguien más antes de quitárselo.' };
+      } else {
+        this.gestion.error = this.#feedbackFromError(err, 'No se pudo actualizar los permisos');
+      }
+    } finally {
+      this.gestion.isSubmittingPermisos = false;
+      this.#notify();
+    }
+  }
+
+  /** El ejecutivo inicia el restablecimiento; nunca ve el token ni la contraseña nueva. */
+  async iniciarRestablecimientoDelSeleccionado() {
+    const g=this.gestion;
+    const usuario = this.gestion.usuarioSeleccionado;
+    if (!usuario || this.gestion.isSubmittingRestablecimiento || !this.#requireOnline('iniciar el restablecimiento')) return;
+    this.gestion.isSubmittingRestablecimiento = true;
+    this.gestion.error = null;
+    this.#notify();
+    try {
+      await this.api.iniciarRestablecimientoEjecutivo({ accessToken: this.session.accessToken, usuarioId: usuario.usuarioId });
+      if(this.gestion !== g) return;
+      this.gestion.mensaje = {
+        tone: 'success', title: 'Restablecimiento enviado',
+        description: 'Se envió un correo al titular con instrucciones. Nunca verás el código ni la contraseña nueva.',
+      };
+    } catch (err) {
+      if(this.gestion !== g) return;
+      if (await this.#handleApiError(err, 'No se pudo iniciar el restablecimiento')) return;
+      this.gestion.error = this.#feedbackFromError(err, 'No se pudo iniciar el restablecimiento');
+    } finally {
+      this.gestion.isSubmittingRestablecimiento = false;
+      this.#notify();
+    }
+  }
+
+  actualizarCampoReversion(campo, valor) {
+    if (campo === 'folio') this.gestion.reversionFolio = valor;
+    else if (campo === 'motivo') this.gestion.reversionMotivo = valor;
+    this.#notify();
+  }
+
+  /** Reversión (cargo compensatorio) de un abono de demostración por su folio. Nunca borra
+   * ni modifica el abono original; descuenta exactamente su monto de cuentas.saldo. */
+  async confirmarRevertirAbono() {
+    const g=this.gestion;
+    if (this.gestion.isSubmittingReversion || !this.#requireOnline('revertir el abono')) return;
+    const folio = this.gestion.reversionFolio.trim();
+    const motivo = this.gestion.reversionMotivo.trim();
+    if (!folio || !motivo) {
+      this.gestion.error = { tone: 'rejected', title: 'Datos incompletos', description: 'Indica el folio del abono y el motivo de la reversión.' };
+      this.#notify();
+      return;
+    }
+    this.gestion.isSubmittingReversion = true;
+    this.gestion.error = null;
+    const payload = JSON.stringify({ folio, motivo });
+    if (payload !== this.gestion.reversionPayload) {
+      this.gestion.reversionPayload = payload;
+      this.gestion.reversionKey = this.#uuidGen();
+    }
+    this.#notify();
+    try {
+      const reversion = await this.api.revertirAbonoDemo({
+        accessToken: this.session.accessToken, idempotencyKey: this.gestion.reversionKey, abonoFolio: folio, motivo,
+      });
+      if(this.gestion !== g) return;
+      this.gestion.mensaje = {
+        tone: 'success', title: 'Abono revertido',
+        description: `Se descontaron ${reversion.monto} del saldo ficticio de la cuenta ${reversion.cuentaId}.`,
+      };
+      this.gestion.reversionFolio = '';
+      this.gestion.reversionMotivo = '';
+      this.gestion.reversionKey = null; this.gestion.reversionPayload = null;
+    } catch (err) {
+      if(this.gestion !== g) return;
+      if (await this.#handleApiError(err, 'No se pudo revertir el abono')) return;
+      if (err?.codigo === 'ABONO_YA_REVERTIDO') {
+        this.gestion.error = { tone: 'rejected', title: 'Ya fue revertido', description: 'Este abono ya tiene una reversión registrada; no se puede revertir dos veces.' };
+      } else if (err?.codigo === 'CUENTA_CON_OPERACIONES_PENDIENTES') {
+        this.gestion.error = { tone: 'rejected', title: 'Cuenta con operaciones pendientes', description: 'Hay un pago real reservado, en proceso o incierto sobre esta cuenta; espera a que se resuelva.' };
+      } else if (err?.codigo === 'SALDO_INSUFICIENTE_PARA_REVERTIR') {
+        this.gestion.error = { tone: 'rejected', title: 'Saldo insuficiente', description: 'El cliente ya usó parte de ese dinero ficticio; no es posible revertir sin dejar el saldo en negativo.' };
+      } else {
+        this.gestion.error = this.#feedbackFromError(err, 'No se pudo revertir el abono');
+      }
+    } finally {
+      this.gestion.isSubmittingReversion = false;
+      this.#notify();
+    }
+
+  }
+
+  async abrirEditorClienteGestion(nuevo = false) {
+    if (!this.esEjecutivo) return;
+    const d = this.gestion.clienteSeleccionado;
+    if (!nuevo && (!d || !this.gestion.permisosPropios?.permisoEdicionClientes)) return;
+    this.gestion.editor = new GpagoRegistroController({ api: this.api, notify: () => this.#notify(),
+      edicion: nuevo ? null : { detalle: d, accessToken: this.session.accessToken } });
+    this.gestion.stage = 'editor'; this.#notify();
+    await this.gestion.editor.cargarCatalogos();
+    if (!nuevo) await this.gestion.editor.reintentarAsentamientos();
+  }
+
+  cerrarEditorGestion() {
+    this.gestion.editor?.descartar(); this.gestion.editor = null; this.irAMenuGestion();
+  }
+
+  volverGestion(stage) {
+    this.gestion.stage = stage; this.gestion.error = null; this.gestion.mensaje = null; this.#notify();
+  }
+
+  async restablecerPassword(completar, valores) {
+    const r = this.recuperacion;
+    if (r.busy) return;
+    Object.assign(r, valores); r.error=''; r.mensaje='';
+    const invalido = completar ? (Validadores.password(r.password) || (r.password!==r.confirmar ? 'Las contraseñas no coinciden.' : '') || (!r.token.trim() ? 'Pega el código del correo.' : '')) : Validadores.correoElectronico(r.correo);
+    if (invalido) { r.error=invalido; this.#notify(); return; }
+    r.busy=true; this.#notify();
+    try {
+      if(completar) {
+        await this.api.completarRestablecimientoPublico({token:r.token.trim(),passwordNueva:r.password});
+        r.token=''; r.password=''; r.confirmar=''; r.mensaje='Contraseña actualizada. Vuelve a iniciar sesión.';
+      } else {
+        await this.api.solicitarRestablecimientoPublico({correo:r.correo.trim()});
+        r.mensaje='Si existe una cuenta activa, recibirás un código en su correo.';
+      }
+    } catch { r.error='No se pudo completar la solicitud. Revisa el código, su vigencia y tu conexión.'; }
+    finally { r.busy=false; this.#notify(); }
+  }
+
 }
