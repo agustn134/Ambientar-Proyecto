@@ -513,6 +513,8 @@ export class GpagoWebApiClient {
 
   /** Abonos propios del cliente autenticado, paginados. */
   async listarAbonosPropios({ accessToken, page = 0, size = 10 }) {
+    // La simulación no tiene /abonos/me: sin historial de abonos propio, no se inventa ninguno.
+    if (this.esSimulacion) return { contenido: [], page: 0, size: Number(size), totalElementos: 0, totalPaginas: 0 };
     const query = new URLSearchParams({ page: String(Number(page)), size: String(Number(size)) });
     const env = await this.#requestEnvelope({
       method: 'GET',
