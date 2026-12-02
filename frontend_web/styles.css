@@ -2268,3 +2268,41 @@ body:has(.landing-cinema) .landing-section-nav { display: flex; gap: clamp(12px,
   .pagination-list > .pagination-page:not(.is-current), .pagination-list > .pagination-gap { display: none; }
   .pagination-btn { min-width: 44px; min-height: 44px; padding-inline: 16px; }
 }
+
+/* ---------- Gestión: tablero (búsquedas a la izquierda, usuarios a la derecha) ---------- */
+.btn-sm { min-height: 36px; padding: 6px 14px; font-size: 0.875rem; }
+.gestion-shell { width: 100%; }
+.gestion-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-lg); align-items: start; }
+.gestion-principal { order: -1; min-width: 0; }
+.gestion-permisos { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.gestion-acc { padding: 0; overflow: hidden; }
+.gestion-acc > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: var(--space-md); padding: var(--space-md) var(--space-lg); min-height: 56px; }
+.gestion-acc > summary::-webkit-details-marker { display: none; }
+.gestion-acc > summary::after { content: '+'; margin-left: auto; font-size: 1.5rem; line-height: 1; color: var(--primary); }
+.gestion-acc[open] > summary::after { content: '\2212'; }
+.gestion-acc > summary:focus-visible { outline: 3px solid var(--primary); outline-offset: -3px; }
+.gestion-acc-titulo { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.gestion-acc-cuerpo { padding: 0 var(--space-lg) var(--space-lg); border-top: 1px solid var(--border-soft); padding-top: var(--space-md); }
+.gestion-tabla-cabecera { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-md); }
+.gestion-tabla-cabecera h2 { margin: 0; }
+.gestion-table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+.gestion-table th { text-align: left; font-weight: 600; color: var(--muted); padding: 10px 12px; border-bottom: 1px solid var(--border-soft); white-space: nowrap; }
+.gestion-table td { padding: 12px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; overflow-wrap: anywhere; }
+.gestion-table tbody tr:hover { background: var(--surface-soft); }
+.gestion-acciones { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+
+@media (min-width: 1100px) {
+  .gestion-grid { grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); }
+  .gestion-principal { order: 0; }
+  .gestion-lateral { position: sticky; top: var(--space-lg); }
+}
+
+@media (max-width: 759px) {
+  .gestion-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .gestion-table, .gestion-table tbody, .gestion-table tr, .gestion-table td { display: block; width: 100%; }
+  .gestion-table tr { border: 1px solid var(--border-soft); border-radius: var(--radius-control); padding: var(--space-sm); margin-bottom: var(--space-sm); background: var(--surface); }
+  .gestion-table td { display: flex; justify-content: space-between; align-items: center; gap: var(--space-md); border-bottom: 0; padding: 6px 4px; }
+  .gestion-table td::before { content: attr(data-label); font-weight: 600; color: var(--muted); flex: 0 0 auto; }
+  .gestion-table td[data-label="Acciones"] { display: block; }
+  .gestion-table td[data-label="Acciones"]::before { display: block; margin-bottom: var(--space-xs); }
+}

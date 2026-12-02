@@ -143,6 +143,7 @@ export class GpagoWebController {
       reversionKey: null, reversionPayload: null,
       clientesPage: 0, clientesTotalPaginas: 0, usuariosPage: 0, usuariosTotalPaginas: 0,
       editor: null,
+      acordeones: { clientes: true, usuarios: false, cuentas: false }, // estado abierto/cerrado de los acordeones del tablero
     };
   }
 
@@ -572,8 +573,9 @@ export class GpagoWebController {
     } else if (tab === 'history' && !this.history.hasLoaded && !this.esSimulacion) {
       await this.cargarHistorial(0);
       await this.cargarAbonosPropios(0);
-    } else if (tab === 'gestion' && !this.gestion.permisosPropios) {
-      await this.cargarPermisosPropiosGestion();
+    } else if (tab === 'gestion') {
+      if (!this.gestion.permisosPropios) await this.cargarPermisosPropiosGestion();
+      if (!this.gestion.usuariosBusquedaHecha) await this.buscarUsuariosGestion(0);
     }
   }
 
@@ -747,7 +749,6 @@ export class GpagoWebController {
     this.catalog.detailId = Number(idProducto);
     this.catalog.detailNotFound = false;
     this.#notify();
-    if (this.esSimulacion) return;
     if (!this.catalog.hasLoaded) await this.cargarCatalogo();
     const found = this.catalog.productos.find((p) => Number(p.idProducto) === Number(idProducto)) ?? null;
     this.catalog.selectedProduct = found;
@@ -873,7 +874,7 @@ export class GpagoWebController {
     const telefono = reglas.telefono ? String(telefonoRaw ?? destinoRaw ?? '').trim() : null;
     const referencia = reglas.referencia ? String(referenciaRaw ?? (!reglas.telefono ? destinoRaw : '') ?? '').trim() : null;
     if (reglas.telefono && !/^\d{10}$/.test(telefono)) { fail('El teléfono debe contener exactamente 10 dígitos numéricos.'); return; }
-    if (reglas.referencia && (!/^[A-Za-z0-9]+$/.test(referencia) || referencia.length < (reglas.referenciaMinima ?? 1) || referencia.length > (reglas.referenciaMaxima ?? 100))) { fail('Revisa la referencia de tu recibo: su formato o longitud no corresponde al servicio.'); return; }
+    if (reglas.referencia && (!/^[A-Za-z0-9-]+$/.test(referencia) || referencia.length < (reglas.referenciaMinima ?? 1) || referencia.length > (reglas.referenciaMaxima ?? 100))) { fail('Revisa la referencia de tu recibo: su formato o longitud no corresponde al servicio.'); return; }
     if ((reglas.montoFijo != null && Number(cleanMonto) !== Number(reglas.montoFijo)) || Number(cleanMonto) < Number(reglas.montoMinimo) || Number(cleanMonto) > Number(reglas.montoMaximo)) { fail('El importe no corresponde al permitido para este producto.'); return; }
 
     const pagoReq = {
@@ -1400,6 +1401,42 @@ export class GpagoWebController {
     this.gestion.mensaje = null;
     this.gestion.error = null;
     this.#notify();
+  }
+
+  /** Recuerda si un acordeón del tablero está abierto; no re-renderiza (el <details> ya cambió solo). */
+  alternarAcordeonGestion(clave, abierto) {
+    if (clave in this.gestion.acordeones) this.gestion.acordeones[clave] = Boolean(abierto);
+  }
+
+  /** Baja lógica o reactivación de un cliente desde la tabla de usuarios (no hay borrado físico). */
+  async cambiarEstadoClientePorId(clienteId, activar) {
+    const g = this.gestion;
+    if (!this.esEjecutivo || g.isCambiandoEstado || !this.#requireOnline(activar ? 'reactivar el cliente' : 'desactivar el cliente')) return;
+    g.isCambiandoEstado = true; g.error = null; g.mensaje = null; this.#notify();
+    try {
+      const accion = activar ? this.api.reactivarCliente : this.api.desactivarCliente;
+      await accion.call(this.api, { accessToken: this.session.accessToken, clienteId });
+      if (this.gestion !== g) return;
+      g.mensaje = activar
+        ? { tone: 'success', title: 'Cliente reactivado', description: 'El cliente, su usuario y sus cuentas quedaron activos de nuevo.' }
+        : { tone: 'success', title: 'Cliente desactivado', description: 'El cliente, su usuario y sus cuentas quedaron inactivos.' };
+      g.isCambiandoEstado = false;
+      g.usuariosBusquedaHecha = false;
+      await this.buscarUsuariosGestion(g.usuariosPage);
+    } catch (err) {
+      if (this.gestion !== g) return;
+      if (await this.#handleApiError(err, 'No se pudo actualizar al cliente')) return;
+      g.error = this.#feedbackFromError(err, 'No se pudo actualizar al cliente');
+    } finally {
+      if (this.gestion === g) { g.isCambiandoEstado = false; this.#notify(); }
+    }
+  }
+
+  /** Restablecimiento de contraseña desde la fila de la tabla. */
+  async restablecerDeUsuario(usuario) {
+    if (!usuario) return;
+    this.gestion.usuarioSeleccionado = usuario;
+    await this.iniciarRestablecimientoDelSeleccionado();
   }
 
   abrirClientesGestion() {
