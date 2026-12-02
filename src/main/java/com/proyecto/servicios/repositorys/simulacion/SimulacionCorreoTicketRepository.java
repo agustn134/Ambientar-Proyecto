@@ -49,7 +49,8 @@ public class SimulacionCorreoTicketRepository {
                 JsonNode json;
                 try{json=mapper.readTree(storage.decrypt(r.getString(5)));}
                 catch(Exception ex){throw new IllegalStateException("No fue posible leer el detalle del ticket simulado",ex);}
-                String referencia=json.path("referencia").asText(null);
+                String referencia=json.path("referencia").asText("");
+                if(referencia.isBlank())referencia=json.path("telefono").asText("");
                 return new Ticket(r.getObject(1,UUID.class),r.getString(2),json.path("producto").asText(null),
                     json.path("servicio").asText(null),r.getBigDecimal(3),r.getString(4),
                     blank(json.path("legend").asText(null)),enmascarar(referencia),

@@ -7,8 +7,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 5173);
 // En contenedores/hosting HOST=0.0.0.0; en desarrollo solo loopback.
 const host = process.env.HOST || '127.0.0.1';
-// Entorno de este despliegue: 'principal' (predeterminado) o 'simulacion'. Es configuración del
-// servidor; el navegador solo recibe el valor ya resuelto dentro de index.html.
+// Entorno de este despliegue: 'simulacion' (predeterminado para demostraciones, p. ej. al
+// profesor) o 'principal' solo si se fija GPAGO_ENTORNO=principal explícitamente. Es
+// configuración del servidor; el navegador solo recibe el valor ya resuelto dentro de index.html.
+// Los avisos visibles de "entorno de simulación" están ocultos en la interfaz (views.mjs /
+// views-auth.mjs), pero el backend que se usa sigue siendo el de simulación: no se envían
+// pagos reales a GestoPago ni se toca el saldo real.
 const entornoDespliegue = process.env.GPAGO_ENTORNO === 'principal' ? 'principal' : 'simulacion';
 
 const MIME_TYPES = {

@@ -1,5 +1,5 @@
-import { formatServerTimestamp } from './api-client.mjs';
-import { CAMPOS, PASOS } from './registro.mjs';
+import { formatMxn, formatServerTimestamp } from './api-client.mjs';
+import { CAMPOS, OCUPACIONES_RESPALDO, PASOS, rangoPorId, rangosDeIngreso } from './registro.mjs';
 import { ROUTES } from './router.mjs';
 import { escapeHtml, icon, renderBanner } from './ui.mjs';
 import { mountLandingMotion } from './landing-motion.mjs';
@@ -13,7 +13,7 @@ export function fieldHtml({
   inputmode = '', maxlength = '', required = false, readonly = false, disabled = false,
   placeholder = '', extra = '', rightAction = '',
 }) {
-  const described = [hint ? `${id}-hint` : '', `${id}-error`].filter(Boolean).join(' ');
+  const described = [hint ? `${id}-hint` : '', error ? `${id}-error` : ''].filter(Boolean).join(' ');
   const attrs = [
     `id="${id}"`, `name="${name}"`, `type="${type}"`, `value="${escapeHtml(value)}"`,
     'class="input-control"',
@@ -25,7 +25,7 @@ export function fieldHtml({
     readonly ? 'readonly' : '',
     disabled ? 'disabled' : '',
     error ? 'aria-invalid="true"' : '',
-    `aria-describedby="${described}"`,
+    described ? `aria-describedby="${described}"` : '',
     extra,
   ].filter(Boolean).join(' ');
   const control = rightAction
@@ -71,6 +71,10 @@ export function applyFieldError(doc, id, message) {
   if (input) {
     if (message) input.setAttribute('aria-invalid', 'true');
     else input.removeAttribute('aria-invalid');
+    const hint = doc.getElementById?.(`${id}-hint`);
+    const described = [hint ? `${id}-hint` : '', message ? `${id}-error` : ''].filter(Boolean).join(' ');
+    if (described) input.setAttribute('aria-describedby', described);
+    else input.removeAttribute('aria-describedby');
   }
   if (out) {
     out.classList.toggle('hidden', !message);
@@ -100,12 +104,9 @@ const CORREO_RE = /^[^\s@]+@[^\s@]+$/;
 /* ───────────── Landing pública ("/") ───────────── */
 
 export function viewLanding({ controller, appEl, win }) {
-  const simulacion = controller.esSimulacion
-    ? `<div class="status-banner status-simulacion" role="status">
-         <div class="status-header"><span class="status-icon">${icon('flask')}</span><h2>Entorno de simulación</h2></div>
-         <p>Estás en un entorno de práctica con dinero ficticio. Las operaciones no realizan cargos reales.</p>
-       </div>`
-    : '';
+  // El aviso de entorno de simulación se mantiene oculto para la demostración;
+  // controller.esSimulacion sigue determinando el enrutamiento real/simulación sin cambios.
+  const simulacion = '';
   appEl.innerHTML = `
     <div class="landing-page">
       ${simulacion}
@@ -283,12 +284,12 @@ function resumenRegistro(reg) {
       ${bloque('CURP y RFC', 2, [['CURP', v.curp.toUpperCase()], ['RFC', v.rfc.toUpperCase()]])}
       ${bloque('Domicilio', 3, [['Domicilio', [v.calle, v.numeroExterior, v.numeroInterior].filter(Boolean).join(' ')], ['Colonia', col?.colonia], ['Municipio y estado', col ? `${col.municipio}, ${col.estado}` : ''], ['C. P.', v.codigoPostal]])}
       ${bloque('Contacto', 4, [['Correo', v.correoElectronico.toLowerCase()], ['Móvil', v.telefonoMovil]])}
-      ${bloque('Información laboral', 5, [['Ocupación', v.ocupacion], ['Empresa', v.empresa], ['Ingreso mensual', v.ingresoMensual]])}
+      ${bloque('Información laboral', 5, [['Ocupación', v.ocupacion], ['Rango de ingreso', rangoPorId(v.ocupacion, v.rangoIngreso)?.etiqueta], ['Empresa', v.empresa], ['Ingreso mensual', v.ingresoMensual]])}
     </div>`;
 }
 
 function registroPaso(reg, paso) {
-  const v = reg.valores, e = reg.errores, cat = reg.catalogos;
+  const v = reg.valores, e = reg.erroresVisibles(), cat = reg.catalogos;
   const texto = (campo, label, extra = {}) => fieldHtml({ id: `reg-${campo}`, label, value: v[campo], error: e[campo], required: true, maxlength: 100, ...extra });
   const lista = (campo, label, catalogo) => selectHtml({ id: `reg-${campo}`, label, options: cat[catalogo].items, value: v[campo], error: e[campo], state: cat[catalogo] });
   let campos = '';
@@ -303,7 +304,18 @@ function registroPaso(reg, paso) {
       + (col ? `<p class="help-text">${escapeHtml(col.municipio)}, ${escapeHtml(col.estado)}</p>` : '')
       + texto('calle', 'Calle', { autocomplete: 'address-line1' }) + texto('numeroExterior', 'Número exterior', { maxlength: 20 }) + texto('numeroInterior', 'Número interior', { required: false, maxlength: 20 });
   } else if (paso === 4) campos = texto('correoElectronico', 'Correo electrónico', { type: 'email', readonly: Boolean(reg.edicion), autocomplete: 'email' }) + (reg.verificandoCorreo ? '<p role="status">Verificando disponibilidad del correo…</p>' : '') + texto('telefonoMovil', 'Teléfono móvil', { type: 'tel', inputmode: 'numeric', maxlength: 10, hint: '10 dígitos, sin espacios.' }) + texto('telefonoAlternativo', 'Teléfono alternativo', { type: 'tel', inputmode: 'numeric', maxlength: 10, required: false });
-  else if (paso === 5) campos = texto('ocupacion', 'Ocupación', { extra: 'list="reg-ocupaciones"', hint: 'Elige una sugerencia o escribe tu ocupación.' }) + `<datalist id="reg-ocupaciones">${cat.ocupaciones.items.map(o => `<option value="${escapeHtml(o.descripcion)}"></option>`).join('')}</datalist>` + texto('empresa', 'Empresa') + texto('ingresoMensual', 'Ingreso mensual (MXN)', { inputmode: 'decimal', hint: 'Hasta 2 decimales. Ejemplo: 12500.50' });
+  else if (paso === 5) {
+    const base = cat.ocupaciones.items.length ? cat.ocupaciones.items : OCUPACIONES_RESPALDO;
+    const opcionesOcupacion = base.map((o) => ({ id: o.descripcion, descripcion: o.descripcion }));
+    if (v.ocupacion && !opcionesOcupacion.some((o) => o.id === v.ocupacion)) opcionesOcupacion.push({ id: v.ocupacion, descripcion: v.ocupacion });
+    const rangos = v.ocupacion ? rangosDeIngreso(v.ocupacion) : [];
+    const rango = rangoPorId(v.ocupacion, v.rangoIngreso);
+    const pista = rango ? (rango.max === null ? `Escribe tu ingreso exacto: más de ${formatMxn(Math.round(rango.min))}.` : `Escribe tu ingreso exacto, entre ${formatMxn(rango.min < 1 ? 1 : Math.round(rango.min))} y ${formatMxn(rango.max)}.`) : 'Hasta 2 decimales. Ejemplo: 12500.50';
+    campos = selectHtml({ id: 'reg-ocupacion', label: 'Ocupación', options: opcionesOcupacion, value: v.ocupacion, error: e.ocupacion, state: { loading: cat.ocupaciones.loading }, placeholder: 'Selecciona tu ocupación', hint: 'El rango de ingreso cambia según tu ocupación.' })
+      + selectHtml({ id: 'reg-rangoIngreso', label: 'Rango de ingreso mensual', options: rangos.map((r) => ({ id: r.id, etiqueta: r.etiqueta })), value: v.rangoIngreso, error: e.rangoIngreso, disabled: !v.ocupacion, placeholder: v.ocupacion ? 'Selecciona un rango' : 'Primero elige tu ocupación' })
+      + texto('empresa', 'Empresa')
+      + texto('ingresoMensual', 'Ingreso mensual (MXN)', { inputmode: 'decimal', hint: pista });
+  }
   else campos = (reg.edicion ? '' : texto('password', 'Contraseña', { type: 'password', autocomplete: 'new-password', hint: 'Mínimo 8 caracteres con mayúscula, minúscula, número y símbolo.', rightAction: passwordToggle('reg-password') }) + texto('confirmacionPassword', 'Confirmar contraseña', { type: 'password', autocomplete: 'new-password', rightAction: passwordToggle('reg-confirmacionPassword') })) + resumenRegistro(reg) + '<p role="note">Revisa que tu información sea correcta. Antes de cada pago verifica también el servicio, la referencia y el importe.</p>';
   return `<div class="form-grid two">${campos}</div>`;
 }
@@ -380,23 +392,26 @@ export function viewRegistro({ controller, doc, appEl, state, rerender }) {
     } else if (el.tagName === 'SELECT') {
       el.addEventListener('change', () => {
         reg.setValor(campo, el.value);
-        applyFieldError(doc, `reg-${campo}`, reg.validarCampo(campo));
+        applyFieldError(doc, `reg-${campo}`, reg.errorVisible(campo));
+        if (campo === 'ocupacion' || campo === 'rangoIngreso') rerender(); // actualiza rangos y la pista del ingreso
       });
     } else {
       el.addEventListener('input', () => {
         reg.setValor(campo, el.value);
         if (el.value !== reg.valores[campo]) el.value = reg.valores[campo];
-        applyFieldError(doc, `reg-${campo}`, reg.errores[campo] ?? '');
+        applyFieldError(doc, `reg-${campo}`, reg.errorVisible(campo));
       });
     }
     el.addEventListener('blur', () => {
       if (reg.isSubmitting || campo === 'codigoPostal' || el.tagName === 'SELECT') return;
-      if (el.value === '' && !el.required) { applyFieldError(doc, `reg-${campo}`, ''); return; }
+      // Un campo vacío que nunca se escribió no se marca al pasar de largo; sí tras pulsar Continuar.
+      if (el.value === '' && (!el.required || !reg.intentados.has(CAMPOS[campo].paso))) { applyFieldError(doc, `reg-${campo}`, reg.errorVisible(campo)); return; }
+      reg.mostrar.add(campo);
       applyFieldError(doc, `reg-${campo}`, reg.validarCampo(campo));
       if (campo === 'correoElectronico' && !reg.edicion) reg.verificarCorreo();
     });
   }
-  const catMap = { 'reg-sexoId': 'sexos', 'reg-nacionalidadId': 'nacionalidades', 'reg-estadoCivilId': 'estadosCiviles', 'reg-paisId': 'paises', 'reg-estadoNacimiento': 'entidadesNacimiento' };
+  const catMap = { 'reg-sexoId': 'sexos', 'reg-nacionalidadId': 'nacionalidades', 'reg-estadoCivilId': 'estadosCiviles', 'reg-paisId': 'paises', 'reg-estadoNacimiento': 'entidadesNacimiento', 'reg-ocupacion': 'ocupaciones' };
   appEl.querySelectorAll('[data-retry]').forEach((b) => b.addEventListener('click', () => reg.reintentarCatalogo(catMap[b.dataset.retry])));
   appEl.querySelector('[data-retry-cp]')?.addEventListener('click', () => reg.reintentarAsentamientos());
   appEl.querySelectorAll('[data-reg-edit]').forEach((b) => b.addEventListener('click', () => reg.irAPaso(Number(b.dataset.regEdit))));

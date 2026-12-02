@@ -63,7 +63,7 @@ public class TicketCorreoService {
     public void enviarSimulado(Ticket t) throws jakarta.mail.MessagingException { enviar(t,true); }
     private void enviar(Ticket t,boolean simulado) throws jakarta.mail.MessagingException {
         var sender=proveedor.getIfAvailable();if(sender==null || !configurado())throw new IllegalStateException("Correo no configurado");
-        var mensaje=sender.createMimeMessage();var helper=new MimeMessageHelper(mensaje,"UTF-8");
+        var mensaje=sender.createMimeMessage();var helper=new MimeMessageHelper(mensaje,true,"UTF-8");
         helper.setFrom(remitente);helper.setTo(t.correo());helper.setSubject((simulado ? "GPago · Ticket de simulación " : "GPago · Comprobante de pago ")+t.id());
         helper.setText(simulado ? "OPERACIÓN SIMULADA — NO ACREDITA UN PAGO REAL\n"+texto(t).replace("Comprobante de pago confirmado","Ticket de simulación") : texto(t),
             simulado ? html(t).replace("Comprobante de pago", "Ticket de simulación").replace("Vista ilustrativa. No acredita un pago.", "Operación simulada — no acredita un pago real.") : html(t));

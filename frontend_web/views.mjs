@@ -7,7 +7,7 @@ import {
   maskAccount,
 } from './api-client.mjs';
 import { GpagoWebController } from './controller.mjs';
-import { ENTORNOS, etiquetaEntorno, resolverBaseUrlInicial } from './environments.mjs';
+import { resolverBaseUrlInicial } from './environments.mjs';
 import { NAV_ITEMS, ROUTES, parseRoute, pathFor, resolverRuta, sanitizarNext, tabParaRuta } from './router.mjs';
 import { WebSecureSessionStore } from './session-store.mjs';
 import {
@@ -19,12 +19,6 @@ import {
 import { renderMisAbonosDemostracion, viewFondeo } from './views-fondeo.mjs';
 import { viewGestion } from './views-gestion.mjs';
 import { viewRestablecimiento } from './views-restablecimiento.mjs';
-
-const SIM_NOTICE = () => `
-  <div class="status-banner status-simulacion" role="status">
-    <div class="status-header"><span class="status-icon">${icon('flask')}</span><h2>Entorno de simulación con dinero ficticio</h2></div>
-    <p>Las compras descuentan saldo ficticio y generan tickets de demostración. No se envían pagos a GestoPago.</p>
-  </div>`;
 
 const hasActiveAccount = (c) => c.cuentas.some((x) => x.cuentaId > 0 && String(x.estatus).toUpperCase() === 'ACTIVA');
 
@@ -42,7 +36,7 @@ function viewHome({ controller, doc, appEl, state }) {
         <div><p class="help-text">Hola,</p><h1 id="home-heading" tabindex="-1">${escapeHtml(nombre || 'bienvenido')}</h1></div>
       </div>
       ${renderBanner(controller.feedback)}
-      ${controller.esSimulacion ? SIM_NOTICE() : ''}
+
       <div class="home-grid">
         <div class="stack-lg">
           <div class="balance-panel" role="group" aria-label="${cuenta ? `Saldo en cuenta ${state.balanceHidden ? 'oculto' : formatMxn(cuenta.saldo)}` : 'Saldo no disponible: sin cuenta activa'}">
@@ -136,6 +130,38 @@ function viewCatalog({ controller, doc, appEl }) {
   }));
 }
 
+/** Segunda verificación al cerrar sesión: diálogo modal accesible (Escape o "Seguir" cancelan). */
+function syncLogoutDialog(controller, doc) {
+  const existente = doc.getElementById('logout-dialog');
+  if (!controller.confirmandoCierre || !controller.session) { existente?.remove(); return; }
+  if (existente) return;
+  const host = doc.createElement('div');
+  host.id = 'logout-dialog';
+  host.className = 'dialog-backdrop';
+  host.innerHTML = `
+    <div class="dialog-card stack-md" role="alertdialog" aria-modal="true" aria-labelledby="logout-dialog-t" aria-describedby="logout-dialog-d">
+      <h2 id="logout-dialog-t">¿Cerrar sesión?</h2>
+      <p id="logout-dialog-d" class="help-text">Se cerrará tu sesión en este dispositivo. Para volver a entrar necesitarás tu contraseña y un nuevo código de verificación.</p>
+      <div class="actions-wrap">
+        <button type="button" class="btn btn-secondary" id="logout-cancel">Seguir en GPago</button>
+        <button type="button" class="btn btn-primary" id="logout-confirm">Sí, cerrar sesión</button>
+      </div>
+    </div>`;
+  doc.body.appendChild(host);
+  host.addEventListener('click', (e) => { if (e.target === host) controller.cancelarCierreSesion(); });
+  host.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); controller.cancelarCierreSesion(); return; }
+    if (e.key !== 'Tab') return;
+    const foco = [...host.querySelectorAll('button')];
+    const i = foco.indexOf(doc.activeElement);
+    if (e.shiftKey && i <= 0) { e.preventDefault(); foco[foco.length - 1].focus(); }
+    else if (!e.shiftKey && i === foco.length - 1) { e.preventDefault(); foco[0].focus(); }
+  });
+  host.querySelector('#logout-cancel').addEventListener('click', () => controller.cancelarCierreSesion());
+  host.querySelector('#logout-confirm').addEventListener('click', () => controller.cerrarSesion());
+  host.querySelector('#logout-cancel').focus();
+}
+
 function viewDetail({ controller, doc, appEl }) {
   const cs = controller.catalog;
   const p = cs.selectedProduct;
@@ -200,7 +226,7 @@ function viewPurchase({ controller, doc, win, appEl }) {
       <section class="form-shell stack-lg" aria-labelledby="purchase-review-heading">
         <div class="card stack-md">
           <h1 id="purchase-review-heading" tabindex="-1">Confirmar y pagar</h1>
-          <p class="help-text">${controller.esSimulacion ? 'Revisa tus datos. Al confirmar, el servidor validará y descontará saldo ficticio; no se enviará el pago a GestoPago.' : 'Revisa los datos validados por el servidor antes de confirmar. Al confirmar se envía el pago una sola vez.'}</p>
+          <p class="help-text">Revisa los datos validados por el servidor antes de confirmar. Al confirmar se envía el pago una sola vez.</p>
           ${renderBanner(controller.feedback)}
           <div class="summary-box">
             <div class="summary-row"><span>Producto</span><strong>${escapeHtml(p.producto)}</strong></div>
@@ -224,7 +250,7 @@ function viewPurchase({ controller, doc, win, appEl }) {
     if (ps.outcomeKind === 'captured' && op) {
       out = `
         <div class="receipt stack-md" data-testid="receipt">
-          <div class="receipt-head">${icon('check')}<h2>${controller.esSimulacion ? 'Compra simulada completada' : 'Pago confirmado'}</h2><p class="help-text">${controller.esSimulacion ? 'Se descontó saldo ficticio. No acredita un pago real. El ticket se enviará al correo registrado.' : 'El servidor confirmó tu pago.'}</p></div>
+          <div class="receipt-head">${icon('check')}<h2>${op.simulado ? 'Compra simulada completada' : 'Pago confirmado'}</h2><p class="help-text">${op.estadoCorreo === 'ENVIADO' ? 'El ticket fue enviado a tu correo registrado.' : op.estadoCorreo === 'REQUIERE_REVISION' ? 'No se pudo enviar el correo. Tu ticket permanece disponible en el historial.' : 'Tu ticket está guardado en el historial y su envío por correo está pendiente.'}</p>${op.simulado ? '<p class="help-text">Se descontó saldo de demostración. No se realizó un pago real.</p>' : ''}</div>
           <div class="amount" style="text-align:center">${escapeHtml(formatMxn(op.monto))}</div>
           <div class="summary-box">
             <div class="summary-row"><span>Servicio</span><strong>${escapeHtml(p.producto)}</strong></div>
@@ -432,7 +458,6 @@ function viewProfile({ controller, doc, appEl, state }) {
         <div class="amount" style="font-size:24px;line-height:32px">${escapeHtml(formatMxn(c.saldo))}</div>
       </div>`).join('')
     : '<p class="help-text">No hay cuentas propias asociadas.</p>';
-  const ent = controller.entorno;
   appEl.innerHTML = `
     <section class="stack-lg" aria-labelledby="profile-heading">
       <div class="section-title"><div><h1 id="profile-heading" tabindex="-1">Perfil</h1><p class="help-text">Tu sesión está activa en este navegador</p></div>
@@ -444,16 +469,14 @@ function viewProfile({ controller, doc, appEl, state }) {
           <p class="help-text">${escapeHtml(controller.perfil?.correo)}</p>
           <div class="actions-wrap"><span class="badge badge-neutral">Rol: ${escapeHtml(controller.perfil?.rol)}</span>
             <span class="badge badge-success">${icon('check', { cls: 'icon-sm' })}Estatus: ${escapeHtml(controller.cliente?.estatus || 'ACTIVO')}</span></div></article>
-        ${ent === 'simulacion' ? `<article class="card stack-sm"><h2>Entorno</h2>
-          <p><span class="env-pill env-pill-simulacion">${icon('flask', { cls: 'icon-sm' })}${escapeHtml(etiquetaEntorno(ent))}</span></p>
-          <p class="help-text">${escapeHtml(ENTORNOS.simulacion.descripcion)}</p></article>` : ''}
+        <!-- Tarjeta de entorno oculta para la demostración; ent/ENTORNOS siguen disponibles si se necesita restaurarla. -->
         <article class="card stack-md" style="grid-column: 1 / -1"><div class="section-title"><h2>Cuentas propias</h2>
           <button type="button" id="toggle-accounts" class="btn btn-text" aria-pressed="${state.showAccounts ? 'true' : 'false'}">${state.showAccounts ? 'Ocultar números' : 'Mostrar números'}</button></div>${cuentas}</article>
       </div>
       <button type="button" id="profile-logout" class="btn btn-secondary btn-full no-print" style="max-width:480px">${icon('logout', { cls: 'icon-sm' })}Cerrar sesión</button>
     </section>`;
   doc.getElementById('refresh-session-btn')?.addEventListener('click', () => controller.refrescarPerfilYSesion());
-  doc.getElementById('profile-logout')?.addEventListener('click', () => controller.cerrarSesion());
+  doc.getElementById('profile-logout')?.addEventListener('click', () => controller.pedirCerrarSesion());
   doc.getElementById('toggle-accounts')?.addEventListener('click', () => { state.showAccounts = !state.showAccounts; viewProfile({ controller, doc, appEl, state }); doc.getElementById('toggle-accounts')?.focus(); });
 }
 
@@ -537,7 +560,7 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
 
   win.addEventListener('online', () => controller.setOnline(true));
   win.addEventListener('offline', () => controller.setOnline(false));
-  logoutBtn?.addEventListener('click', () => controller.cerrarSesion());
+  logoutBtn?.addEventListener('click', () => controller.pedirCerrarSesion());
 
   /* Navegación */
   function navigateTo(path) {
@@ -577,17 +600,10 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
   }
 
   function renderEnv() {
-    const ent = controller.entorno;
-    const visible = ent === 'simulacion' || ent === 'local';
-    if (envPill) {
-      envPill.className = `env-pill env-pill-${ent === 'simulacion' ? 'simulacion' : 'local'}${visible ? '' : ' hidden'}`;
-      envPill.innerHTML = visible ? `${icon(ent === 'simulacion' ? 'flask' : 'shield', { cls: 'icon-sm' })}<span>${escapeHtml(etiquetaEntorno(ent))}</span>` : '';
-    }
-    if (envBanner) {
-      const show = ent === 'simulacion';
-      envBanner.classList.toggle('hidden', !show);
-      envBanner.innerHTML = show ? `<div class="status-banner status-simulacion" role="status"><div class="status-header"><span class="status-icon">${icon('flask')}</span><h2>Simulación: dinero ficticio</h2></div><p>Estás en un entorno de práctica. Los movimientos no son pagos reales ni afectan tu saldo real.</p></div>` : '';
-    }
+    // El aviso visible de entorno se mantiene desactivado para la demostración; el
+    // enrutamiento real/simulación (controller.esSimulacion) sigue sin cambios.
+    if (envPill) { envPill.className = 'env-pill hidden'; envPill.innerHTML = ''; }
+    if (envBanner) { envBanner.classList.add('hidden'); envBanner.innerHTML = ''; }
   }
 
   function syncUrl() {
@@ -640,6 +656,7 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
     }
     syncUrl();
     doc.title = `${ROUTES[route.name]?.titulo || 'GPago'} · GPago`;
+    syncLogoutDialog(controller, doc);
 
     if (key !== lastRouteKey) {
       lastRouteKey = key;

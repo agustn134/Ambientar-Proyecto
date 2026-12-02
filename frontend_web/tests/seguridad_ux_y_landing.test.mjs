@@ -20,7 +20,7 @@ test('Landing pública: "/" abre landing sin sesión y redirige a "/inicio" con 
   assert.equal(resolverRuta(parsed, { stage: 'home' }).name, 'inicio');
 });
 
-test('Landing pública: renderiza secciones, CTAs reales y aviso de simulación cuando aplica', () => {
+test('Landing pública: renderiza secciones y CTAs reales sin exponer que corre en simulación', () => {
   const appEl = { innerHTML: '' };
   viewLanding({ controller: { esSimulacion: true }, appEl });
   assert.match(appEl.innerHTML, /id="landing-heading"/);
@@ -30,7 +30,8 @@ test('Landing pública: renderiza secciones, CTAs reales y aviso de simulación 
   assert.match(appEl.innerHTML, /Preguntas frecuentes/);
   assert.match(appEl.innerHTML, /href="\/crear-cuenta"/);
   assert.match(appEl.innerHTML, /href="\/login"/);
-  assert.match(appEl.innerHTML, /dinero ficticio/i);
+  // La demostración oculta el aviso de simulación aunque el backend siga siendo el de práctica.
+  assert.doesNotMatch(appEl.innerHTML, /dinero ficticio|entorno de simulaci[oó]n/i);
   assert.doesNotMatch(appEl.innerHTML, /certificaci[oó]n OWASP|alianza oficial/i);
 });
 
