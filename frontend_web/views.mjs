@@ -198,6 +198,49 @@ function viewCatalog({ controller, doc, appEl }) {
   }));
 }
 
+/** Aviso breve (toast) desde cualquier vista: lo recoge mountGpagoWebApp. */
+function avisar(doc, message, tone = 'success') {
+  try { doc.dispatchEvent?.(new CustomEvent('gpago:aviso', { detail: { message, tone } })); } catch { /* sin eventos */ }
+}
+/** Copia al portapapeles y confirma con un aviso; si el navegador lo impide, lo dice. */
+async function copiarConAviso(win, doc, texto, mensaje) {
+  try { await win.navigator.clipboard.writeText(texto); avisar(doc, mensaje); }
+  catch { avisar(doc, 'No se pudo copiar. Selecciona el folio y cópialo manualmente.', 'warning'); }
+}
+const NOTA_TICKET_CORREO = `<p class="help-text" id="ticket-correo-nota">${icon('info', { cls: 'icon-sm' })} También te enviamos tu ticket a tu correo electrónico. Puede tardar unos minutos en llegar; si no lo ves, revisa tu carpeta de spam.</p>`;
+
+/** Segunda verificación al cerrar sesión: diálogo modal accesible (Escape o "Seguir" cancelan). */
+function syncLogoutDialog(controller, doc) {
+  const existente = doc.getElementById('logout-dialog');
+  if (!controller.confirmandoCierre || !controller.session) { existente?.remove(); return; }
+  if (existente) return;
+  const host = doc.createElement('div');
+  host.id = 'logout-dialog';
+  host.className = 'dialog-backdrop';
+  host.innerHTML = `
+    <div class="dialog-card stack-md" role="alertdialog" aria-modal="true" aria-labelledby="logout-dialog-t" aria-describedby="logout-dialog-d">
+      <h2 id="logout-dialog-t">¿Cerrar sesión?</h2>
+      <p id="logout-dialog-d" class="help-text">Se cerrará tu sesión en este dispositivo. Para volver a entrar necesitarás tu contraseña y un nuevo código de verificación.</p>
+      <div class="actions-wrap">
+        <button type="button" class="btn btn-secondary" id="logout-cancel">Seguir en GPago</button>
+        <button type="button" class="btn btn-primary" id="logout-confirm">Sí, cerrar sesión</button>
+      </div>
+    </div>`;
+  doc.body.appendChild(host);
+  host.addEventListener('click', (e) => { if (e.target === host) controller.cancelarCierreSesion(); });
+  host.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); controller.cancelarCierreSesion(); return; }
+    if (e.key !== 'Tab') return;
+    const foco = [...host.querySelectorAll('button')];
+    const i = foco.indexOf(doc.activeElement);
+    if (e.shiftKey && i <= 0) { e.preventDefault(); foco[foco.length - 1].focus(); }
+    else if (!e.shiftKey && i === foco.length - 1) { e.preventDefault(); foco[0].focus(); }
+  });
+  host.querySelector('#logout-cancel').addEventListener('click', () => controller.cancelarCierreSesion());
+  host.querySelector('#logout-confirm').addEventListener('click', () => controller.cerrarSesion());
+  host.querySelector('#logout-cancel').focus();
+}
+
 function viewDetail({ controller, doc, appEl }) {
   const cs = controller.catalog;
   const p = cs.selectedProduct;
@@ -254,7 +297,7 @@ function viewPurchase({ controller, doc, win, appEl }) {
   const ps = controller.purchase;
   const p = ps.producto;
   if (!p) { appEl.innerHTML = `<section class="stack-lg">${renderEmpty({ titulo: 'Sin servicio seleccionado', descripcion: 'Elige un servicio para iniciar un pago.', iconName: 'grid', accion: `<a class="btn btn-primary" href="${ROUTES.servicios.path}" data-route>Ver servicios</a>` })}</section>`; return; }
-  const copy = async (t) => { try { await win.navigator.clipboard.writeText(t); } catch { /* sin foco */ } };
+  const copy = (t) => copiarConAviso(win, doc, t, 'Folio copiado');
 
   if (ps.stage === 'review') {
     const s = ps.solicitudConfirmada;
@@ -295,6 +338,7 @@ function viewPurchase({ controller, doc, win, appEl }) {
             ${op.referenciaInternaUpc ? `<div class="summary-row"><span>Referencia interna (UPC)</span><span class="folio">${escapeHtml(op.referenciaInternaUpc)}</span></div>` : ''}
             ${leyendaComprobanteHtml(op.leyendaProducto || p.legend)}
           </div>
+          ${NOTA_TICKET_CORREO}
           <div class="actions-wrap no-print"><button type="button" id="purchase-copy-uuid-btn" class="btn btn-secondary">${icon('copy', { cls: 'icon-sm' })}Copiar folio</button>
             <button type="button" id="purchase-print-btn" class="btn btn-secondary">Imprimir o guardar PDF</button>
             <a class="btn btn-secondary" href="${pathFor('comprobante', { id: op.id })}" data-route>Ver comprobante</a></div>
@@ -349,9 +393,11 @@ function viewPurchase({ controller, doc, win, appEl }) {
           ${ps.saldoFinanciero ? `<div class="summary-box"><span class="help-text">Disponible en servidor:</span> <strong>${escapeHtml(formatMxn(ps.saldoFinanciero.disponible))}</strong></div>` : ps.isLoadingSaldo ? '<p class="help-text" role="status">Consultando saldo disponible…</p>' : ''}
           <div class="field-group"><label class="field-label" for="purchase-mode">Tipo de destino</label>
             <select id="purchase-mode" name="destinoModo" class="input-control">
-              <option value="telefono">Teléfono (10 dígitos)</option><option value="referencia">Referencia de servicio</option><option value="none">Sin destino</option></select></div>
+              <option value="telefono">Teléfono: recargas (10 dígitos)</option><option value="referencia">Referencia: pago de recibo o servicio</option><option value="none">Sin destino: no necesita datos</option></select>
+            <p class="field-hint" id="purchase-mode-hint">Elige qué dato pide este servicio para identificar tu pago.</p></div>
           <div class="field-group"><label class="field-label" for="purchase-dest" id="purchase-dest-label">Teléfono</label>
-            <input id="purchase-dest" name="destinoRaw" type="text" maxlength="100" inputmode="numeric" class="input-control" autocomplete="off" /></div>
+            <input id="purchase-dest" name="destinoRaw" type="text" maxlength="100" inputmode="numeric" class="input-control" autocomplete="off" aria-describedby="purchase-dest-hint" />
+            <p class="field-hint" id="purchase-dest-hint"></p></div>
           <div class="field-group"><label class="field-label" for="purchase-amount">Importe (MXN)</label>
             <input id="purchase-amount" name="montoRaw" type="text" inputmode="decimal" class="input-control" value="${escapeHtml(fixed)}" ${fixed ? 'readonly aria-describedby="purchase-amount-hint"' : ''} />
             ${fixed ? '<p class="field-hint" id="purchase-amount-hint">Importe fijo definido por el servicio.</p>' : ''}</div>
@@ -362,9 +408,20 @@ function viewPurchase({ controller, doc, win, appEl }) {
   const mode = doc.getElementById('purchase-mode');
   const dest = doc.getElementById('purchase-dest');
   const label = doc.getElementById('purchase-dest-label');
+  const AYUDA_DESTINO = {
+    telefono: ['Número de teléfono', 'Escribe el número celular de 10 dígitos al que se aplicará la recarga. Solo números, sin espacios ni lada internacional.', 'Ej. 5512345678'],
+    referencia: ['Referencia del recibo', 'Escribe la referencia, número de contrato o de servicio tal como aparece en tu recibo (luz, agua, gas, internet, tarjeta…). Normalmente está cerca del importe o en el código de barras.', 'Ej. 0123456789'],
+    none: ['Destino', 'Este servicio no necesita teléfono ni referencia. Solo confirma el importe.', ''],
+  };
+  const modeHint = doc.getElementById('purchase-mode-hint');
+  const destHint = doc.getElementById('purchase-dest-hint');
   const applyMode = () => {
     const m = mode.value;
-    label.textContent = m === 'telefono' ? 'Teléfono' : m === 'referencia' ? 'Referencia de servicio' : 'Destino';
+    const [etiqueta, ayuda, ejemplo] = AYUDA_DESTINO[m] || AYUDA_DESTINO.none;
+    label.textContent = etiqueta;
+    if (destHint) destHint.textContent = ayuda;
+    if (modeHint) modeHint.textContent = m === 'telefono' ? 'Se usa en recargas de saldo y paquetes de telefonía.' : m === 'referencia' ? 'Se usa para pagar recibos y servicios con número de referencia o contrato.' : 'Elige otra opción si tu servicio pide un dato.';
+    dest.placeholder = ejemplo;
     dest.disabled = m === 'none';
     dest.setAttribute('inputmode', m === 'telefono' ? 'numeric' : 'text');
     if (m === 'none') dest.value = '';
@@ -488,7 +545,7 @@ function viewReceipt({ controller, doc, win, appEl }) {
           ${leyendaComprobanteHtml(d.leyendaProducto || leyendaDeCatalogo(controller, d.idProducto))}
           ${d.codigoProveedor === '-1' ? '<p role="status">GestoPago respondió con el código -1. La operación no está confirmada; consulta su estado antes de volver a pagar.</p>' : ''}
         </div>
-        ${esPago ? '' : `<p class="help-text">${escapeHtml(leyenda)}.</p>`}
+        ${esPago ? NOTA_TICKET_CORREO : `<p class="help-text">${escapeHtml(leyenda)}.</p>`}
         <div class="actions-wrap no-print">
           ${pendiente ? '<button type="button" id="refresh-receipt" class="btn btn-primary">Consultar estado</button>' : ''}
           <button type="button" id="copy-hist-uuid" class="btn btn-secondary">${icon('copy', { cls: 'icon-sm' })}Copiar folio</button>
@@ -496,7 +553,7 @@ function viewReceipt({ controller, doc, win, appEl }) {
         </div>
       </div>
     </section>`;
-  const copy = async (t) => { try { await win.navigator.clipboard.writeText(t); } catch { /* sin foco */ } };
+  const copy = (t) => copiarConAviso(win, doc, t, 'Folio copiado');
   doc.getElementById('copy-hist-uuid')?.addEventListener('click', () => copy(d.id));
   doc.getElementById('refresh-receipt')?.addEventListener('click', () => controller.abrirDetalleHistorial(d.id, { modal: false }));
   doc.getElementById('print-receipt')?.addEventListener('click', () => win.print());
@@ -532,7 +589,7 @@ function viewProfile({ controller, doc, appEl, state }) {
       <button type="button" id="profile-logout" class="btn btn-secondary btn-full no-print" style="max-width:480px">${icon('logout', { cls: 'icon-sm' })}Cerrar sesión</button>
     </section>`;
   doc.getElementById('refresh-session-btn')?.addEventListener('click', () => controller.refrescarPerfilYSesion());
-  doc.getElementById('profile-logout')?.addEventListener('click', () => controller.cerrarSesion());
+  doc.getElementById('profile-logout')?.addEventListener('click', () => controller.pedirCerrarSesion());
   doc.getElementById('toggle-accounts')?.addEventListener('click', () => { state.showAccounts = !state.showAccounts; viewProfile({ controller, doc, appEl, state }); doc.getElementById('toggle-accounts')?.focus(); });
 }
 
@@ -628,7 +685,7 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
 
   win.addEventListener('online', () => controller.setOnline(true));
   win.addEventListener('offline', () => controller.setOnline(false));
-  logoutBtn?.addEventListener('click', () => controller.cerrarSesion());
+  logoutBtn?.addEventListener('click', () => controller.pedirCerrarSesion());
 
   /* Navegación */
   function navigateTo(path) {
@@ -719,6 +776,7 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
     }
     syncUrl();
     doc.title = `${ROUTES[route.name]?.titulo || 'GPago'} · GPago`;
+    syncLogoutDialog(controller, doc);
 
     if (key !== lastRouteKey) {
       lastRouteKey = key;
@@ -733,6 +791,7 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
   }
 
   const toaster = createToaster(doc, win);
+  doc.addEventListener?.('gpago:aviso', (e) => toaster.show({ message: e.detail?.message || '', tone: e.detail?.tone || 'success', key: e.detail?.message }));
   let ultimoToast = null;
   controller.subscribe(() => {
     const fb = controller.feedback;
