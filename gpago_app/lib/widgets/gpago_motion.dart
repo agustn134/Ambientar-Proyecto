@@ -78,3 +78,48 @@ class GpagoFadeSlide extends StatelessWidget {
     );
   }
 }
+
+/// Desplazamiento con rebote suave en todas las listas de la app.
+class GpagoScrollBehavior extends MaterialScrollBehavior {
+  const GpagoScrollBehavior();
+
+  @override
+  ScrollPhysics getScrollPhysics(BuildContext context) =>
+      const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
+}
+
+/// Respuesta al toque: el contenido se encoge un poco mientras se mantiene
+/// presionado. No intercepta el gesto, así que convive con `InkWell`.
+class GpagoPressable extends StatefulWidget {
+  const GpagoPressable({super.key, required this.child, this.scale = 0.97});
+
+  final Widget child;
+  final double scale;
+
+  @override
+  State<GpagoPressable> createState() => _GpagoPressableState();
+}
+
+class _GpagoPressableState extends State<GpagoPressable> {
+  bool _presionado = false;
+
+  void _set(bool v) {
+    if (_presionado != v) setState(() => _presionado = v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
+    return Listener(
+      onPointerDown: (_) => _set(true),
+      onPointerUp: (_) => _set(false),
+      onPointerCancel: (_) => _set(false),
+      child: AnimatedScale(
+        scale: _presionado ? widget.scale : 1,
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+        child: widget.child,
+      ),
+    );
+  }
+}

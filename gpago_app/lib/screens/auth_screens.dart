@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../validation/captura_filtros.dart';
 import '../controllers/auth_controller.dart';
 import '../controllers/catalog_controller.dart';
 import '../controllers/history_controller.dart';
@@ -44,16 +45,36 @@ class _CenteredFormShell extends StatelessWidget {
                 top: 0,
                 left: 0,
                 right: 0,
-                height: wide ? constraints.maxHeight : 260,
+                height: constraints.maxHeight,
                 child: ExcludeSemantics(
-                  child: Image.asset(
-                    'assets/gpago-access.png',
-                    fit: BoxFit.cover,
-                    alignment: wide
-                        ? Alignment.center
-                        : const Alignment(0.65, -0.2),
-                    errorBuilder: (_, error, stack) =>
-                        const ColoredBox(color: GpagoTokens.primarySoft),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.asset(
+                        'assets/gpago-access.png',
+                        fit: BoxFit.cover,
+                        alignment: wide
+                            ? Alignment.center
+                            : const Alignment(0.65, -0.2),
+                        errorBuilder: (_, error, stack) =>
+                            const ColoredBox(color: GpagoTokens.primarySoft),
+                      ),
+                      if (!wide)
+                        const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              stops: [0, 0.4, 1],
+                              colors: [
+                                Color(0x4D00348C),
+                                Color(0x73005BE2),
+                                Color(0xD1002466),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),
@@ -61,7 +82,9 @@ class _CenteredFormShell extends StatelessWidget {
                 child: SingleChildScrollView(
                   padding: EdgeInsets.fromLTRB(
                     wide ? 64 : 16,
-                    wide ? 40 : 170,
+                    wide
+                        ? 40
+                        : (constraints.maxHeight * 0.14).clamp(72.0, 120.0),
                     wide ? 64 : 16,
                     24,
                   ),
@@ -151,9 +174,20 @@ class _BrandHeader extends StatelessWidget {
 }
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key, required this.controller});
+  const LoginScreen({
+    super.key,
+    required this.controller,
+    this.abrirRegistroAlInicio = false,
+    this.alAbrirRegistro,
+  });
 
   final AuthController controller;
+
+  /// Abre el registro al mostrarse (viene de «Crear cuenta» en la portada).
+  final bool abrirRegistroAlInicio;
+
+  /// Se avisa al abrirlo para que no se repita si el login se reconstruye.
+  final VoidCallback? alAbrirRegistro;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -166,6 +200,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _correoFocus = FocusNode();
   final _passwordFocus = FocusNode();
   bool _obscurePassword = true;
+  bool _avisoSesionAbierto = false;
   RegistroExitoso? _registroExitoso;
 
   @override
@@ -173,7 +208,12 @@ class _LoginScreenState extends State<LoginScreen> {
     super.initState();
     // Fuera de la fase de construcción: la comprobación notifica al controlador.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.controller.comprobarDisponibilidad();
+      if (!mounted) return;
+      widget.controller.comprobarDisponibilidad();
+      if (widget.abrirRegistroAlInicio) {
+        widget.alAbrirRegistro?.call();
+        _abrirRegistro();
+      }
     });
   }
 
@@ -223,10 +263,25 @@ class _LoginScreenState extends State<LoginScreen> {
     _passwordFocus.requestFocus();
   }
 
+  void _mostrarAvisoSesionSiHaceFalta() {
+    if (!widget.controller.hasSessionExpiredNotice || _avisoSesionAbierto) return;
+    _avisoSesionAbierto = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) {
+        _avisoSesionAbierto = false;
+        return;
+      }
+      await mostrarAvisoSesionTerminada(context);
+      _avisoSesionAbierto = false;
+      widget.controller.descartarAvisoSesionExpirada();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final ctrl = widget.controller;
     final feedback = ctrl.feedback;
+    _mostrarAvisoSesionSiHaceFalta();
 
     return Scaffold(
       body: _CenteredFormShell(
@@ -293,12 +348,6 @@ class _LoginScreenState extends State<LoginScreen> {
                         description: 'Ya puedes iniciar sesión con tu correo y la contraseña que elegiste. Te enviaremos un código de verificación a tu correo.',
                       ),
                     ],
-                    if (ctrl.hasSessionExpiredNotice) ...[
-                      const SizedBox(height: 16),
-                      _SessionExpiredNoticeCard(
-                        onAcknowledge: ctrl.descartarAvisoSesionExpirada,
-                      ),
-                    ],
                     const SizedBox(height: 20),
                     TextFormField(
                       key: const Key('login_correo_field'),
@@ -309,6 +358,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       enabled: !ctrl.isBusy,
                       keyboardType: TextInputType.emailAddress,
                       textInputAction: TextInputAction.next,
+                      inputFormatters: const [GpagoFiltros.correo],
                       autofillHints: const [AutofillHints.email],
                       decoration: const InputDecoration(
                         labelText: 'Correo electrónico',
@@ -325,6 +375,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       enabled: !ctrl.isBusy,
                       obscureText: _obscurePassword,
                       textInputAction: TextInputAction.done,
+                      inputFormatters: const [GpagoFiltros.password],
                       onFieldSubmitted: (_) => _submit(),
                       decoration: InputDecoration(
                         labelText: 'Contraseña',
@@ -441,9 +492,6 @@ class _ConnectingBanner extends StatelessWidget {
       decoration: BoxDecoration(
         color: GpagoTokens.networkBg,
         borderRadius: BorderRadius.circular(GpagoTokens.radiusCard),
-        border: Border.all(
-          color: GpagoTokens.networkInk.withValues(alpha: 0.35),
-        ),
       ),
       child: Semantics(
         liveRegion: true,
@@ -471,71 +519,94 @@ class _ConnectingBanner extends StatelessWidget {
   }
 }
 
-class _SessionExpiredNoticeCard extends StatelessWidget {
-  const _SessionExpiredNoticeCard({required this.onAcknowledge});
-
-  final VoidCallback onAcknowledge;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
+/// Ventana emergente (como en la Web) que explica por qué terminó la sesión.
+/// Se puede cerrar tocando fuera o con «Entendido»; no bloquea la navegación del login.
+Future<void> mostrarAvisoSesionTerminada(BuildContext context) {
+  return showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
       key: const Key('session_expired_notice_card'),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: GpagoTokens.canvas,
-        borderRadius: BorderRadius.circular(GpagoTokens.radiusCard),
-        border: Border.all(
-          color: GpagoTokens.pendingInk.withValues(alpha: 0.45),
+      icon: const Icon(
+        Icons.verified_user_rounded,
+        color: GpagoTokens.pendingInk,
+        size: 32,
+      ),
+      title: const Text(
+        'Tu sesión ha dejado de estar activa',
+        textAlign: TextAlign.center,
+      ),
+      content: const SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '• Se cerraron las rutas protegidas de esta sesión.',
+              style: GpagoTokens.helpStyle,
+            ),
+            SizedBox(height: 8),
+            Text(
+              '• Se eliminó el token JWT del almacenamiento seguro local.',
+              style: GpagoTokens.helpStyle,
+            ),
+            SizedBox(height: 8),
+            Text(
+              '• Ninguna operación nueva puede enviarse hasta autenticar de nuevo.',
+              style: GpagoTokens.helpStyle,
+            ),
+          ],
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Icon(
-                Icons.verified_user_rounded,
-                color: GpagoTokens.pendingInk,
-                size: 22,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Tu sesión ha dejado de estar activa',
-                  style: GpagoTokens.bodyStyle.copyWith(
-                    color: GpagoTokens.pendingInk,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            '• Se cerraron las rutas protegidas de esta sesión.',
-            style: GpagoTokens.helpStyle,
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            '• Se eliminó el token JWT del almacenamiento seguro local.',
-            style: GpagoTokens.helpStyle,
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            '• Ninguna operación nueva puede enviarse hasta autenticar de nuevo.',
-            style: GpagoTokens.helpStyle,
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton(
-            key: const Key('session_expired_ack_button'),
-            onPressed: onAcknowledge,
-            child: const Text('Entendido'),
-          ),
-        ],
+      actionsAlignment: MainAxisAlignment.center,
+      actions: [
+        FilledButton(
+          key: const Key('session_expired_ack_button'),
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('Entendido'),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Pregunta antes de cerrar la sesión. Devuelve `true` solo si la persona confirma.
+Future<bool> confirmarCierreSesion(BuildContext context) async {
+  final r = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      key: const Key('logout_confirm_dialog'),
+      icon: const Icon(Icons.logout_rounded, size: 32),
+      title: const Text('¿Cerrar sesión?', textAlign: TextAlign.center),
+      content: const Text(
+        'Para volver a entrar tendrás que iniciar sesión y confirmar el código que enviamos a tu correo.',
+        textAlign: TextAlign.center,
       ),
-    );
-  }
+      actionsPadding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
+      actions: [
+        // Un solo hijo con dos botones de igual ancho, uno junto al otro.
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                key: const Key('logout_cancel_button'),
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Cancelar'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: FilledButton(
+                key: const Key('logout_confirm_button'),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Cerrar sesión', textAlign: TextAlign.center),
+              ),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+  return r == true;
 }
 
 /// Traducción nativa de la pantalla Stitch "Verificación en dos pasos" (`8a6c751244c2493b9c5e16ab2b35077d`).
@@ -1105,7 +1176,9 @@ class _ProtectedHomeScreenState extends State<ProtectedHomeScreen> {
       return const SizedBox.shrink();
     }
 
-    void handleLogout() {
+    Future<void> handleLogout() async {
+      final confirmar = await confirmarCierreSesion(context);
+      if (!confirmar || !mounted) return;
       _catalogController.limpiar();
       _historyController.limpiar();
       _misAbonosController.limpiar();
@@ -1159,12 +1232,8 @@ class _ProtectedHomeScreenState extends State<ProtectedHomeScreen> {
                 },
                 onFondeo: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
-                    builder: (_) => Scaffold(
-                      appBar: AppBar(
-                        title: const Text('Abonos de demostración'),
-                      ),
-                      body: FondeoHomeScreen(controller: _fondeoController!),
-                    ),
+                    builder: (_) =>
+                        FondeoHomeScreen(controller: _fondeoController!),
                   ),
                 ),
               )

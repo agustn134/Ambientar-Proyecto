@@ -241,6 +241,9 @@ void main() {
     expect(find.text('Cuenta verificada'), findsOneWidget);
 
     await _tapVisible(tester, const Key('logout_button'));
+    // Ahora se pide confirmación antes de cerrar la sesión.
+    expect(find.byKey(const Key('logout_confirm_dialog')), findsOneWidget);
+    await _tapVisible(tester, const Key('logout_confirm_button'));
 
     expect(find.text('Iniciar sesión'), findsOneWidget);
     expect(find.text('Sesión cerrada'), findsOneWidget);

@@ -1,3 +1,4 @@
+import '../validation/captura_filtros.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/gpago_theme.dart';
@@ -167,7 +168,10 @@ class _GpagoFormTextFieldState extends State<GpagoFormTextField> {
             textInputAction: widget.textInputAction,
             textCapitalization: widget.textCapitalization,
             autofillHints: widget.autofillHints,
-            inputFormatters: widget.inputFormatters,
+            inputFormatters: [
+              GpagoFiltros.sinEmojis,
+              ...?widget.inputFormatters,
+            ],
             autocorrect: !widget.obscureText,
             enableSuggestions: !widget.obscureText,
             onChanged: widget.onChanged,
@@ -245,6 +249,7 @@ class _GpagoPasswordFieldState extends State<GpagoPasswordField> {
       onSubmitted: widget.onSubmitted,
       autofillHints: const [AutofillHints.newPassword],
       keyboardType: TextInputType.visiblePassword,
+      inputFormatters: const [GpagoFiltros.password],
       sufijo: IconButton(
         constraints: const BoxConstraints(
           minWidth: GpagoTokens.minTouchTarget,

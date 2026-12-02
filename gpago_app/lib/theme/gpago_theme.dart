@@ -357,7 +357,6 @@ class GpagoStatusBanner extends StatelessWidget {
         decoration: BoxDecoration(
           color: bgColor,
           borderRadius: BorderRadius.circular(GpagoTokens.radiusCard),
-          border: Border.all(color: inkColor.withValues(alpha: 0.35)),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../validation/captura_filtros.dart';
 import '../controllers/history_controller.dart';
 import '../models/history_models.dart';
 import '../theme/gpago_theme.dart';
@@ -82,7 +83,9 @@ class HistoryView extends StatelessWidget {
               child: RefreshIndicator(
                 onRefresh: onRefresh,
                 child: ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
+                  physics: const BouncingScrollPhysics(
+                    parent: AlwaysScrollableScrollPhysics(),
+                  ),
                   padding: const EdgeInsets.all(16),
                   children: [
                     Row(
@@ -305,49 +308,65 @@ class _HistoryFilters extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Wrap(
-          key: const Key('history_filter_chips'),
-          spacing: 8,
-          runSpacing: 8,
-          children: [
+        GpagoTileGrid(
+          gridKey: const Key('history_filter_chips'),
+          tiles: [
             for (final f in FiltroEstadoHistorial.values)
-              ChoiceChip(
-                key: Key('history_filter_${f.name}'),
-                label: Text(f.etiqueta),
+              GpagoTileData(
+                tileKey: Key('history_filter_${f.name}'),
+                label: f.etiqueta,
+                icon: switch (f) {
+                  FiltroEstadoHistorial.todas => Icons.receipt_long_rounded,
+                  FiltroEstadoHistorial.pagadas => Icons.check_circle_rounded,
+                  FiltroEstadoHistorial.rechazadas => Icons.cancel_rounded,
+                  FiltroEstadoHistorial.pendientes =>
+                    Icons.hourglass_top_rounded,
+                },
                 selected: c.filtroEstado == f,
-                onSelected: c.isLoading
-                    ? null
-                    : (_) => onApply(f, c.desde, c.hasta),
+                onTap: c.isLoading ? null : () => onApply(f, c.desde, c.hasta),
               ),
           ],
         ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        const SizedBox(height: 12),
+        Row(
           children: [
-            OutlinedButton.icon(
-              key: const Key('history_filter_desde'),
-              onPressed: c.isLoading
-                  ? null
-                  : () async {
-                      final d = await _elegir(context, c.desde);
-                      if (d != null) await onApply(c.filtroEstado, d, c.hasta);
-                    },
-              icon: const Icon(Icons.event_rounded),
-              label: Text('Desde: ${_texto(c.desde)}'),
+            Expanded(
+              child: _BotonFecha(
+                key: const Key('history_filter_desde'),
+                titulo: 'Desde',
+                valor: _texto(c.desde),
+                onPressed: c.isLoading
+                    ? null
+                    : () async {
+                        final d = await _elegir(context, c.desde);
+                        if (d != null) {
+                          await onApply(c.filtroEstado, d, c.hasta);
+                        }
+                      },
+              ),
             ),
-            OutlinedButton.icon(
-              key: const Key('history_filter_hasta'),
-              onPressed: c.isLoading
-                  ? null
-                  : () async {
-                      final d = await _elegir(context, c.hasta);
-                      if (d != null) await onApply(c.filtroEstado, c.desde, d);
-                    },
-              icon: const Icon(Icons.event_rounded),
-              label: Text('Hasta: ${_texto(c.hasta)}'),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _BotonFecha(
+                key: const Key('history_filter_hasta'),
+                titulo: 'Hasta',
+                valor: _texto(c.hasta),
+                onPressed: c.isLoading
+                    ? null
+                    : () async {
+                        final d = await _elegir(context, c.hasta);
+                        if (d != null) {
+                          await onApply(c.filtroEstado, c.desde, d);
+                        }
+                      },
+              ),
             ),
+          ],
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Wrap(
+            children: [
             if (c.desde != null || c.hasta != null)
               TextButton(
                 key: const Key('history_filter_clear_dates'),
@@ -356,7 +375,8 @@ class _HistoryFilters extends StatelessWidget {
                     : () => onApply(c.filtroEstado, null, null),
                 child: const Text('Quitar fechas'),
               ),
-          ],
+            ],
+          ),
         ),
       ],
     );
@@ -397,6 +417,7 @@ class _HistorySearchFieldState extends State<_HistorySearchField> {
         setState(() {});
       },
       textInputAction: TextInputAction.search,
+      inputFormatters: const [GpagoFiltros.busqueda],
       decoration: InputDecoration(
         labelText: 'Buscar en esta página',
         hintText: 'Producto, servicio, folio o monto',
@@ -822,6 +843,61 @@ class _TraceDetailBlock extends StatelessWidget {
           style: GpagoTokens.folioStyle.copyWith(fontWeight: FontWeight.w600),
         ),
       ],
+    );
+  }
+}
+
+
+/// Botón de fecha compacto: título pequeño arriba y valor debajo.
+class _BotonFecha extends StatelessWidget {
+  const _BotonFecha({
+    super.key,
+    required this.titulo,
+    required this.valor,
+    required this.onPressed,
+  });
+
+  final String titulo;
+  final String valor;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: '$titulo: $valor',
+      excludeSemantics: true,
+      child: OutlinedButton(
+        onPressed: onPressed,
+        style: OutlinedButton.styleFrom(
+          alignment: Alignment.centerLeft,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.event_rounded, size: 20),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    titulo,
+                    style: GpagoTokens.helpStyle.copyWith(fontSize: 12),
+                  ),
+                  Text(
+                    valor,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

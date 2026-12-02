@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../validation/captura_filtros.dart';
 import '../widgets/gpago_motion.dart';
 import '../widgets/gpago_notifier.dart';
 import '../controllers/purchase_controller.dart';
@@ -457,7 +458,7 @@ class _CaptureStep extends StatelessWidget {
                         errorText: controller.errorDe(PurchaseField.destino),
                         labelText: 'Número de teléfono a recargar',
                         hintText: '10 dígitos sin espacios',
-                        helperText: 'Validado por el servidor antes de cobrar',
+                        helperText: 'Es el número de 10 dígitos al que se abonará la recarga.',
                         counterText: '',
                       ),
                     )
@@ -472,11 +473,12 @@ class _CaptureStep extends StatelessWidget {
                       onFieldSubmitted: (_) => montoFocus.requestFocus(),
                       enabled: !controller.isBusy,
                       maxLength: 100,
+                      inputFormatters: const [GpagoFiltros.referenciaPago],
                       decoration: InputDecoration(
                         errorText: controller.errorDe(PurchaseField.destino),
                         labelText: 'Referencia del recibo o contrato',
                         hintText: 'Alfanumérica sin espacios',
-                        helperText: 'Se validará conforme al contrato del producto en el servidor',
+                        helperText: 'Es el número de tu recibo o contrato; sirve para identificar el servicio que vas a pagar.',
                         counterText: '',
                       ),
                     )
@@ -496,6 +498,7 @@ class _CaptureStep extends StatelessWidget {
                     TextFormField(
                       initialValue: controller.referenciaAdicional,
                       maxLength: 100,
+                      inputFormatters: const [GpagoFiltros.referenciaPago],
                       onChanged: (value) =>
                           controller.referenciaAdicional = value,
                       decoration: InputDecoration(
@@ -514,6 +517,7 @@ class _CaptureStep extends StatelessWidget {
                     onChanged: (_) =>
                         controller.limpiarErrorDe(PurchaseField.monto),
                     onFieldSubmitted: (_) => _enviar(),
+                    inputFormatters: const [GpagoFiltros.importe],
                     readOnly: controller.esMontoFijoCatalogo,
                     enabled: !controller.isBusy,
                     keyboardType: const TextInputType.numberWithOptions(
@@ -1102,6 +1106,21 @@ class _CapturedReceiptCard extends StatelessWidget {
                   style: GpagoTokens.folioStyle.copyWith(
                     fontWeight: FontWeight.w600,
                   ),
+                ),
+                const SizedBox(height: 12),
+                const Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.mail_outline_rounded, size: 18),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'También enviamos tu ticket a tu correo electrónico.',
+                        key: Key('purchase_ticket_email_note'),
+                        style: GpagoTokens.helpStyle,
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 12),
                 if (operacion.referenciaInternaUpc != null &&

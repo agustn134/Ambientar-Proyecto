@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs><linearGradient id="gpago-g" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#005BE2"/><stop offset="1" stop-color="#003582"/></linearGradient></defs>
+  <rect width="64" height="64" rx="16" fill="url(#gpago-g)"/>
+  <path d="M47 17H27A13 13 0 0 0 14 30V34A13 13 0 0 0 27 47H35A13 13 0 0 0 48 34V32H34" fill="none" stroke="#fff" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

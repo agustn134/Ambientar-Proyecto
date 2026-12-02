@@ -1,5 +1,6 @@
 import 'dart:convert';
 import '../models/gpago_money.dart';
+import '../models/registro_ingresos.dart';
 import 'gpago_validators.dart';
 
 /// Normalización que el servidor aplica a los textos del registro
@@ -296,7 +297,7 @@ abstract final class RegistroValidators {
     return GpagoMoney.centavos(centavos);
   }
 
-  static String? ingresoMensual(String? raw) {
+  static String? ingresoMensual(String? raw, {RangoIngreso? rango}) {
     final v = (raw ?? '').trim();
     if (v.isEmpty) return 'El ingreso mensual es obligatorio';
     final dinero = parseIngreso(v);
@@ -304,7 +305,23 @@ abstract final class RegistroValidators {
       return 'Usa solo números, hasta 13 enteros y 2 decimales (ej. 12500.50)';
     }
     if (!dinero.esPositivo) return 'El ingreso mensual debe ser mayor a cero';
+    if (rango != null) {
+      final monto = double.tryParse(dinero.plano);
+      if (monto != null && !rango.contiene(monto)) {
+        return 'Con el rango elegido (${rango.etiqueta.toLowerCase()}) '
+            'el ingreso debe ${rango.limites}';
+      }
+    }
     return null;
+  }
+
+  /// El rango es solo de referencia y depende de la ocupación elegida.
+  static String? rangoIngreso(String? ocupacion, String? id) {
+    if ((ocupacion ?? '').trim().isEmpty) return 'Primero elige tu ocupación';
+    if ((id ?? '').isEmpty) return 'Selecciona un rango de ingreso mensual';
+    return rangoPorId(ocupacion, id) == null
+        ? 'Ese rango no corresponde a la ocupación elegida'
+        : null;
   }
 
   // ── Contraseña ─────────────────────────────────────────────────────────

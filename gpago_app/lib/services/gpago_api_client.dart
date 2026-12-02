@@ -177,6 +177,12 @@ class GpagoApiClient {
   }
 
   final Uri baseUri;
+
+  /// El despliegue de simulación expone los pagos ficticios bajo `/api/simulacion`
+  /// (el catálogo real `/api/gestopago/...` no existe ahí). Se detecta por el host.
+  bool get esSimulacion => baseUri.host.contains('simulacion');
+
+  String get _pagosBase => esSimulacion ? '/api/simulacion' : '/api/gestopago';
   final GpagoHttpTransport _transport;
   final PlataformaCliente plataforma;
 
@@ -302,16 +308,43 @@ class GpagoApiClient {
   }) async {
     final datos = await _requestJson(
       method: 'GET',
-      path: '/api/gestopago/productos',
+      path: esSimulacion ? '/api/simulacion/productos' : '/api/gestopago/productos',
       accessToken: accessToken,
     );
     return _parsearRespuesta(() {
       final list = (datos as List<dynamic>?) ?? const [];
       return list
           .whereType<Map<String, dynamic>>()
-          .map(ProductoCatalogoDto.fromJson)
+          .map((p) => ProductoCatalogoDto.fromJson(
+                esSimulacion ? _productoSimulado(p) : p,
+              ))
           .toList();
     });
+  }
+
+  /// Adapta un producto de `/api/simulacion/productos` al contrato del catálogo real.
+  Map<String, dynamic> _productoSimulado(Map<String, dynamic> p) {
+    final minimo = (p['minimo'] as num?)?.toDouble();
+    final maximo = (p['maximo'] as num?)?.toDouble();
+    final fijo = minimo != null && maximo != null && minimo == maximo ? minimo : null;
+    final requiereReferencia = p['requiereReferencia'] == true;
+    return {
+      ...p,
+      'id': p['idProducto'],
+      'activo': true,
+      'precio': fijo,
+      'reglasCompra': p['reglasCompra'] ??
+          {
+            'habilitado': true,
+            'destino': requiereReferencia ? 'REFERENCIA' : 'TELEFONO',
+            'requiereReferencia': requiereReferencia,
+            'referenciaMinima': 4,
+            'referenciaMaxima': 20,
+            'montoMinimo': minimo,
+            'montoMaximo': maximo,
+            'montoFijo': fijo,
+          },
+    };
   }
 
   /// Prevalidación local de contrato en servidor sin cobro ni envío al proveedor.
@@ -321,13 +354,22 @@ class GpagoApiClient {
   }) async {
     final datos = await _requestJson(
       method: 'POST',
-      path: '/api/gestopago/pagos/validar',
+      path: '$_pagosBase/pagos/validar',
       accessToken: accessToken,
       body: request.toJson(),
     );
-    return _parsearRespuesta(
-      () => ValidacionLocalResponseDto.fromJson(datos as Map<String, dynamic>),
-    );
+    return _parsearRespuesta(() {
+      final json = Map<String, dynamic>.from(datos as Map);
+      if (esSimulacion) {
+        // La simulación solo confirma el contrato; el resto se toma de la
+        // solicitud enviada, que es lo que el servidor acaba de validar.
+        json.putIfAbsent('idServicio', () => request.idServicio);
+        json.putIfAbsent('idProducto', () => request.idProducto);
+        json.putIfAbsent('montoPago', () => request.montoPago);
+        json.putIfAbsent('pagoEnviado', () => false);
+      }
+      return ValidacionLocalResponseDto.fromJson(json);
+    });
   }
 
   /// Crea o recupera operación financiera real con `Idempotency-Key` estable.
@@ -336,13 +378,27 @@ class GpagoApiClient {
     required String idempotencyKey,
     required SolicitudPagoDto solicitud,
   }) async {
-    final envelope = await _requestEnvelope(
+    var envelope = await _requestEnvelope(
       method: 'POST',
-      path: '/api/gestopago/pagos',
+      path: '$_pagosBase/pagos',
       accessToken: accessToken,
       extraHeaders: {'Idempotency-Key': idempotencyKey},
-      body: solicitud.toJson(),
+      body: esSimulacion
+          ? {...solicitud.toJson(), 'escenario': 'EXITO'}
+          : solicitud.toJson(),
     );
+    if (esSimulacion) {
+      // En simulación el pago queda reservado (202) y se ejecuta con /procesar.
+      final pago = envelope.datos;
+      final id = pago is Map<String, dynamic> ? pago['id']?.toString() : null;
+      if (id != null && id.isNotEmpty) {
+        envelope = await _requestEnvelope(
+          method: 'POST',
+          path: '/api/simulacion/pagos/${Uri.encodeComponent(id)}/procesar',
+          accessToken: accessToken,
+        );
+      }
+    }
     return _parsearRespuesta(
       () => OperacionPagoDto.fromJson(
         envelope.datos as Map<String, dynamic>,
@@ -358,7 +414,7 @@ class GpagoApiClient {
   }) async {
     final envelope = await _requestEnvelope(
       method: 'GET',
-      path: '/api/gestopago/pagos/$pagoId',
+      path: '$_pagosBase/pagos/$pagoId',
       accessToken: accessToken,
     );
     return _parsearRespuesta(
@@ -376,7 +432,7 @@ class GpagoApiClient {
   }) async {
     final envelope = await _requestEnvelope(
       method: 'POST',
-      path: '/api/gestopago/pagos/$pagoId/conciliar',
+      path: '$_pagosBase/pagos/$pagoId/conciliar',
       accessToken: accessToken,
     );
     return _parsearRespuesta(
@@ -394,7 +450,7 @@ class GpagoApiClient {
   }) async {
     final datos = await _requestJson(
       method: 'GET',
-      path: '/api/gestopago/cuentas/$cuentaId/saldo',
+      path: '$_pagosBase/cuentas/$cuentaId/saldo',
       accessToken: accessToken,
     );
     return _parsearRespuesta(
@@ -421,7 +477,7 @@ class GpagoApiClient {
     };
     final datos = await _requestJson(
       method: 'GET',
-      path: '/api/gestopago/pagos/historial?${Uri(queryParameters: query).query}',
+      path: '$_pagosBase/pagos/historial?${Uri(queryParameters: query).query}',
       accessToken: accessToken,
     );
     return _parsearRespuesta(
@@ -435,7 +491,7 @@ class GpagoApiClient {
   }) async {
     final datos = await _requestJson(
       method: 'GET',
-      path: '/api/gestopago/pagos/historial/${Uri.encodeComponent(pagoId)}',
+      path: '$_pagosBase/pagos/historial/${Uri.encodeComponent(pagoId)}',
       accessToken: accessToken,
     );
     return _parsearRespuesta(
@@ -451,7 +507,7 @@ class GpagoApiClient {
   }) async {
     final envelope = await _requestEnvelope(
       method: 'GET',
-      path: '/api/gestopago/pagos/por-clave',
+      path: '$_pagosBase/pagos/por-clave',
       accessToken: accessToken,
       extraHeaders: {'Idempotency-Key': idempotencyKey},
     );
@@ -586,6 +642,28 @@ class GpagoApiClient {
     required String idempotencyKey,
     required SolicitudAbonoDemoDto solicitud,
   }) async {
+    if (esSimulacion) {
+      // En simulación no existe /ejecutivo/abonos: el saldo ficticio vive en /api/simulacion.
+      final sim = await _requestJson(
+        method: 'POST',
+        path: '/api/simulacion/ejecutivo/cuentas/${solicitud.cuentaId}/fondear',
+        accessToken: accessToken,
+        body: {'monto': double.parse(solicitud.monto.toStringAsFixed(2))},
+      );
+      final mapa = sim as Map<String, dynamic>;
+      final saldo = (mapa['saldo'] as Map<String, dynamic>?) ?? mapa;
+      return _parsearRespuesta(
+        () => AbonoDemoDto.fromJson({
+          'folio': mapa['folio']?.toString() ?? '',
+          'cuentaId': solicitud.cuentaId,
+          'monto': solicitud.monto,
+          'motivo': solicitud.motivo,
+          'origen': 'SIMULACION',
+          'saldoDisponible': saldo['disponible'] ?? 0,
+          'leyenda': '',
+        }),
+      );
+    }
     final datos = await _requestJson(
       method: 'POST',
       path: '/ejecutivo/abonos',
@@ -604,6 +682,14 @@ class GpagoApiClient {
     int page = 0,
     int size = 10,
   }) async {
+    if (esSimulacion) {
+      // La simulación no lleva el historial de abonos del cliente.
+      return PaginaAbonosClienteDto.fromJson({
+        'contenido': <dynamic>[],
+        'page': page,
+        'totalPaginas': 1,
+      });
+    }
     final datos = await _requestJson(
       method: 'GET',
       path: '/abonos/me?page=$page&size=$size',

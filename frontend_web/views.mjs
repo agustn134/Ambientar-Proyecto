@@ -45,7 +45,6 @@ function viewHome({ controller, doc, appEl, state }) {
             <p class="balance-amount">${escapeHtml(monto)}</p>
             <p class="balance-meta">${cuenta ? `Cuenta ${escapeHtml(maskAccount(cuenta.numeroCuenta))}${cuentas.length > 1 ? ` · ${cuentas.length} cuentas` : ''}` : 'El servidor no entregó una cuenta propia.'}</p>
           </div>
-          ${cuenta?.saldoDemostracion ? renderBanner({ tone: 'simulacion', title: 'Saldo de demostración', description: 'Dinero ficticio. Esta cuenta no puede usarse para pagos reales.' }) : ''}
           <a class="btn btn-primary btn-lg btn-full" href="${ROUTES.servicios.path}" data-route>${icon('receipt')}Pagar un servicio</a>
         </div>
         <div class="stack-md">
