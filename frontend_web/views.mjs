@@ -648,17 +648,57 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
   let pendingNext = sanitizarNext(win.location.pathname);
   const rerender = () => render();
 
-  /* Instalación */
+  /* Instalación como PWA: botón nativo cuando el navegador lo permite (Chrome/Edge/Android) y guía
+     paso a paso en iPhone/iPad (Safari no ofrece botón) o cuando el navegador aún no lo ofrece. */
   let deferredInstallPrompt = null;
-  win.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); deferredInstallPrompt = event; installBtn?.classList.remove('hidden'); });
-  win.addEventListener('appinstalled', () => { deferredInstallPrompt = null; installBtn?.classList.add('hidden'); });
-  installBtn?.addEventListener('click', async () => {
-    if (!deferredInstallPrompt) return;
-    deferredInstallPrompt.prompt();
-    await deferredInstallPrompt.userChoice;
+  const instalada = () => Boolean(win.matchMedia?.('(display-mode: standalone)')?.matches || win.navigator?.standalone === true);
+  const plataforma = () => {
+    const ua = String(win.navigator?.userAgent || '');
+    if (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && (win.navigator?.maxTouchPoints || 0) > 1)) return 'ios';
+    if (/Android/i.test(ua)) return 'android';
+    return 'otro';
+  };
+  const instalable = () => !instalada() && (Boolean(deferredInstallPrompt) || plataforma() !== 'otro');
+  const syncInstallUi = () => {
+    const mostrar = instalable();
+    doc.querySelectorAll?.('[data-install-app]').forEach((b) => b.classList.toggle('hidden', !mostrar));
+  };
+  const cerrarGuiaInstalacion = () => { doc.getElementById('install-guide')?.remove(); };
+  const mostrarGuiaInstalacion = () => {
+    if (doc.getElementById('install-guide')) return;
+    const p = plataforma();
+    const pasos = p === 'ios'
+      ? ['Abre GPago en <strong>Safari</strong> (en otro navegador del iPhone no aparece la opción).', 'Toca el botón <strong>Compartir</strong> (el cuadro con una flecha hacia arriba) en la barra inferior.', 'Desliza y elige <strong>Agregar a pantalla de inicio</strong>.', 'Toca <strong>Agregar</strong>. GPago quedará como una app más en tu teléfono.']
+      : p === 'android'
+        ? ['Abre GPago en <strong>Chrome</strong>.', 'Toca el menú <strong>⋮</strong> (tres puntos) arriba a la derecha.', 'Elige <strong>Instalar app</strong> o <strong>Agregar a la pantalla principal</strong>.', 'Confirma con <strong>Instalar</strong>.']
+        : ['Abre el menú de tu navegador.', 'Busca <strong>Instalar GPago</strong> o <strong>Agregar a la pantalla de inicio</strong>.', 'Confirma la instalación.'];
+    const host = doc.createElement('div');
+    host.id = 'install-guide';
+    host.className = 'dialog-backdrop';
+    host.innerHTML = `
+      <div class="dialog-card stack-md" role="dialog" aria-modal="true" aria-labelledby="install-guide-t">
+        <h2 id="install-guide-t">Instala GPago en tu teléfono</h2>
+        <p class="help-text">Tendrás un acceso directo y abrirá a pantalla completa, como una app.</p>
+        <ol class="install-steps">${pasos.map((s) => `<li>${s}</li>`).join('')}</ol>
+        <button type="button" class="btn btn-primary btn-full" id="install-guide-close">Entendido</button>
+      </div>`;
+    doc.body.appendChild(host);
+    host.addEventListener('click', (e) => { if (e.target === host) cerrarGuiaInstalacion(); });
+    host.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); cerrarGuiaInstalacion(); } });
+    host.querySelector('#install-guide-close').addEventListener('click', cerrarGuiaInstalacion);
+    host.querySelector('#install-guide-close').focus();
+  };
+  const instalarApp = async () => {
+    if (!deferredInstallPrompt) { mostrarGuiaInstalacion(); return; }
+    const evento = deferredInstallPrompt;
     deferredInstallPrompt = null;
-    installBtn.classList.add('hidden');
-  });
+    evento.prompt();
+    try { await evento.userChoice; } catch { /* cancelado */ }
+    syncInstallUi();
+  };
+  win.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); deferredInstallPrompt = event; syncInstallUi(); });
+  win.addEventListener('appinstalled', () => { deferredInstallPrompt = null; syncInstallUi(); });
+  doc.addEventListener?.('click', (e) => { if (e.target?.closest?.('[data-install-app]')) { e.preventDefault(); instalarApp(); } });
 
   /* Service Worker con aviso de nueva versión (no recarga sola: el JWT está solo en memoria). */
   if (win.navigator?.serviceWorker) {
@@ -754,6 +794,7 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
 
     renderNav();
     renderEnv();
+    syncInstallUi();
     publicLinksEl?.classList.toggle('hidden', route.name !== 'landing');
     const c = { controller, doc, win, appEl, state, rerender };
     switch (route.name) {
@@ -777,6 +818,7 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
     syncUrl();
     doc.title = `${ROUTES[route.name]?.titulo || 'GPago'} · GPago`;
     syncLogoutDialog(controller, doc);
+    syncInstallUi();
 
     if (key !== lastRouteKey) {
       lastRouteKey = key;

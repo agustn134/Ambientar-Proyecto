@@ -57,3 +57,13 @@ test('Ningún campo acepta emojis, ni siquiera contraseñas o texto libre', asyn
   assert.equal(filtrarCaptura('busquedaCatalogo', 'luz 💡'), 'luz ');
   assert.equal(filtrarCaptura('campoSinRegla', 'hola 😀'), 'hola ');
 });
+
+test('Catálogos del registro: reintenta solos ante fallos de red antes de mostrar error', async () => {
+  const { GpagoRegistroController: RegistroController } = await import('../registro-controller.mjs');
+  let llamadas = 0;
+  const api = { consultarOpcionesCatalogo: async () => { llamadas += 1; if (llamadas < 3) { const e = new Error('red'); e.isNetworkError = true; e.statusCode = 0; throw e; } return [{ id: 1, descripcion: 'Mexicana' }]; } };
+  const r = new RegistroController({ api, esperasReintentoMs: [1, 1] });
+  await r.cargarCatalogos();
+  assert.equal(r.catalogos.nacionalidades.loaded, true);
+  assert.equal(r.catalogos.nacionalidades.error, null);
+});

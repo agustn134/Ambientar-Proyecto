@@ -124,6 +124,7 @@ export function viewLanding({ controller, appEl, win }) {
           <div class="actions-wrap">
             <a class="btn btn-primary btn-lg" href="${ROUTES.registro.path}" data-route>Crear cuenta</a>
             <a class="btn btn-secondary btn-lg" href="${ROUTES.login.path}" data-route>Iniciar sesión</a>
+            <button type="button" class="btn btn-on-dark btn-lg landing-install hidden" data-install-app>Instalar app en tu celular</button>
           </div>
         </div>
         <div class="landing-film-controls"><span>Todo empieza con un paso.</span><button type="button" class="btn btn-on-dark" data-video-toggle aria-pressed="false" hidden>Reproducir video</button></div>

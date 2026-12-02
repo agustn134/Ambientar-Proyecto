@@ -2388,3 +2388,71 @@ body:has(.app-frame[data-auth='true']) .footer-inner { max-width: min(1760px, 10
 /* Volver al inicio desde iniciar sesión y crear cuenta. */
 .reg-shell > .breadcrumb { margin-bottom: 8px; }
 .auth-panel > .breadcrumb { align-self: flex-start; margin: -4px 0 -4px -4px; padding: 0 4px; }
+
+/* Instalación como app (PWA). */
+.install-steps { margin: 0; padding-left: 22px; display: grid; gap: 10px; line-height: 1.5; }
+.landing-install { background: transparent; color: #fff; border-color: rgb(255 255 255 / 70%); }
+@media (min-width: 768px) { .landing-install { display: none; } }
+@media (max-width: 767px) { body:has(.landing-cinema) #pwa-install-btn { display: none; } }
+
+/* Login en móvil: la foto cubre toda la pantalla y la tarjeta queda al frente, sin franjas en blanco. */
+@media (max-width: 760px) {
+  .auth-experience {
+    position: relative;
+    isolation: isolate;
+    min-height: 100svh;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: clamp(132px, 30svh, 220px) 16px max(24px, env(safe-area-inset-bottom));
+    background: transparent;
+  }
+  .auth-experience::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(180deg, rgb(9 22 41 / 0%) 35%, rgb(9 22 41 / 55%) 100%),
+      url('/assets/gpago-access.png') 72% top / cover no-repeat;
+    background-color: #1f3a66;
+  }
+  .auth-panel {
+    position: relative;
+    z-index: 1;
+    box-shadow: 0 -4px 40px rgb(9 22 41 / 28%), 0 16px 48px rgb(9 22 41 / 32%);
+  }
+}
+
+/* Portada en móvil: más aire entre el video y el contenido informativo. */
+@media (max-width: 767px) {
+  .landing-page:has(.landing-cinema) > .landing-section.editorial-features,
+  .landing-page:has(.landing-cinema) > .landing-section {
+    padding-block: 72px 56px;
+    scroll-margin-top: 88px;
+  }
+  .landing-page:has(.landing-cinema) > .landing-cinema { margin-bottom: 0; }
+  .landing-cinema-stage { padding-bottom: 150px; }
+  .landing-film-controls { bottom: 32px; }
+  .section-kicker { margin: 0 0 16px; font-size: 13px; }
+  .editorial-copy h2 { line-height: 1.15; }
+  .editorial-intro { margin: 20px 0 28px; font-size: 17px; }
+  .feature-switcher { margin-top: 24px; }
+  .feature-switcher button { padding: 22px 0; gap: 16px; }
+  .feature-switcher button span span { margin-top: 10px; line-height: 1.65; }
+  .editorial-features, .receipt-story, .faq-editorial { gap: 44px; }
+  .journey-steps li { line-height: 1.65; }
+}
+
+/* Login en móvil: degradado azul como en la portada y tarjeta más arriba. */
+@media (max-width: 760px) {
+  .auth-experience {
+    justify-content: flex-start;
+    padding: clamp(72px, 14svh, 120px) 16px max(24px, env(safe-area-inset-bottom));
+  }
+  .auth-experience::before {
+    background:
+      linear-gradient(180deg, rgb(0 52 140 / 30%) 0%, rgb(0 91 226 / 45%) 40%, rgb(0 36 102 / 82%) 100%),
+      url('/assets/gpago-access.png') 72% top / cover no-repeat;
+    background-color: #0A2A66;
+  }
+}

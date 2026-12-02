@@ -39,8 +39,9 @@ const estadoCatalogoVacio = () => ({ items: [], loading: false, loaded: false, e
 export class GpagoRegistroController {
   #notify;
 
-  constructor({ api, notify = () => {}, hoy = undefined, edicion = null } = {}) {
+  constructor({ api, notify = () => {}, hoy = undefined, edicion = null, esperasReintentoMs = [1500, 4000] } = {}) {
     this.api = api;
+    this.esperasReintentoMs = esperasReintentoMs;
     this.#notify = notify;
     this.hoy = hoy;
     this.edicion = edicion;
@@ -113,11 +114,22 @@ export class GpagoRegistroController {
   async #cargarCatalogo(clave) {
     this.catalogos[clave] = { ...estadoCatalogoVacio(), loading: true };
     this.#notify();
-    try {
-      const items = await this.api.consultarOpcionesCatalogo({ catalogo: CATALOGOS[clave] });
-      this.catalogos[clave] = { items, loading: false, loaded: true, error: null };
-    } catch (err) {
-      this.catalogos[clave] = { ...estadoCatalogoVacio(), error: clasificarErrorConsultaPublica(err) };
+    // Un servidor gratuito que despierta o una base que arranca responde tarde o corta la conexión:
+    // se reintenta solo, sin pedirle al usuario que toque "Reintentar" a la primera.
+    for (let intento = 0; ; intento += 1) {
+      try {
+        const items = await this.api.consultarOpcionesCatalogo({ catalogo: CATALOGOS[clave] });
+        this.catalogos[clave] = { items, loading: false, loaded: true, error: null };
+        break;
+      } catch (err) {
+        const transitorio = err?.isNetworkError || err?.statusCode === 0 || err?.statusCode >= 500;
+        if (transitorio && intento < this.esperasReintentoMs.length) {
+          await new Promise((r) => setTimeout(r, this.esperasReintentoMs[intento]));
+          continue;
+        }
+        this.catalogos[clave] = { ...estadoCatalogoVacio(), error: clasificarErrorConsultaPublica(err) };
+        break;
+      }
     }
     this.#notify();
   }
