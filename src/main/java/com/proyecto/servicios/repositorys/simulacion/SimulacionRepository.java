@@ -200,6 +200,11 @@ public class SimulacionRepository {
     }
 
     public record Detalle(Pago pago, String cifrado, String upc, java.time.LocalDateTime creado, java.time.LocalDateTime actualizado) {}
+    public String estadoCorreo(UUID id) {
+        return sql.query("SELECT entregado_en,intentos FROM simulacion_correos_ticket WHERE pago_id=?",(r,n)->
+            r.getTimestamp(1)!=null?"ENVIADO":r.getInt(2)>=5?"REQUIERE_REVISION":"PENDIENTE",id)
+            .stream().findFirst().orElse("NO_APLICA");
+    }
     public Detalle detalle(long usuario, UUID id) {
         consultar(usuario, id); // Revalida propiedad antes de leer el payload cifrado.
         return sql.queryForObject("SELECT * FROM simulacion_pagos WHERE id=?", (r,n) -> new Detalle(pago(r),

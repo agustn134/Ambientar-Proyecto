@@ -33,15 +33,13 @@ public class PagoSimuladoController {
     @io.swagger.v3.oas.annotations.parameters.RequestBody(content=@Content(examples=@ExampleObject(value="{\"monto\":200.00}")))
     public Saldo fondear(@AuthenticationPrincipal Jwt jwt,@PathVariable long cuentaId,@Valid @RequestBody Fondeo request){return pagos.fondear(usuario(jwt),cuentaId,request);}
     @PostMapping("/pagos")
-    @Operation(summary="Reservar fondos ficticios y guardar pago (202)",description="Idempotency-Key: usa prueba-0001 y cámbiala para cada pago nuevo. Repetir clave y datos devuelve el mismo pago. Cambiar datos con la misma clave da 409. Para referencia: 9900/990001, 150 MXN, SIM0000001 válida; SIM0000000 inválida (422); SIM0000002 indeterminada (503, sin reserva). El producto tipoFront=4 y sus reglas son ficticios, no confirman el contrato externo.")
-    @io.swagger.v3.oas.annotations.parameters.RequestBody(content=@Content(examples={
-        @ExampleObject(name="Con referencia",value="{\"cuentaId\":1,\"pago\":{\"idServicio\":9900,\"idProducto\":990001,\"montoPago\":150.00,\"telefono\":\"5512345678\",\"referencia\":\"SIM0000001\"},\"escenario\":\"EXITO\"}"),
-        @ExampleObject(name="Recarga con timeout",value="{\"cuentaId\":1,\"pago\":{\"idServicio\":78,\"idProducto\":219,\"montoPago\":40.00,\"telefono\":\"5512345678\"},\"escenario\":\"TIMEOUT_APLICADO\"}")
-    }))
+    @Operation(summary="Reservar fondos ficticios y guardar pago (202)",description="Usa un producto activo de GET /api/simulacion/productos y sus reglasCompra. Repetir clave y datos devuelve el mismo pago; cambiar datos con la misma clave da 409. Las reglas son locales, no se llama al proveedor externo.")
     public ResponseEntity<Pago> crear(@AuthenticationPrincipal Jwt jwt,@RequestHeader("Idempotency-Key") String key,@Valid @RequestBody Solicitud request){
         var pago=pagos.crear(usuario(jwt),key,request);
         return ResponseEntity.accepted().location(java.net.URI.create("/api/simulacion/pagos/"+pago.id())).body(pago);
     }
+    @PostMapping("/pagos/validar")
+    public Map<String,Object> validar(@Valid @RequestBody com.proyecto.servicios.model.gestopago.pago.CrearPagoRequest pago){return pagos.validar(pago);}
     @GetMapping("/pagos/{id}")
     @Operation(summary="Consultar estado del pago ficticio")
     public Pago consultar(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id){return pagos.consultar(usuario(jwt),id);}

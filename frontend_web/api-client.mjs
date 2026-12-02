@@ -176,6 +176,7 @@ export function normalizarOperacionHistorial(item) {
     servicio: texto(item?.servicio),
     idProducto: item?.idProducto,
     simulado: item?.simulado === true,
+    estadoCorreo: texto(item?.estadoCorreo),
     producto: texto(item?.producto),
     monto: item?.monto,
     estado: String(item?.estado || '').toUpperCase(),
@@ -308,7 +309,7 @@ export class GpagoWebApiClient {
       const env = await this.#requestEnvelope({method:'GET',path:'/api/simulacion/productos',accessToken});
       return (Array.isArray(env.datos) ? env.datos : []).map(p => ({...p, activo:true, simulado:true,
         precio:Number(p.minimo) === Number(p.maximo) ? Number(p.minimo) : null,
-        reglasCompra:{habilitado:true,destino:'TELEFONO',requiereReferencia:p.requiereReferencia,
+        reglasCompra:p.reglasCompra ?? {habilitado:true,destino:p.requiereReferencia ? 'REFERENCIA' : 'TELEFONO',requiereReferencia:p.requiereReferencia,
           referenciaMinima:4,referenciaMaxima:20,montoMinimo:p.minimo,montoMaximo:p.maximo,
           montoFijo:Number(p.minimo) === Number(p.maximo) ? Number(p.minimo) : null}}));
     }
@@ -322,7 +323,14 @@ export class GpagoWebApiClient {
 
   async validarPagoLocal({ accessToken, pago }) {
     // The simulation endpoint validates atomically on creation, not through the real provider contract.
-    if(this.esSimulacion) return {contratoLocalValido:true, simulado:true, validacionDefinitivaAlConfirmar:true};
+    if(this.esSimulacion) {
+      try { return (await this.#requestEnvelope({method:'POST',path:'/api/simulacion/pagos/validar',accessToken,body:pago})).datos; }
+      catch (err) {
+        // Despliegues anteriores de la simulación no exponen /pagos/validar (404/405): la validación definitiva ocurre al confirmar.
+        if (err?.statusCode === 404 || err?.statusCode === 405) return {contratoLocalValido:true, simulado:true, validacionDefinitivaAlConfirmar:true};
+        throw err;
+      }
+    }
     const env = await this.#requestEnvelope({
       method: 'POST',
       path: '/api/gestopago/pagos/validar',

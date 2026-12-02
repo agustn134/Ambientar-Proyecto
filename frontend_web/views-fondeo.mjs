@@ -116,10 +116,6 @@ function stepConfirmar({ controller }) {
   return `
     <section class="card stack-md" aria-labelledby="fondeo-confirmar-h">
       <h2 id="fondeo-confirmar-h">Confirma el abono</h2>
-      <div class="status-banner status-simulacion" role="status">
-        <div class="status-header">${icon('flask')}<h2>Dinero ficticio de demostración</h2></div>
-        <p>${LEYENDA_DEMO}. No se envía ningún pago real a GestoPago.</p>
-      </div>
       <dl class="summary-list">
         <div><dt>Cliente</dt><dd>${escapeHtml(nombreCompletoResumen(clienteSeleccionado))}</dd></div>
         <div><dt>Cuenta</dt><dd>${escapeHtml(String(cuentaSeleccionadaId))}</dd></div>
@@ -206,12 +202,32 @@ export function viewFondeo({ controller, doc }) {
     });
   } else if (stage === 'formulario') {
     doc.getElementById('fondeo-volver-cuentas')?.addEventListener('click', () => controller.volverACuentasFondeo());
+    for (const campo of ['monto', 'motivo', 'referencia']) {
+      const id = `fondeo-${campo}`;
+      const el = doc.getElementById(id);
+      if (!el) continue;
+      el.addEventListener('input', () => {
+        const teniaError = Boolean(controller.fondeo.erroresForm[campo]);
+        controller.actualizarCampoAbono(campo, el.value, { silent: true });
+        if (teniaError || el.value.trim().length > 0) {
+          const err = controller.validarCampoAbono(campo, el.value, { alSalir: false });
+          applyFieldError(doc, id, err || '');
+        }
+      });
+      el.addEventListener('blur', () => {
+        const err = controller.validarCampoAbono(campo, el.value, { alSalir: true });
+        applyFieldError(doc, id, err || '');
+      });
+    }
     doc.getElementById('fondeo-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
-      controller.actualizarCampoAbono('monto', doc.getElementById('fondeo-monto')?.value || '');
-      controller.actualizarCampoAbono('motivo', doc.getElementById('fondeo-motivo')?.value || '');
-      controller.actualizarCampoAbono('referencia', doc.getElementById('fondeo-referencia')?.value || '');
+      for (const campo of ['monto', 'motivo', 'referencia']) {
+        controller.actualizarCampoAbono(campo, doc.getElementById(`fondeo-${campo}`)?.value || '', { silent: true });
+      }
       controller.revisarAbono();
+      const errores = controller.fondeo.erroresForm;
+      const primero = ['monto', 'motivo', 'referencia'].find((c) => errores[c]);
+      if (primero) doc.getElementById(`fondeo-${primero}`)?.focus?.();
     });
     const errores = controller.fondeo.erroresForm;
     applyFieldError(doc, 'fondeo-monto', errores.monto || '');

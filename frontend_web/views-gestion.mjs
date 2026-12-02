@@ -159,7 +159,7 @@ function tablaUsuarios(controller) {
       ${!g.isLoadingUsuarios && g.usuariosBusquedaHecha && g.usuariosResultados.length === 0
         ? renderEmpty({ titulo: 'Sin usuarios', descripcion: 'Ningún usuario coincide con el filtro.', iconName: 'search' }) : ''}
       ${g.usuariosResultados.length ? `
-      <div class="table-wrap">
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Tabla de usuarios">
         <table class="gestion-table">
           <caption class="sr-only">Usuarios registrados con sus acciones</caption>
           <thead><tr><th scope="col">Usuario</th><th scope="col">Rol</th><th scope="col">Estado</th><th scope="col">Permisos</th><th scope="col">Acciones</th></tr></thead>
@@ -196,70 +196,82 @@ function stepDetalleCliente({ controller }) {
   const activo = String(c.estatus || '').toUpperCase() === 'ACTIVO';
   const h = g.historial;
   return `
-    <section class="card stack-md" aria-labelledby="gestion-detalle-cliente-h">
-      <button type="button" class="btn btn-text" id="gestion-volver-clientes">${icon('back', { cls: 'icon-sm' })} Volver al tablero</button>
-      <h2 id="gestion-detalle-cliente-h">${escapeHtml(nombreCompleto(c))}</h2>
-      ${g.mensaje ? renderBanner(g.mensaje) : ''}
-      ${g.error ? renderBanner(g.error) : ''}
-      <dl class="summary-list">
-        <div><dt>Correo</dt><dd>${escapeHtml(c.correo || '—')}</dd></div>
-        <div><dt>CURP</dt><dd>${escapeHtml(c.curp || '—')}</dd></div>
-        <div><dt>RFC</dt><dd>${escapeHtml(c.rfc || '—')}</dd></div>
-        <div><dt>Estatus</dt><dd><span class="badge ${activo ? 'badge-success' : 'badge-neutral'}">${icon(activo ? 'check' : 'close', { cls: 'icon-sm' })}${escapeHtml(c.estatus || '')}</span></dd></div>
-      </dl>
-      <div class="actions-wrap">
-        ${g.permisosPropios?.permisoEdicionClientes ? '<button type="button" class="btn btn-primary" id="gestion-editar-cliente">Editar datos</button>' : ''}
-        ${activo
-          ? `<button type="button" class="btn btn-secondary" id="gestion-desactivar-cliente">${icon('close', { cls: 'icon-sm' })} Desactivar</button>`
-          : `<button type="button" class="btn btn-primary" id="gestion-reactivar-cliente">${icon('check', { cls: 'icon-sm' })} Reactivar</button>`}
+    <section class="card stack-lg gestion-detalle-card" aria-labelledby="gestion-detalle-cliente-h">
+      <div class="gestion-detalle-seccion stack-md">
+        <button type="button" class="btn btn-text" id="gestion-volver-clientes">${icon('back', { cls: 'icon-sm' })} Volver al tablero</button>
+        <h2 id="gestion-detalle-cliente-h">${escapeHtml(nombreCompleto(c))}</h2>
+        ${g.mensaje ? renderBanner(g.mensaje) : ''}
+        ${g.error ? renderBanner(g.error) : ''}
+        <dl class="summary-list">
+          <div><dt>Correo</dt><dd>${escapeHtml(c.correo || '—')}</dd></div>
+          <div><dt>CURP</dt><dd>${escapeHtml(c.curp || '—')}</dd></div>
+          <div><dt>RFC</dt><dd>${escapeHtml(c.rfc || '—')}</dd></div>
+          <div><dt>Estatus</dt><dd><span class="badge ${activo ? 'badge-success' : 'badge-neutral'}">${icon(activo ? 'check' : 'close', { cls: 'icon-sm' })}${escapeHtml(c.estatus || '')}</span></dd></div>
+        </dl>
+        <div class="actions-wrap">
+          ${g.permisosPropios?.permisoEdicionClientes ? '<button type="button" class="btn btn-primary" id="gestion-editar-cliente">Editar datos</button>' : ''}
+          ${activo
+            ? `<button type="button" class="btn btn-secondary" id="gestion-desactivar-cliente">${icon('close', { cls: 'icon-sm' })} Desactivar</button>`
+            : `<button type="button" class="btn btn-primary" id="gestion-reactivar-cliente">${icon('check', { cls: 'icon-sm' })} Reactivar</button>`}
+        </div>
       </div>
 
-      <h3>Cuentas</h3>
-      ${d.cuentas && d.cuentas.length > 0
-        ? `<ul class="list-plain stack-xs" role="list">
-            ${d.cuentas.map((cu) => `
-              <li class="card-row">
-                <span class="icon-badge">${icon('bank')}</span>
-                <span class="stack-xs"><strong>Cuenta ${escapeHtml(String(cu.cuentaId))}</strong><span class="help-text">Saldo: ${escapeHtml(formatMxn(cu.saldo))} · ${escapeHtml(cu.estatus || '')}</span></span>
-              </li>
-            `).join('')}
-          </ul>`
-        : renderEmpty({ titulo: 'Sin cuentas', descripcion: 'Este cliente no tiene cuentas registradas.', iconName: 'info' })}
-
-      <h3>Historial de pagos</h3>
-      <p class="help-text">Requiere el permiso específico de historial ajeno; cada consulta queda registrada en auditoría.</p>
-      <button type="button" class="btn btn-secondary" id="gestion-ver-historial" ${h.isLoading ? 'disabled' : ''}>${icon('history', { cls: 'icon-sm' })} Consultar historial completo</button>
-      ${h.isLoading ? renderLoading('Consultando historial…') : ''}
-      ${h.error ? renderBanner(h.error) : ''}
-      ${h.hasLoaded
-        ? (h.items.length === 0
-          ? renderEmpty({ titulo: 'Sin operaciones', descripcion: 'Este cliente no tiene pagos confirmados como CAPTURED ni otras operaciones registradas.', iconName: 'history' })
-          : `<ul class="list-plain stack-xs" role="list">
-              ${h.items.map((item) => {
-                const ui = estadoUiGestion(item.estado);
-                const fecha = formatServerTimestamp(item.estado === 'CAPTURED' ? (item.capturadoEn || item.creadoEn) : item.creadoEn) || 'Sin fecha';
+      <div class="gestion-detalle-seccion stack-md">
+        <h3>Cuentas</h3>
+        ${d.cuentas && d.cuentas.length > 0
+          ? `<ul class="list-plain stack-sm" role="list">
+              ${d.cuentas.map((cu) => {
+                const cuentaActiva = String(cu.estatus || '').toUpperCase() === 'ACTIVA';
                 return `
-                <li class="card-row">
-                  <span class="stack-xs">
-                    <span class="badge ${ui.badge}">${icon(ui.icono, { cls: 'icon-sm' })}${escapeHtml(ui.etiqueta)}</span>
-                    <span class="help-text">${escapeHtml(item.producto || `Producto #${item.idProducto}`)} · ${escapeHtml(formatMxn(item.monto))} · ${escapeHtml(fecha)}</span>
-                  </span>
+                <li class="card-row gestion-cuenta-row">
+                  <span class="icon-badge">${icon('bank')}</span>
+                  <div class="gestion-cuenta-datos">
+                    <strong class="gestion-cuenta-nombre">Cuenta ${escapeHtml(String(cu.cuentaId))}</strong>
+                    <span class="gestion-cuenta-saldo">Saldo: ${escapeHtml(formatMxn(cu.saldo))}</span>
+                    <span class="badge ${cuentaActiva ? 'badge-success' : 'badge-neutral'}">${escapeHtml(cu.estatus || '')}</span>
+                  </div>
                 </li>`;
               }).join('')}
-            </ul>
-            ${renderPagination({ page: h.page, totalPages: h.totalPaginas, busy: h.isLoading, idPrefix: 'gestion-historial', label: 'Paginación del historial del cliente' })}`)
-        : ''}
-
-      <h3>Revertir un abono de demostración</h3>
-      <div class="status-banner status-simulacion" role="note">
-        <div class="status-header">${icon('flask')}<h2>Saldo ficticio de aula</h2></div>
-        <p>Esta acción solo descuenta el saldo de demostración de la cuenta; nunca mueve dinero real ni afecta operaciones de pago reales.</p>
+            </ul>`
+          : renderEmpty({ titulo: 'Sin cuentas', descripcion: 'Este cliente no tiene cuentas registradas.', iconName: 'info' })}
       </div>
-      <form id="gestion-reversion-form" class="stack-sm" novalidate>
-        ${fieldHtml({ id: 'gestion-reversion-folio', label: 'Folio del abono', value: g.reversionFolio, required: true })}
-        ${fieldHtml({ id: 'gestion-reversion-motivo', label: 'Motivo de la reversión', value: g.reversionMotivo, maxlength: 140, required: true })}
-        <button type="submit" class="btn btn-secondary" ${g.isSubmittingReversion ? 'disabled aria-busy="true"' : ''}>${g.isSubmittingReversion ? 'Revirtiendo…' : 'Revertir abono'}</button>
-      </form>
+
+      <div class="gestion-detalle-seccion stack-md">
+        <h3>Historial de pagos</h3>
+        <p class="help-text">Requiere el permiso específico de historial ajeno; cada consulta queda registrada en auditoría.</p>
+        <div>
+          <button type="button" class="btn btn-secondary" id="gestion-ver-historial" ${h.isLoading ? 'disabled' : ''}>${icon('history', { cls: 'icon-sm' })} Consultar historial completo</button>
+        </div>
+        ${h.isLoading ? renderLoading('Consultando historial…') : ''}
+        ${h.error ? renderBanner(h.error) : ''}
+        ${h.hasLoaded
+          ? (h.items.length === 0
+            ? renderEmpty({ titulo: 'Sin operaciones', descripcion: 'Este cliente no tiene pagos confirmados como CAPTURED ni otras operaciones registradas.', iconName: 'history' })
+            : `<ul class="list-plain stack-sm" role="list">
+                ${h.items.map((item) => {
+                  const ui = estadoUiGestion(item.estado);
+                  const fecha = formatServerTimestamp(item.estado === 'CAPTURED' ? (item.capturadoEn || item.creadoEn) : item.creadoEn) || 'Sin fecha';
+                  return `
+                  <li class="card-row">
+                    <span class="stack-xs">
+                      <span class="badge ${ui.badge}">${icon(ui.icono, { cls: 'icon-sm' })}${escapeHtml(ui.etiqueta)}</span>
+                      <span class="help-text">${escapeHtml(item.producto || `Producto #${item.idProducto}`)} · ${escapeHtml(formatMxn(item.monto))} · ${escapeHtml(fecha)}</span>
+                    </span>
+                  </li>`;
+                }).join('')}
+              </ul>
+              ${renderPagination({ page: h.page, totalPages: h.totalPaginas, busy: h.isLoading, idPrefix: 'gestion-historial', label: 'Paginación del historial del cliente' })}`)
+          : ''}
+      </div>
+
+      <div class="gestion-detalle-seccion stack-md">
+        <h3>Revertir un abono de demostración</h3>
+        <form id="gestion-reversion-form" class="stack-sm" novalidate>
+          ${fieldHtml({ id: 'gestion-reversion-folio', label: 'Folio del abono', value: g.reversionFolio, required: true })}
+          ${fieldHtml({ id: 'gestion-reversion-motivo', label: 'Motivo de la reversión', value: g.reversionMotivo, maxlength: 140, required: true })}
+          <button type="submit" class="btn btn-secondary" ${g.isSubmittingReversion ? 'disabled aria-busy="true"' : ''}>${g.isSubmittingReversion ? 'Revirtiendo…' : 'Revertir abono'}</button>
+        </form>
+      </div>
     </section>
   `;
 }
@@ -272,13 +284,16 @@ function stepDetalleUsuario({ controller }) {
   const fp = g.formPermisos;
   const puedeEditar = g.permisosPropios?.permisoGestionRoles && u.usuarioId !== g.permisosPropios?.usuarioId && !g.isSubmittingPermisos;
   return `
-    <section class="card stack-md" aria-labelledby="gestion-detalle-usuario-h">
-      <button type="button" class="btn btn-text" id="gestion-volver-usuarios">${icon('back', { cls: 'icon-sm' })} Volver al tablero</button>
-      <h2 id="gestion-detalle-usuario-h">${escapeHtml(u.correo)}</h2>
-      ${g.mensaje ? renderBanner(g.mensaje) : ''}
-      ${g.error ? renderBanner(g.error) : ''}
+    <section class="card stack-lg gestion-detalle-card" aria-labelledby="gestion-detalle-usuario-h">
+      <div class="gestion-detalle-seccion stack-md">
+        <button type="button" class="btn btn-text" id="gestion-volver-usuarios">${icon('back', { cls: 'icon-sm' })} Volver al tablero</button>
+        <h2 id="gestion-detalle-usuario-h">${escapeHtml(u.correo)}</h2>
+        ${g.mensaje ? renderBanner(g.mensaje) : ''}
+        ${g.error ? renderBanner(g.error) : ''}
+      </div>
 
-      <form id="gestion-permisos-form" class="stack-sm" novalidate>
+      <div class="gestion-detalle-seccion stack-md">
+        <form id="gestion-permisos-form" class="stack-sm" novalidate>
         <div class="field-group">
           <label class="field-label" for="gestion-rol">Rol</label>
           <select id="gestion-rol" class="input-control" ${puedeEditar ? '' : 'disabled'}>
@@ -293,11 +308,16 @@ function stepDetalleUsuario({ controller }) {
         ${checkboxField({ id: 'gestion-perm-restablecimiento', label: 'Restablecimiento de contraseña', checked: fp.permisoRestablecimiento, disabled: !puedeEditar || fp.rol !== 'EJECUTIVO' })}
         ${checkboxField({ id: 'gestion-perm-roles', label: 'Gestión de roles y permisos', checked: fp.permisoGestionRoles, disabled: !puedeEditar || fp.rol !== 'EJECUTIVO' })}
         <button type="submit" class="btn btn-primary" ${!puedeEditar ? 'disabled' : ''}>${g.isSubmittingPermisos ? 'Guardando…' : 'Guardar rol y permisos'}</button>
-      </form>
+        </form>
+      </div>
 
-      <h3>Restablecer contraseña</h3>
-      <p class="help-text">Se enviará un correo al titular con instrucciones para elegir una contraseña nueva. Nunca verás el código ni la contraseña.</p>
-      <button type="button" class="btn btn-secondary" id="gestion-iniciar-restablecimiento" ${g.isSubmittingRestablecimiento || !g.permisosPropios?.permisoRestablecimiento ? 'disabled' : ''}>${g.isSubmittingRestablecimiento ? 'Enviando…' : 'Enviar restablecimiento'}</button>
+      <div class="gestion-detalle-seccion stack-md">
+        <h3>Restablecer contraseña</h3>
+        <p class="help-text">Se enviará un correo al titular con instrucciones para elegir una contraseña nueva. Nunca verás el código ni la contraseña.</p>
+        <div>
+          <button type="button" class="btn btn-secondary" id="gestion-iniciar-restablecimiento" ${g.isSubmittingRestablecimiento || !g.permisosPropios?.permisoRestablecimiento ? 'disabled' : ''}>${g.isSubmittingRestablecimiento ? 'Enviando…' : 'Enviar restablecimiento'}</button>
+        </div>
+      </div>
     </section>
   `;
 }
@@ -314,7 +334,7 @@ export function viewGestion({ controller, doc, state, rerender }) {
     : stepTablero(controller);
 
   appEl.innerHTML = `
-    <section class="${detalle ? 'form-shell' : 'gestion-shell'} stack-lg">
+    <section class="${detalle ? 'gestion-shell gestion-detalle-shell' : 'gestion-shell'} stack-lg">
       <h1 tabindex="-1">Gestión</h1>
       ${body}
     </section>

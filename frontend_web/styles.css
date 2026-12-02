@@ -2278,7 +2278,16 @@ body:has(.landing-cinema) .landing-section-nav { display: flex; gap: clamp(12px,
 .gestion-lateral { display: flex; flex-direction: column; gap: var(--space-lg); min-width: 0; }
 .gestion-lateral > * + * { margin-top: 0; }
 .gestion-principal { order: -1; min-width: 0; }
-.gestion-permisos { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.gestion-permisos { display: flex; flex-wrap: wrap; gap: var(--space-sm) var(--space-md); }
+.gestion-detalle-card { width: 100%; max-width: 1040px; }
+.gestion-detalle-card > .gestion-detalle-seccion + .gestion-detalle-seccion { padding-top: var(--space-xl); border-top: 1px solid var(--border-soft); }
+.gestion-detalle-card h2,
+.gestion-detalle-card h3 { margin: 0; }
+.gestion-detalle-card .card-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-md); padding: var(--space-md) var(--space-lg); }
+.gestion-cuenta-datos { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-lg); flex: 1 1 220px; min-width: 0; }
+.gestion-cuenta-saldo { color: var(--muted); font-variant-numeric: tabular-nums; }
+.gestion-cuenta-datos .badge { white-space: nowrap; }
+.gestion-detalle-card .summary-list dd { min-width: 0; overflow-wrap: anywhere; }
 .gestion-acc.card { padding: 0; overflow: hidden; }
 .gestion-acc > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: var(--space-md); padding: var(--space-md) var(--space-lg); min-height: 56px; }
 .gestion-acc > summary:hover { background: var(--surface-soft); }
@@ -2295,6 +2304,7 @@ body:has(.landing-cinema) .landing-section-nav { display: flex; gap: clamp(12px,
 .gestion-tabla-cabecera .actions-wrap,
 .gestion-tabla-cabecera > .btn { flex-shrink: 0; }
 .gestion-tabla .table-wrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: var(--radius-control); }
+.gestion-tabla .table-wrap:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
 .gestion-table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
 .gestion-table th { text-align: left; font-weight: 600; color: var(--muted); padding: 12px; border-bottom: 1px solid var(--border-soft); white-space: nowrap; }
 .gestion-table td { padding: 12px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }
@@ -2343,9 +2353,13 @@ body:has(.landing-cinema) .landing-section-nav { display: flex; gap: clamp(12px,
 body:has(.app-frame[data-auth='true']) .app-header .container,
 body:has(.app-frame[data-auth='true']) .footer-inner { max-width: min(1760px, 100%); padding-inline: clamp(var(--space-lg), 2vw, var(--space-2xl)); }
 
-/* Tablero: la columna de filtros crece un poco y la tabla recibe el resto */
+/* Tablero: la columna de filtros entre 280-320px y la tabla recibe el resto */
 @container gestion (min-width: 880px) {
-  .gestion-grid { grid-template-columns: clamp(300px, 26cqi, 380px) minmax(0, 1fr); gap: clamp(var(--space-xl), 2cqi, var(--space-2xl)); }
+  .gestion-grid { grid-template-columns: clamp(280px, 28cqi, 320px) minmax(0, 1fr); gap: clamp(var(--space-xl), 2cqi, var(--space-2xl)); }
+}
+@container gestion (max-width: 520px) {
+  .gestion-detalle-card .summary-list > div { flex-direction: column; align-items: flex-start; gap: var(--space-xs); }
+  .gestion-detalle-card .summary-list dd { text-align: left; }
 }
 /* Con mucho ancho, las acciones de cada fila van en una sola línea */
 @container gestion (min-width: 1250px) {

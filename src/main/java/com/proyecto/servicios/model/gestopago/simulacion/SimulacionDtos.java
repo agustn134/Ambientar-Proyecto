@@ -23,9 +23,9 @@ public final class SimulacionDtos {
     public record Pago(UUID id, long cuentaId, BigDecimal monto, Estado estado,
                         @io.swagger.v3.oas.annotations.media.Schema(example="true") boolean simulado,
                         @io.swagger.v3.oas.annotations.media.Schema(example="false") boolean enviadoAProveedorReal) {}
-    /** servicio/producto/legend reflejan el catálogo real cuando el producto proviene de él;
-     * para los dos productos fijos de prueba son descriptivos y ficticios. */
+    /** Metadatos del catálogo guardado y reglas locales de demostración. */
     public record Producto(int idServicio, int idProducto, int tipoFront, String servicio, String producto,
                             BigDecimal minimo, BigDecimal maximo, boolean requiereReferencia,
-                            String referenciaDePrueba, String legend) {}
+                            String referenciaDePrueba, String legend, Integer idCatTipoServicio, String tipoReferencia,
+                            com.proyecto.servicios.model.gestopago.ProductoResponse.ReglasCompra reglasCompra) {}
 }
