@@ -232,7 +232,7 @@ function createInteractiveFormDoc(controller, viewFondeo) {
         listeners.get(ev).push(fn);
       },
       dispatch(ev, extra = {}) {
-        const event = { preventDefault() {}, ...extra };
+        const event = { preventDefault() { }, ...extra };
         for (const fn of listeners.get(ev) || []) fn(event);
       },
       focus() { activeElement = this; },
@@ -308,11 +308,13 @@ test('Fondeo formulario: campo Motivo sin tocar no muestra error; vacío o espac
   assert.equal(motivoErrorInicial.classList.contains('hidden'), true);
   assert.equal(motivoErrorInicial.innerHTML, '');
 
-  // 4. Límite de 140 caracteres muestra mensaje específico, no "obligatorio"
+  // 4. Límite de 140 caracteres: el filtro acota a 140 en captura y la validación completa sigue rechazando si llega sin filtrar
   motivoInicial.value = 'a'.repeat(141);
   motivoInicial.dispatch('input');
-  assert.equal(controller.fondeo.erroresForm.motivo, 'El motivo no puede exceder 140 caracteres.');
-  assert.match(motivoErrorInicial.innerHTML, /140 caracteres/);
+  assert.equal(motivoInicial.value.length, 140);
+  assert.equal(controller.fondeo.erroresForm.motivo, null);
+  assert.equal(controller.validarCampoAbono('motivo', 'a'.repeat(141)), 'El motivo no puede exceder 140 caracteres.');
+  assert.match(motivoErrorInicial.innerHTML === '' ? controller.fondeo.erroresForm.motivo : motivoErrorInicial.innerHTML, /140 caracteres/);
 
   // 5. Borrar un motivo previamente válido marca obligatorio al salir
   motivoInicial.value = 'Motivo válido';
@@ -349,13 +351,15 @@ test('Fondeo formulario: campo Motivo sin tocar no muestra error; vacío o espac
 test('Fondeo en simulación: usa /api/simulacion (propia o de ejecutivo) y no la ruta /ejecutivo/abonos', async () => {
   const llamadas = [];
   const { SIMULACION_BASE_URL } = await import('../environments.mjs');
-  const api = new GpagoWebApiClient({ baseUrl: SIMULACION_BASE_URL, fetchImpl: async (url, opts) => {
-    llamadas.push(`${opts.method} ${new URL(url).pathname} ${opts.body}`);
-    const datos = new URL(url).pathname.includes('/ejecutivo/')
-      ? { folio: 77, saldo: { cuentaId: 2, contabilizado: 500, reservado: 0, disponible: 500, simulado: true } }
-      : { cuentaId: 1, contabilizado: 200, reservado: 0, disponible: 200, simulado: true };
-    return new Response(JSON.stringify({ status: 200, codigo: 'EXITO', datos }), { status: 200 });
-  } });
+  const api = new GpagoWebApiClient({
+    baseUrl: SIMULACION_BASE_URL, fetchImpl: async (url, opts) => {
+      llamadas.push(`${opts.method} ${new URL(url).pathname} ${opts.body}`);
+      const datos = new URL(url).pathname.includes('/ejecutivo/')
+        ? { folio: 77, saldo: { cuentaId: 2, contabilizado: 500, reservado: 0, disponible: 500, simulado: true } }
+        : { cuentaId: 1, contabilizado: 200, reservado: 0, disponible: 200, simulado: true };
+      return new Response(JSON.stringify({ status: 200, codigo: 'EXITO', datos }), { status: 200 });
+    }
+  });
   const propia = await api.registrarAbonoDemo({ accessToken: 't', idempotencyKey: 'k', cuentaId: 1, monto: '200', motivo: 'Demo', referencia: null, cuentaPropia: true });
   const ajena = await api.registrarAbonoDemo({ accessToken: 't', idempotencyKey: 'k', cuentaId: 2, monto: '500', motivo: 'Demo', referencia: null, cuentaPropia: false });
   assert.deepEqual(llamadas, ['POST /api/simulacion/cuentas/1/fondear {"monto":200}', 'POST /api/simulacion/ejecutivo/cuentas/2/fondear {"monto":500}']);

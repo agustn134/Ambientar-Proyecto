@@ -51,6 +51,12 @@ public class SimulacionRepository {
             return new Saldo(cuenta,contable,reserva,contable.subtract(reserva),true);
         },cuenta);
     }
+    /** Saldo ficticio disponible (contabilizado - reservado) para mostrarlo en consultas; 0 si la cuenta nunca se fondeó. */
+    public BigDecimal saldoDisponible(long cuenta) {
+        var filas = sql.query("SELECT contabilizado - reservado FROM simulacion_saldos WHERE cuenta_id=?",
+                (r,n)->r.getBigDecimal(1),cuenta);
+        return filas.isEmpty() ? BigDecimal.ZERO.setScale(2) : filas.get(0);
+    }
     public Saldo saldo(long usuario,long cuenta) {
         return tx.execute(s->{cuenta(usuario,cuenta,false);crearSaldo(cuenta);return saldoBloqueado(cuenta);});
     }
@@ -81,7 +87,34 @@ public class SimulacionRepository {
             return new Abono(folio,saldoBloqueado(cuenta));
         });
     }
+    /** Reserva fondos; si el saldo no alcanza, además de responder 422 deja constancia FAILED en el historial. */
     public Pago reservar(long usuario,long cuenta,String key,String huella,BigDecimal monto,
+                         UUID id,String upc,String cifrado) {
+        try {
+            return reservarEnTransaccion(usuario,cuenta,key,huella,monto,id,upc,cifrado);
+        } catch (SimulacionException ex) {
+            if ("SALDO_SIMULADO_INSUFICIENTE".equals(ex.getCodigo()))
+                registrarRechazo(usuario,cuenta,key,huella,monto,id,upc,cifrado);
+            throw ex;
+        }
+    }
+    /** Transacción propia (la de la reserva ya hizo rollback): no toca saldos ni movimientos. */
+    private void registrarRechazo(long usuario,long cuenta,String key,String huella,BigDecimal monto,
+                                  UUID id,String upc,String cifrado) {
+        try {
+            tx.executeWithoutResult(s->{
+                long cliente=cuenta(usuario,cuenta,true);
+                int n=sql.update("""
+                    INSERT INTO simulacion_pagos(id,cliente_id,cuenta_id,idempotencia,huella,monto,estado,upc,payload_cifrado)
+                    VALUES (?,?,?,?,?,?,'FAILED',?,?) ON CONFLICT (cliente_id,idempotencia) DO NOTHING
+                    """,id,cliente,cuenta,key,huella,monto,upc,cifrado);
+                if(n==1)evento(id,Estado.FAILED);
+            });
+        } catch (RuntimeException ignorada) {
+            // El historial es informativo: nunca debe ocultar el motivo real del rechazo.
+        }
+    }
+    private Pago reservarEnTransaccion(long usuario,long cuenta,String key,String huella,BigDecimal monto,
                          UUID id,String upc,String cifrado) {
         return tx.execute(s->{
             long cliente=cuenta(usuario,cuenta,true);

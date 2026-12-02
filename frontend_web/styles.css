@@ -2371,3 +2371,16 @@ body:has(.app-frame[data-auth='true']) .footer-inner { max-width: min(1760px, 10
 .dialog-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: var(--space-lg); background: rgba(10, 20, 40, 0.5); }
 .dialog-card { width: min(100%, 440px); background: var(--surface); border-radius: var(--radius-card); padding: var(--space-xl); box-shadow: 0 24px 60px rgba(10, 20, 40, 0.3); }
 .dialog-card h2 { margin: 0; }
+
+/* Leyenda del producto en comprobantes (visible también al imprimir) */
+.receipt-legend { margin-top: var(--space-3, 12px); padding-top: var(--space-3, 12px); border-top: 1px dashed var(--border-soft, #d8dee9); display: grid; gap: 4px; }
+.receipt-legend p { margin: 0; white-space: pre-line; overflow-wrap: anywhere; font-size: 0.875rem; line-height: 1.45; }
+
+/* Filtros del catálogo de servicios (comparte tablero con Gestión y Fondeo) */
+.catalogo-shell .gestion-principal { order: 0; }
+.filtro-lista { display: flex; flex-wrap: wrap; gap: var(--space-sm); max-height: 320px; overflow-y: auto; padding: 2px; }
+.filtro-opcion { display: flex; align-items: center; gap: var(--space-sm); min-height: 44px; cursor: pointer; width: 100%; }
+.filtro-opcion input { width: 20px; height: 20px; flex-shrink: 0; accent-color: var(--primary); }
+.filtro-opcion span:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.catalogo-shell select.input-control { width: 100%; }
+.catalogo-shell .gestion-lateral > .btn { width: 100%; }

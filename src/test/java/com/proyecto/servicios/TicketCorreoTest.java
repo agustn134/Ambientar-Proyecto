@@ -39,4 +39,14 @@ class TicketCorreoTest {
         new TicketCorreoWorker(repo,correo).pendientes();
         verify(repo).fallido(id);verify(repo,never()).entregado(id);
     }
+    @Test void correoUsaTablasConTarjetaBlancaYMismosDatosQueElComprobanteDeLaApp() {
+        var t=new Ticket(java.util.UUID.randomUUID(),"cliente@example.com","Recarga $30","Telcel",
+            new java.math.BigDecimal("30.00"),"218482218908790","Conserva tu comprobante","****4553",null,java.time.LocalDateTime.of(2026,12,2,5,50,5));
+        String html=TicketCorreoService.html(t);
+        assertFalse(html.contains("<main"));
+        assertTrue(html.contains("bgcolor='#FFFFFF'"));
+        assertTrue(html.contains("Pagada"));assertTrue(html.contains("$30.00 MXN"));
+        assertTrue(html.contains("02/12/2026, 05:50:05"));assertTrue(html.contains("Leyenda del producto"));
+        assertFalse(html.contains("Folio del proveedor"));
+    }
 }

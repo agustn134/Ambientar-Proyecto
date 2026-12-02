@@ -7,8 +7,7 @@ import {
   clasificarErrorConsultaPublica,
   clasificarErrorRegistro,
   construirSolicitudRegistro,
-  validarPaso,
-} from './registro.mjs';
+  validarPaso, filtrarCaptura } from './registro.mjs';
 import {sugerirIdentificadores} from './identificadores.mjs';
 
 const CATALOGOS = Object.freeze({
@@ -126,7 +125,7 @@ export class GpagoRegistroController {
   /** Guarda lo escrito sin re-renderizar (evita perder el foco al teclear). */
   setValor(campo, valor) {
     if (!(campo in this.valores)) return;
-    this.valores[campo] = String(valor ?? '');
+    this.valores[campo] = filtrarCaptura(campo, valor);
     if(!this.edicion) {
       const anterior=this.prefijos;
       const nuevos=sugerirIdentificadores(this.valores);

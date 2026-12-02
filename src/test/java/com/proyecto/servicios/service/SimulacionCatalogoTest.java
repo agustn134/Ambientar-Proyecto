@@ -34,7 +34,7 @@ class SimulacionCatalogoTest {
             for(var p:servicio.productos()) {
                 assertTrue(p.reglasCompra().habilitado());
                 assertEquals("Leyenda "+p.idProducto(),p.legend());
-                boolean telefono=p.idProducto()%2==0;
+                boolean telefono=p.idProducto()%2==0 || p.idProducto()%4==1; // categoría 13, o tipoFront 1 sin tipoReferencia
                 var solicitud=new CrearPagoRequest(p.idServicio(),p.idProducto(),new BigDecimal("150.00"),telefono?"5512345678":null,telefono?null:"AB-123456");
                 assertEquals(true,servicio.validar(solicitud).get("contratoLocalValido"));
                 servicio.crear(7,"catalogo-"+p.idProducto(),new Solicitud(13L,solicitud,Escenario.EXITO));
@@ -44,6 +44,24 @@ class SimulacionCatalogoTest {
             when(catalogo.findByActivoTrue()).thenReturn(List.of());
             assertTrue(servicio.productos().isEmpty()); // No productos fijos ni catálogo inventado.
             assertThrows(SimulacionException.class,()->servicio.validar(new CrearPagoRequest(1,1,BigDecimal.TEN,null,"AB123")));
+        }
+    }
+    @Test void destinoSeDeduceDelCatalogoTelefonoParaTipoReferenciaAYReferenciaParaElResto() {
+        var catalogo=mock(GestoPagoProductoRepository.class);
+        when(catalogo.findByActivoTrue()).thenReturn(List.of(
+            GestoPagoProducto.builder().idProducto(407).idServicio(133).idCatTipoServicio(2).servicio("Telcel").producto("Recarga $150")
+                .tipoFront("1").tipoReferencia("a").precio(new BigDecimal("150.00")).build(),
+            GestoPagoProducto.builder().idProducto(901).idServicio(300).idCatTipoServicio(8).servicio("Televia").producto("Televia $100")
+                .tipoFront("1").tipoReferencia("bc").precio(new BigDecimal("100.00")).build(),
+            GestoPagoProducto.builder().idProducto(902).idServicio(301).idCatTipoServicio(15).servicio("Agua").producto("Agua")
+                .tipoFront("2").tipoReferencia("a").precio(BigDecimal.ZERO).build()));
+        try(var v=Validation.buildDefaultValidatorFactory()) {
+            var servicio=new PagoSimuladoService(mock(SimulacionRepository.class),catalogo,mock(ProveedorSimulado.class),new ObjectMapper(),v.getValidator(),Base64.getEncoder().encodeToString(new byte[32]));
+            var porId=new java.util.HashMap<Integer,String>();
+            for(var p:servicio.productos()) porId.put(p.idProducto(),p.reglasCompra().destino());
+            assertEquals("TELEFONO",porId.get(407));
+            assertEquals("REFERENCIA",porId.get(901));
+            assertEquals("REFERENCIA",porId.get(902));
         }
     }
     @Test void servidorRechazaImportesYDestinosManipuladosSinReservar() {
