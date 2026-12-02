@@ -179,3 +179,18 @@ test('Fondeo: cerrar sesión limpia también el estado del flujo de fondeo', asy
   assert.equal(controller.fondeo.clienteSeleccionado, null);
   assert.equal(controller.fondeo.busquedaHecha, false);
 });
+
+test('Fondeo: tablero con filtros en acordeón y tabla de clientes con acción por fila, escapando datos', async () => {
+  const { controller } = await autenticarComo({ rol: 'EJECUTIVO' });
+  controller.fondeo.busquedaHecha = true;
+  controller.fondeo.resultados = [{ clienteId: 7, nombre: '<i>Ana</i>', apellidoPaterno: 'Pérez', correo: 'ana@example.com', estatus: 'ACTIVO' }];
+  const app = { innerHTML: '' };
+  const doc = { getElementById: (id) => (id === 'gpago-app' ? app : null), querySelectorAll: () => [] };
+  const { viewFondeo } = await import('../views-fondeo.mjs');
+  viewFondeo({ controller, doc });
+  assert.match(app.innerHTML, /data-acc="fondeo-filtros" open/);
+  assert.match(app.innerHTML, /<table class="gestion-table">/);
+  assert.match(app.innerHTML, /data-cliente-id="7"/);
+  assert.match(app.innerHTML, /&lt;i&gt;Ana/);
+  assert.doesNotMatch(app.innerHTML, /<i>Ana/);
+});

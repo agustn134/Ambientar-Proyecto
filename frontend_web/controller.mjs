@@ -573,6 +573,8 @@ export class GpagoWebController {
     } else if (tab === 'history' && !this.history.hasLoaded && !this.esSimulacion) {
       await this.cargarHistorial(0);
       await this.cargarAbonosPropios(0);
+    } else if (tab === 'fondeo' && !this.fondeo.busquedaHecha) {
+      await this.buscarClientesFondeo();
     } else if (tab === 'gestion') {
       if (!this.gestion.permisosPropios) await this.cargarPermisosPropiosGestion();
       if (!this.gestion.usuariosBusquedaHecha) await this.buscarUsuariosGestion(0);
