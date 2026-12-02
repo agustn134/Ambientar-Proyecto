@@ -1351,12 +1351,15 @@ export class GpagoWebController {
         monto: f.monto.trim().replace(',', '.'),
         motivo: f.motivo.trim(),
         referencia: f.referencia.trim() || null,
+        cuentaPropia: this.cuentas.some((c) => c.cuentaId === this.fondeo.cuentaSeleccionadaId),
       });
       this.fondeo.abono = abono;
       this.fondeo.stage = 'constancia';
     } catch (err) {
       if (await this.#handleApiError(err, 'No se pudo registrar el abono')) return;
-      if (err?.codigo === 'FONDEO_DEMO_DESHABILITADO') {
+      if (err?.codigo === 'SIN_PERMISO_FONDEO') {
+        this.fondeo.error = { tone: 'rejected', title: 'Sin permiso de fondeo', description: 'Tu usuario no tiene el permiso de fondeo de demostración.' };
+      } else if (err?.codigo === 'FONDEO_DEMO_DESHABILITADO') {
         this.fondeo.error = {
           tone: 'rejected',
           title: 'Fondeo de demostración deshabilitado',

@@ -60,5 +60,8 @@ public class PagoSimuladoController {
         @RequestParam(required=false) java.time.LocalDate desde,@RequestParam(required=false) java.time.LocalDate hasta){return pagos.historial(usuario(jwt),page,size,estado,desde,hasta);}
     @GetMapping("/pagos/historial/{id}")
     public Map<String,Object> detalle(@AuthenticationPrincipal Jwt jwt,@PathVariable UUID id){return pagos.detalle(usuario(jwt),id);}
+    @PostMapping("/ejecutivo/cuentas/{cuentaId}/fondear")
+    @Operation(summary="Abono ficticio de un ejecutivo a cualquier cuenta activa (requiere permiso de fondeo; no modifica cuentas.saldo)")
+    public Abono fondearComoEjecutivo(@AuthenticationPrincipal Jwt jwt,@PathVariable long cuentaId,@Valid @RequestBody Fondeo request){return pagos.fondearComoEjecutivo(usuario(jwt),cuentaId,request);}
     private long usuario(Jwt jwt){return Long.parseLong(jwt.getSubject());}
 }

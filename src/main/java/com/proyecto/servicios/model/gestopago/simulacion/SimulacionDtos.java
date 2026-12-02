@@ -18,6 +18,8 @@ public final class SimulacionDtos {
     }
     public record Saldo(long cuentaId, BigDecimal contabilizado, BigDecimal reservado,
                          BigDecimal disponible, boolean simulado) {}
+    /** Abono ficticio hecho por un ejecutivo: folio = id del movimiento de FONDEO y el saldo resultante. */
+    public record Abono(long folio, Saldo saldo) {}
     public record Pago(UUID id, long cuentaId, BigDecimal monto, Estado estado,
                         @io.swagger.v3.oas.annotations.media.Schema(example="true") boolean simulado,
                         @io.swagger.v3.oas.annotations.media.Schema(example="false") boolean enviadoAProveedorReal) {}

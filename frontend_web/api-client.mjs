@@ -477,7 +477,20 @@ export class GpagoWebApiClient {
    * Registra un abono administrativo de demostración. Idempotente por clave: repetir la misma
    * clave con el mismo contenido devuelve el mismo folio; con contenido distinto, 409.
    */
-  async registrarAbonoDemo({ accessToken, idempotencyKey, cuentaId, monto, motivo, referencia }) {
+  async registrarAbonoDemo({ accessToken, idempotencyKey, cuentaId, monto, motivo, referencia, cuentaPropia = false }) {
+    if (this.esSimulacion) {
+      // En simulación no existe /ejecutivo/abonos: el saldo ficticio vive en /api/simulacion.
+      const ruta = cuentaPropia ? `/api/simulacion/cuentas/${cuentaId}/fondear` : `/api/simulacion/ejecutivo/cuentas/${cuentaId}/fondear`;
+      const sim = await this.#requestEnvelope({ method: 'POST', path: ruta, accessToken, body: { monto: Number(monto) } });
+      const datos = sim.datos ?? {};
+      const saldo = datos.saldo ?? datos;
+      return {
+        folio: datos.folio != null ? String(datos.folio) : 'No aplica (simulación)',
+        origen: 'SIMULACION', monto: Number(monto), motivo, referenciaEnmascarada: null,
+        saldoDisponible: saldo.disponible, creadoEnServidor: null, simulado: true,
+        leyenda: 'Abono ficticio de simulación · no es un depósito real ni se envía a GestoPago',
+      };
+    }
     const env = await this.#requestEnvelope({
       method: 'POST',
       path: '/ejecutivo/abonos',

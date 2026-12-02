@@ -63,6 +63,24 @@ public class SimulacionRepository {
             movimiento(cuenta,null,"FONDEO",monto);return saldoBloqueado(cuenta);
         });
     }
+    /** Fondeo ficticio de cualquier cuenta ACTIVA por un EJECUTIVO con permiso_fondeo_demo. Solo simulación. */
+    public Abono fondearComoEjecutivo(long ejecutivo,long cuenta,BigDecimal monto) {
+        return tx.execute(s->{
+            var permiso=sql.query("SELECT 1 FROM usuarios WHERE id=? AND activo AND rol='EJECUTIVO' AND permiso_fondeo_demo",
+                    (r,n)->1,ejecutivo);
+            if(permiso.isEmpty())throw new SimulacionException(403,"SIN_PERMISO_FONDEO");
+            var filas=sql.query("SELECT estatus FROM cuentas WHERE id=? FOR UPDATE",(r,n)->r.getString(1),cuenta);
+            if(filas.isEmpty())throw new SimulacionException(404,"RECURSO_NO_ENCONTRADO");
+            if(!"ACTIVA".equals(filas.get(0)))throw new SimulacionException(422,"CUENTA_INACTIVA");
+            crearSaldo(cuenta);var saldo=saldoBloqueado(cuenta);
+            if(saldo.contabilizado().add(monto).compareTo(new BigDecimal("9999999999999.99"))>0)
+                throw new SimulacionException(422,"LIMITE_SALDO_SIMULADO");
+            sql.update("UPDATE simulacion_saldos SET contabilizado=contabilizado+? WHERE cuenta_id=?",monto,cuenta);
+            Long folio=sql.queryForObject("INSERT INTO simulacion_movimientos(cuenta_id,pago_id,tipo,monto) VALUES (?,NULL,'FONDEO',?) RETURNING id",
+                    Long.class,cuenta,monto);
+            return new Abono(folio,saldoBloqueado(cuenta));
+        });
+    }
     public Pago reservar(long usuario,long cuenta,String key,String huella,BigDecimal monto,
                          UUID id,String upc,String cifrado) {
         return tx.execute(s->{

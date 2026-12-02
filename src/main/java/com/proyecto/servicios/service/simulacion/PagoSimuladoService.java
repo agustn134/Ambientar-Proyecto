@@ -73,6 +73,9 @@ public class PagoSimuladoService {
     public Saldo fondear(long usuario,long cuenta,Fondeo request){
         validarBean(request);return repo.fondear(usuario,cuenta,request.monto());
     }
+    public Abono fondearComoEjecutivo(long ejecutivo,long cuenta,Fondeo request){
+        validarBean(request);return repo.fondearComoEjecutivo(ejecutivo,cuenta,request.monto());
+    }
     public Pago crear(long usuario,String key,Solicitud request){
         validarBean(request);
         if(key==null || !key.matches("[A-Za-z0-9_-]{8,128}"))throw new SimulacionException(400,"IDEMPOTENCIA_INVALIDA");
