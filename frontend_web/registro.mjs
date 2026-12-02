@@ -34,11 +34,67 @@ export const CAMPOS = Object.freeze({
   numeroExterior: { apiKey: 'domicilio.numeroExterior', paso: 3 },
   numeroInterior: { apiKey: 'domicilio.numeroInterior', paso: 3 },
   ocupacion: { apiKey: 'informacionLaboral.ocupacion', paso: 5 },
+  rangoIngreso: { apiKey: null, paso: 5 },
   empresa: { apiKey: 'informacionLaboral.empresa', paso: 5 },
   ingresoMensual: { apiKey: 'informacionLaboral.ingresoMensual', paso: 5 },
   password: { apiKey: 'password', paso: 6 },
   confirmacionPassword: { apiKey: null, paso: 6 },
 });
+
+/**
+ * Ocupaciones de respaldo: las mismas que publica `GET /catalogos/ocupaciones`. Se usan solo si
+ * el catálogo no responde, para que el formulario siga siendo utilizable.
+ */
+export const OCUPACIONES_RESPALDO = Object.freeze([
+  'Estudiante', 'Empleado del sector privado', 'Empleado del sector público', 'Comerciante',
+  'Profesionista independiente', 'Trabajador por cuenta propia', 'Docente', 'Personal de salud',
+  'Agricultor o ganadero', 'Operador o conductor', 'Trabajador de la construcción',
+  'Trabajo del hogar y cuidados', 'Jubilado o pensionado', 'En búsqueda de empleo', 'Otra ocupación',
+].map((descripcion, i) => Object.freeze({ id: i + 1, descripcion })));
+
+const fmtMxn0 = (n) => `$${Number(n).toLocaleString('es-MX', { maximumFractionDigits: 0 })}`;
+
+/** Rangos contiguos de ingreso mensual (MXN) a partir de sus cortes superiores. */
+function construirRangos(cortes) {
+  const rangos = [];
+  cortes.forEach((corte, i) => {
+    const previo = i === 0 ? 0 : cortes[i - 1];
+    rangos.push(Object.freeze({
+      id: `r${i}`, min: i === 0 ? 0.01 : previo + 0.01, max: corte,
+      etiqueta: i === 0 ? `Hasta ${fmtMxn0(corte)}` : `${fmtMxn0(previo + 1)} a ${fmtMxn0(corte)}`,
+    }));
+  });
+  const ultimo = cortes[cortes.length - 1];
+  rangos.push(Object.freeze({ id: `r${cortes.length}`, min: ultimo + 0.01, max: null, etiqueta: `Más de ${fmtMxn0(ultimo)}` }));
+  return Object.freeze(rangos);
+}
+
+/** Tabulador de referencia por ocupación (rangos de ingreso mensual, MXN). */
+export const TABULADOR_INGRESOS = Object.freeze({
+  'Estudiante': construirRangos([2000, 5000, 10000]),
+  'Empleado del sector privado': construirRangos([9000, 15000, 25000, 50000, 100000]),
+  'Empleado del sector público': construirRangos([10000, 18000, 30000, 60000]),
+  'Comerciante': construirRangos([8000, 15000, 30000, 60000, 120000]),
+  'Profesionista independiente': construirRangos([10000, 25000, 50000, 100000]),
+  'Trabajador por cuenta propia': construirRangos([6000, 12000, 20000, 40000]),
+  'Docente': construirRangos([10000, 18000, 30000]),
+  'Personal de salud': construirRangos([12000, 22000, 40000, 80000]),
+  'Agricultor o ganadero': construirRangos([5000, 10000, 20000, 50000]),
+  'Operador o conductor': construirRangos([8000, 14000, 22000]),
+  'Trabajador de la construcción': construirRangos([8000, 14000, 25000]),
+  'Trabajo del hogar y cuidados': construirRangos([4000, 8000, 15000]),
+  'Jubilado o pensionado': construirRangos([6000, 12000, 25000, 50000]),
+  'En búsqueda de empleo': construirRangos([3000, 6000, 12000]),
+});
+export const TABULADOR_GENERICO = construirRangos([5000, 10000, 20000, 40000, 80000]);
+
+export const rangosDeIngreso = (ocupacion) => TABULADOR_INGRESOS[String(ocupacion ?? '').trim()] ?? TABULADOR_GENERICO;
+export const rangoPorId = (ocupacion, id) => rangosDeIngreso(ocupacion).find((r) => r.id === id) ?? null;
+export const rangoParaMonto = (ocupacion, monto) => {
+  const n = Number(monto);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return rangosDeIngreso(ocupacion).find((r) => n >= r.min && (r.max === null || n <= r.max)) ?? null;
+};
 
 export const PASOS = Object.freeze(['Nombres', 'Nacimiento y nacionalidad', 'CURP y RFC', 'Domicilio', 'Contacto', 'Ocupación', 'Seguridad y revisión']);
 
@@ -217,13 +273,24 @@ export const Validadores = {
     return Number(enteros) * 100 + Number(dec.padEnd(2, '0'));
   },
 
-  ingresoMensual(raw) {
+  ingresoMensual(raw, rango = null) {
     const v = String(raw ?? '').trim();
     if (!v) return 'El ingreso mensual es obligatorio';
     const centavos = Validadores.parseIngresoCentavos(v);
     if (centavos === null) return 'Usa solo números, hasta 13 enteros y 2 decimales (ej. 12500.50)';
     if (centavos <= 0) return 'El ingreso mensual debe ser mayor a cero';
+    if (rango && (centavos / 100 < rango.min || (rango.max !== null && centavos / 100 > rango.max))) {
+      return `Con el rango elegido (${rango.etiqueta.toLowerCase()}) el ingreso debe ${rango.max === null ? `ser mayor a ${fmtMxn0(Math.round(rango.min))}` : `estar entre ${fmtMxn0(rango.min < 1 ? 1 : Math.round(rango.min))} y ${fmtMxn0(rango.max)}`}`;
+    }
     return null;
+  },
+
+  /** `rango === undefined` = formulario sin tabulador (compatibilidad); '' = falta elegirlo. */
+  rangoIngreso(ocupacion, rango) {
+    if (rango === undefined) return null;
+    if (!String(ocupacion ?? '').trim()) return 'Primero elige tu ocupación';
+    if (!rango) return 'Selecciona un rango de ingreso mensual';
+    return rangoPorId(ocupacion, rango) ? null : 'Ese rango no corresponde a la ocupación elegida';
   },
 
   /** Política real de `PasswordValidator`. No recorta ni altera la contraseña. */
@@ -281,7 +348,8 @@ export function validarPaso(paso, valores, catalogos = {}, hoy = hoyLocal()) {
     numeroInterior: () => Validadores.numeroInterior(v.numeroInterior),
     ocupacion: () => Validadores.ocupacion(v.ocupacion),
     empresa: () => Validadores.empresa(v.empresa),
-    ingresoMensual: () => Validadores.ingresoMensual(v.ingresoMensual),
+    rangoIngreso: () => Validadores.rangoIngreso(v.ocupacion, v.rangoIngreso),
+    ingresoMensual: () => Validadores.ingresoMensual(v.ingresoMensual, rangoPorId(v.ocupacion, v.rangoIngreso)),
     password: () => Validadores.password(v.password),
     confirmacionPassword: () => Validadores.confirmacionPassword(v.password, v.confirmacionPassword),
   };

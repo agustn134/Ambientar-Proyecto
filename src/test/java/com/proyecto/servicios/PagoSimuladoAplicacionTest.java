@@ -40,6 +40,7 @@ class PagoSimuladoAplicacionTest {
         properties.add("spring.datasource.username",()->user);properties.add("spring.datasource.password",()->password);
         properties.add("spring.flyway.schemas",()->SCHEMA);
         properties.add("security.jwt.secret",()->Base64.getEncoder().encodeToString(new byte[32]));
+        properties.add("simulacion.worker.enabled",()->"false");
         properties.add("simulacion.storage-key-base64",()->Base64.getEncoder().encodeToString(new byte[32]));
     }
     @AfterAll void cleanup(){if(admin!=null && SCHEMA.matches("test_sim_app_[a-f0-9]{32}"))admin.execute("DROP SCHEMA "+SCHEMA+" CASCADE");}
@@ -54,10 +55,11 @@ class PagoSimuladoAplicacionTest {
         var login=mvc.perform(post("/auth/login").contentType("application/json").content("{\"correo\":\"sim@example.com\",\"password\":\"SoloPrueba2026!\"}"))
                 .andExpect(status().isOk()).andReturn();
         String auth="Bearer "+mapper.readTree(login.getResponse().getContentAsString()).path("datos").path("accessToken").asText();
-        mvc.perform(get("/api/simulacion/productos").header("Authorization",auth)).andExpect(status().isOk()).andExpect(jsonPath("datos.length()").value(2));
+        sql.update("INSERT INTO gestopago_productos(id_producto,id_servicio,producto,activo,fecha_creacion,fecha_actualizacion) VALUES (990001,9900,'Servicio',true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
+        mvc.perform(get("/api/simulacion/productos").header("Authorization",auth)).andExpect(status().isOk()).andExpect(jsonPath("datos.length()").value(1));
         mvc.perform(post("/api/simulacion/cuentas/"+cuenta+"/fondear").header("Authorization",auth).contentType("application/json").content("{\"monto\":200.00}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("datos.disponible").value(200));
-        String body="{\"cuentaId\":"+cuenta+",\"pago\":{\"idServicio\":9900,\"idProducto\":990001,\"montoPago\":150,\"telefono\":\"5512345678\",\"referencia\":\"SIM0000001\"},\"escenario\":\"TIMEOUT_APLICADO\"}";
+        String body="{\"cuentaId\":"+cuenta+",\"pago\":{\"idServicio\":9900,\"idProducto\":990001,\"montoPago\":150,\"referencia\":\"SIM0000001\"},\"escenario\":\"TIMEOUT_APLICADO\"}";
         var created=mvc.perform(post("/api/simulacion/pagos").header("Authorization",auth).header("Idempotency-Key","app-prueba-0001").contentType("application/json").content(body))
                 .andExpect(status().isAccepted()).andExpect(jsonPath("datos.estado").value("RESERVED")).andReturn();
         String id=mapper.readTree(created.getResponse().getContentAsString()).path("datos").path("id").asText();

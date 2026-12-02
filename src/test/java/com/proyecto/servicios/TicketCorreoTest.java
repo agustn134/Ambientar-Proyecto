@@ -9,6 +9,20 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class TicketCorreoTest {
+    @Test void envioSimuladoConstruyeMimeConTicketRealSinPlantillaRemota() throws Exception {
+        var sender=mock(org.springframework.mail.javamail.JavaMailSender.class);
+        @SuppressWarnings("unchecked")
+        org.springframework.beans.factory.ObjectProvider<org.springframework.mail.javamail.JavaMailSender> provider=mock(org.springframework.beans.factory.ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(sender);
+        var message=new jakarta.mail.internet.MimeMessage(jakarta.mail.Session.getInstance(new java.util.Properties()));
+        when(sender.createMimeMessage()).thenReturn(message);
+        var ticket=new Ticket(java.util.UUID.randomUUID(),"cliente@example.com","Recarga","Servicio",new java.math.BigDecimal("150.00"),"123456789012345","Conserva tu ticket","****1234",null,java.time.LocalDateTime.now());
+        new TicketCorreoService(provider,"in-v3.mailjet.com","sender@example.com").enviarSimulado(ticket);
+        verify(sender).send(message);
+        assertTrue(message.getSubject().contains("simulación"));
+        assertTrue(message.getContent() instanceof jakarta.mail.Multipart);
+        assertNull(message.getHeader("X-MJ-TemplateID",null));
+    }
     @Test void correoIncluyeUpcLeyendaYReferenciaEnmascaradaConHtmlSeguro() {
         var t=new Ticket(java.util.UUID.randomUUID(),"cliente@example.com","Recarga 150","Ejemplo",
             new java.math.BigDecimal("150.00"),"123456789012345","Conserva tu ticket <script>alert(1)</script>","******1234","9988",java.time.LocalDateTime.of(2026,11,30,12,0));

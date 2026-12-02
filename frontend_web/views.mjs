@@ -130,6 +130,38 @@ function viewCatalog({ controller, doc, appEl }) {
   }));
 }
 
+/** Segunda verificación al cerrar sesión: diálogo modal accesible (Escape o "Seguir" cancelan). */
+function syncLogoutDialog(controller, doc) {
+  const existente = doc.getElementById('logout-dialog');
+  if (!controller.confirmandoCierre || !controller.session) { existente?.remove(); return; }
+  if (existente) return;
+  const host = doc.createElement('div');
+  host.id = 'logout-dialog';
+  host.className = 'dialog-backdrop';
+  host.innerHTML = `
+    <div class="dialog-card stack-md" role="alertdialog" aria-modal="true" aria-labelledby="logout-dialog-t" aria-describedby="logout-dialog-d">
+      <h2 id="logout-dialog-t">¿Cerrar sesión?</h2>
+      <p id="logout-dialog-d" class="help-text">Se cerrará tu sesión en este dispositivo. Para volver a entrar necesitarás tu contraseña y un nuevo código de verificación.</p>
+      <div class="actions-wrap">
+        <button type="button" class="btn btn-secondary" id="logout-cancel">Seguir en GPago</button>
+        <button type="button" class="btn btn-primary" id="logout-confirm">Sí, cerrar sesión</button>
+      </div>
+    </div>`;
+  doc.body.appendChild(host);
+  host.addEventListener('click', (e) => { if (e.target === host) controller.cancelarCierreSesion(); });
+  host.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); controller.cancelarCierreSesion(); return; }
+    if (e.key !== 'Tab') return;
+    const foco = [...host.querySelectorAll('button')];
+    const i = foco.indexOf(doc.activeElement);
+    if (e.shiftKey && i <= 0) { e.preventDefault(); foco[foco.length - 1].focus(); }
+    else if (!e.shiftKey && i === foco.length - 1) { e.preventDefault(); foco[0].focus(); }
+  });
+  host.querySelector('#logout-cancel').addEventListener('click', () => controller.cancelarCierreSesion());
+  host.querySelector('#logout-confirm').addEventListener('click', () => controller.cerrarSesion());
+  host.querySelector('#logout-cancel').focus();
+}
+
 function viewDetail({ controller, doc, appEl }) {
   const cs = controller.catalog;
   const p = cs.selectedProduct;
@@ -218,7 +250,7 @@ function viewPurchase({ controller, doc, win, appEl }) {
     if (ps.outcomeKind === 'captured' && op) {
       out = `
         <div class="receipt stack-md" data-testid="receipt">
-          <div class="receipt-head">${icon('check')}<h2>Pago confirmado</h2><p class="help-text">El servidor confirmó tu pago. El ticket se enviará al correo registrado.</p></div>
+          <div class="receipt-head">${icon('check')}<h2>${op.simulado ? 'Compra simulada completada' : 'Pago confirmado'}</h2><p class="help-text">${op.estadoCorreo === 'ENVIADO' ? 'El ticket fue enviado a tu correo registrado.' : op.estadoCorreo === 'REQUIERE_REVISION' ? 'No se pudo enviar el correo. Tu ticket permanece disponible en el historial.' : 'Tu ticket está guardado en el historial y su envío por correo está pendiente.'}</p>${op.simulado ? '<p class="help-text">Se descontó saldo de demostración. No se realizó un pago real.</p>' : ''}</div>
           <div class="amount" style="text-align:center">${escapeHtml(formatMxn(op.monto))}</div>
           <div class="summary-box">
             <div class="summary-row"><span>Servicio</span><strong>${escapeHtml(p.producto)}</strong></div>
@@ -444,7 +476,7 @@ function viewProfile({ controller, doc, appEl, state }) {
       <button type="button" id="profile-logout" class="btn btn-secondary btn-full no-print" style="max-width:480px">${icon('logout', { cls: 'icon-sm' })}Cerrar sesión</button>
     </section>`;
   doc.getElementById('refresh-session-btn')?.addEventListener('click', () => controller.refrescarPerfilYSesion());
-  doc.getElementById('profile-logout')?.addEventListener('click', () => controller.cerrarSesion());
+  doc.getElementById('profile-logout')?.addEventListener('click', () => controller.pedirCerrarSesion());
   doc.getElementById('toggle-accounts')?.addEventListener('click', () => { state.showAccounts = !state.showAccounts; viewProfile({ controller, doc, appEl, state }); doc.getElementById('toggle-accounts')?.focus(); });
 }
 
@@ -528,7 +560,7 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
 
   win.addEventListener('online', () => controller.setOnline(true));
   win.addEventListener('offline', () => controller.setOnline(false));
-  logoutBtn?.addEventListener('click', () => controller.cerrarSesion());
+  logoutBtn?.addEventListener('click', () => controller.pedirCerrarSesion());
 
   /* Navegación */
   function navigateTo(path) {
@@ -624,6 +656,7 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
     }
     syncUrl();
     doc.title = `${ROUTES[route.name]?.titulo || 'GPago'} · GPago`;
+    syncLogoutDialog(controller, doc);
 
     if (key !== lastRouteKey) {
       lastRouteKey = key;

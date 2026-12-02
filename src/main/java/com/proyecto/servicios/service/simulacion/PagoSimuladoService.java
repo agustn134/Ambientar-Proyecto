@@ -29,14 +29,6 @@ public class PagoSimuladoService {
     private final ObjectMapper mapper;
     private final Validator validator;
     private final TokenCacheCipher storage;
-    /** Los dos productos de prueba originales, con el patrón SIM####### ya documentado para
-     * verificación ficticia de referencia. Se conservan intactos por compatibilidad. */
-    private static final List<Producto> PRODUCTOS_FIJOS = List.of(
-        new Producto(78,219,1,"Oui Móvil","Recarga $40 (simulada)",
-            new BigDecimal("40.00"),new BigDecimal("40.00"),false,null,null),
-        new Producto(9900,990001,4,"Servicio de prueba","Con referencia (simulado)",
-            new BigDecimal("10.00"),new BigDecimal("5000.00"),true,"SIM0000001",
-            "Producto de prueba: usa la referencia SIM0000001 para un resultado válido."));
     public PagoSimuladoService(SimulacionRepository repo,GestoPagoProductoRepository catalogo,ProveedorSimulado proveedor,
             ObjectMapper mapper,Validator validator,@Value("${simulacion.storage-key-base64}") String key) {
         this.repo=repo;this.catalogo=catalogo;this.proveedor=proveedor;this.mapper=mapper;this.validator=validator;
@@ -45,33 +37,34 @@ public class PagoSimuladoService {
         catch(Exception ex){throw new IllegalStateException("Configura SIMULACION_STORAGE_KEY_BASE64 con 32 bytes Base64.");}
         storage=new TokenCacheCipher(key);
     }
-    /** Catálogo comprable en la simulación: los dos productos de prueba fijos más todos los
-     * productos reales activos sincronizados en gestopago_productos (mismo catálogo que ve la
-     * app principal). Las reglas de monto/referencia son locales y ficticias; no confirman el
-     * contrato externo real de cada servicio. */
+    /** Reglas locales de demostración; el catálogo procede exclusivamente de la BD. */
     public List<Producto> productos(){
-        var fijosIds = PRODUCTOS_FIJOS.stream().map(Producto::idProducto).collect(java.util.stream.Collectors.toSet());
-        var reales = catalogo.findByActivoTrue().stream()
-                .filter(p -> p.getIdProducto()!=null && p.getIdServicio()!=null && !fijosIds.contains(p.getIdProducto()))
-                .map(PagoSimuladoService::desdeCatalogo)
-                .toList();
-        return java.util.stream.Stream.concat(PRODUCTOS_FIJOS.stream(), reales.stream()).toList();
+        return catalogo.findByActivoTrue().stream()
+            .filter(p -> p.getIdProducto()!=null && p.getIdServicio()!=null)
+            .sorted(Comparator.comparing(GestoPagoProducto::getIdProducto))
+            .map(PagoSimuladoService::desdeCatalogo).toList();
     }
     private static Producto desdeCatalogo(GestoPagoProducto p) {
-        int tipoFront = parseIntSeguro(p.getTipoFront());
-        boolean requiereReferencia = p.getTipoReferencia()!=null && !p.getTipoReferencia().isBlank();
-        BigDecimal precio = p.getPrecio();
-        boolean montoFijo = precio!=null && precio.signum()>0;
-        BigDecimal minimo = montoFijo ? precio : new BigDecimal("1.00");
-        BigDecimal maximo = montoFijo ? precio : new BigDecimal("5000.00");
-        return new Producto(p.getIdServicio(),p.getIdProducto(),tipoFront,
-                vacio(p.getServicio()),vacio(p.getProducto()),minimo,maximo,requiereReferencia,null,p.getLegend());
+        boolean telefono = Objects.equals(p.getIdCatTipoServicio(),13)
+            || (vacio(p.getServicio())+" "+vacio(p.getProducto())).toLowerCase(Locale.ROOT).matches(".*(recarga|móvil|movil|tiempo aire).*" );
+        BigDecimal precio=p.getPrecio();
+        boolean fijo=precio!=null && precio.signum()>0;
+        BigDecimal minimo=fijo?precio:new BigDecimal("1.00");
+        BigDecimal maximo=fijo?precio:new BigDecimal("10000.00");
+        var reglas=new com.proyecto.servicios.model.gestopago.ProductoResponse.ReglasCompra(
+            true,telefono?"TELEFONO":"REFERENCIA",!telefono,1,100,minimo,maximo,fijo?precio:null);
+        return new Producto(p.getIdServicio(),p.getIdProducto(),parseIntSeguro(p.getTipoFront()),
+            vacio(p.getServicio()),vacio(p.getProducto()),minimo,maximo,!telefono,null,p.getLegend(),
+            p.getIdCatTipoServicio(),p.getTipoReferencia(),reglas);
     }
     private static String vacio(String v){return v==null?"":v;}
     private static int parseIntSeguro(String v){try{return v==null?0:Integer.parseInt(v.trim());}catch(Exception ex){return 0;}}
     public Saldo saldo(long usuario,long cuenta){return repo.saldo(usuario,cuenta);}
     public Saldo fondear(long usuario,long cuenta,Fondeo request){
         validarBean(request);return repo.fondear(usuario,cuenta,request.monto());
+    }
+    public Abono fondearComoEjecutivo(long ejecutivo,long cuenta,Fondeo request){
+        validarBean(request);return repo.fondearComoEjecutivo(ejecutivo,cuenta,request.monto());
     }
     public Pago crear(long usuario,String key,Solicitud request){
         validarBean(request);
@@ -81,31 +74,16 @@ public class PagoSimuladoService {
                 .findFirst().orElseThrow(()->new SimulacionException(422,"PRODUCTO_SIMULADO_NO_HABILITADO"));
         if(p.montoPago().compareTo(producto.minimo())<0 || p.montoPago().compareTo(producto.maximo())>0)
             throw new SimulacionException(422,"MONTO_NO_PERMITIDO");
-        if(p.telefono()==null || !p.telefono().matches("[0-9]{10}"))throw new SimulacionException(422,"TELEFONO_INVALIDO");
-        boolean esProductoDePrueba = producto.referenciaDePrueba()!=null;
-        if(producto.requiereReferencia()){
-            if(p.referencia()==null || p.referencia().isBlank())throw new SimulacionException(422,"REFERENCIA_INVALIDA");
-            // Los productos reales del catálogo no tienen un verificador ficticio propio: solo se
-            // exige un formato razonable, sin afirmar que se validó contra el proveedor real.
-            if(!esProductoDePrueba && !p.referencia().matches("[A-Za-z0-9-]{4,20}"))
-                throw new SimulacionException(422,"REFERENCIA_INVALIDA");
-        }else if(p.referencia()!=null && !p.referencia().isEmpty())throw new SimulacionException(422,"REFERENCIA_NO_PERMITIDA");
+        validarDestino(producto,p);
         var json=mapper.createObjectNode().put("cuentaId",request.cuentaId()).put("idServicio",p.idServicio())
                 .put("idProducto",p.idProducto()).put("montoPago",p.montoPago().setScale(2))
                 .put("telefono",p.telefono()).put("referencia",p.referencia()==null?"":p.referencia())
-                .put("servicio",producto.servicio()).put("producto",producto.producto())
-                .put("legend",producto.legend()==null?"":producto.legend())
                 .put("escenario",request.escenario().name());
         String huella=huella(json.toString());
         var anterior=repo.porClave(usuario,request.cuentaId(),key,huella);
         if(anterior!=null)return anterior;
-        if(producto.requiereReferencia() && esProductoDePrueba){
-            var resultado=proveedor.verificarReferencia(json.toString());
-            if(resultado==com.proyecto.servicios.integration.gestopago.GestoPagoReferenceVerifier.Resultado.INDETERMINADA)
-                throw new SimulacionException(503,"REFERENCIA_NO_CONCLUYENTE");
-            if(resultado!=com.proyecto.servicios.integration.gestopago.GestoPagoReferenceVerifier.Resultado.VALIDA)
-                throw new SimulacionException(422,"REFERENCIA_INVALIDA");
-        }
+        json.put("servicio",producto.servicio()).put("producto",producto.producto())
+            .put("legend",producto.legend()==null?"":producto.legend());
         UUID id=UUID.randomUUID();
         String upc=new java.math.BigInteger(id.toString().replace("-",""),16).mod(java.math.BigInteger.TEN.pow(15)).toString();
         upc="0".repeat(15-upc.length())+upc;
@@ -116,6 +94,24 @@ public class PagoSimuladoService {
             var pago=repo.porClave(usuario,request.cuentaId(),key,huella);
             if(pago!=null)return pago;throw new SimulacionException(409,"COLISION_IDENTIFICADOR");
         }
+    }
+    private void validarDestino(Producto producto,com.proyecto.servicios.model.gestopago.pago.CrearPagoRequest p) {
+        if(producto.reglasCompra().destino().equals("TELEFONO")) {
+            if(p.telefono()==null || !p.telefono().matches("[0-9]{10}"))throw new SimulacionException(422,"TELEFONO_INVALIDO");
+            if(p.referencia()!=null && !p.referencia().isBlank())throw new SimulacionException(422,"REFERENCIA_NO_PERMITIDA");
+        } else {
+            if(p.referencia()==null || !p.referencia().matches("[A-Za-z0-9-]{1,100}"))throw new SimulacionException(422,"REFERENCIA_INVALIDA");
+            if(p.telefono()!=null && !p.telefono().isBlank())throw new SimulacionException(422,"TELEFONO_NO_PERMITIDO");
+        }
+    }
+    public Map<String,Object> validar(com.proyecto.servicios.model.gestopago.pago.CrearPagoRequest p) {
+        validarBean(p);
+        var producto=productos().stream().filter(c->c.idProducto()==p.idProducto() && c.idServicio()==p.idServicio())
+            .findFirst().orElseThrow(()->new SimulacionException(422,"PRODUCTO_SIMULADO_NO_HABILITADO"));
+        if(p.montoPago().compareTo(producto.minimo())<0 || p.montoPago().compareTo(producto.maximo())>0)
+            throw new SimulacionException(422,"MONTO_NO_PERMITIDO");
+        validarDestino(producto,p);
+        return Map.of("contratoLocalValido",true,"simulado",true,"validacionDefinitivaAlConfirmar",true);
     }
     public Pago consultar(long usuario,UUID id){return repo.consultar(usuario,id);}
     public Pago procesar(long usuario,UUID id){
@@ -156,6 +152,7 @@ public class PagoSimuladoService {
             String ref=json.path("referencia").asText("");if(ref.isBlank())ref=json.path("telefono").asText("");
             out.put("referenciaEnmascarada",ref.length()>4 ? "****"+ref.substring(ref.length()-4) : "****");
             out.put("leyenda","Operación simulada — no acredita un pago real");
+            out.put("estadoCorreo",repo.estadoCorreo(id));
             return out;
         } catch(Exception ex){throw new SimulacionException(500,"DETALLE_NO_DISPONIBLE");}
     }
