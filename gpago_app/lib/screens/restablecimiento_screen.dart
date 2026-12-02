@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../validation/captura_filtros.dart';
 import '../services/gpago_api_client.dart';
 import '../validation/registro_validators.dart';
 
@@ -76,6 +77,7 @@ class _RestablecimientoScreenState extends State<RestablecimientoScreen> {
                 TextFormField(
                   controller: correo,
                   enabled: !busy,
+                  inputFormatters: const [GpagoFiltros.correo],
                   maxLength: 100,
                   keyboardType: TextInputType.emailAddress,
                   decoration: const InputDecoration(
@@ -101,6 +103,7 @@ class _RestablecimientoScreenState extends State<RestablecimientoScreen> {
                 TextFormField(
                   controller: token,
                   enabled: !busy,
+                  inputFormatters: const [GpagoFiltros.codigoRecuperacion],
                   maxLength: 128,
                   autocorrect: false,
                   enableSuggestions: false,
@@ -116,6 +119,7 @@ class _RestablecimientoScreenState extends State<RestablecimientoScreen> {
                 TextFormField(
                   controller: password,
                   enabled: !busy,
+                  inputFormatters: const [GpagoFiltros.password],
                   obscureText: true,
                   autocorrect: false,
                   enableSuggestions: false,
@@ -127,6 +131,7 @@ class _RestablecimientoScreenState extends State<RestablecimientoScreen> {
                 TextFormField(
                   controller: confirmacion,
                   enabled: !busy,
+                  inputFormatters: const [GpagoFiltros.password],
                   obscureText: true,
                   autocorrect: false,
                   enableSuggestions: false,

@@ -6,7 +6,8 @@ import '../theme/gpago_theme.dart';
 ///
 /// Todos usan [GpagoTokens]; no contienen datos de negocio.
 
-/// Marca GPago: cuadro redondeado azul con una "G" y una moneda de acento.
+/// Marca GPago: "G" cuadrada en blanco sobre una tarjeta azul. Se dibuja con
+/// [CustomPainter] para no depender de assets ni de paquetes SVG.
 class GpagoBrandMark extends StatelessWidget {
   const GpagoBrandMark({super.key, this.size = 56});
 
@@ -18,49 +19,53 @@ class GpagoBrandMark extends StatelessWidget {
       child: SizedBox(
         width: size,
         height: size,
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Container(
-              width: size,
-              height: size,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(size * 0.3),
-                gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [GpagoTokens.primary, GpagoTokens.primaryDeep],
-                ),
-              ),
-              child: Text(
-                'G',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: size * 0.55,
-                  fontWeight: FontWeight.w800,
-                  height: 1,
-                ),
-              ),
-            ),
-            Positioned(
-              right: -size * 0.04,
-              bottom: -size * 0.04,
-              child: Container(
-                width: size * 0.3,
-                height: size * 0.3,
-                decoration: BoxDecoration(
-                  color: GpagoTokens.accent,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: GpagoTokens.canvas, width: 2),
-                ),
-              ),
-            ),
-          ],
-        ),
+        child: CustomPaint(painter: _GpagoLogoPainter()),
       ),
     );
   }
+}
+
+class _GpagoLogoPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final k = size.width / 64;
+    final tarjeta = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      Radius.circular(16 * k),
+    );
+    canvas.drawRRect(
+      tarjeta,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [GpagoTokens.primary, GpagoTokens.primaryDeep],
+        ).createShader(Offset.zero & size),
+    );
+    final radio = Radius.circular(13 * k);
+    final g = Path()
+      ..moveTo(47 * k, 17 * k)
+      ..lineTo(27 * k, 17 * k)
+      ..arcToPoint(Offset(14 * k, 30 * k), radius: radio, clockwise: false)
+      ..lineTo(14 * k, 34 * k)
+      ..arcToPoint(Offset(27 * k, 47 * k), radius: radio, clockwise: false)
+      ..lineTo(35 * k, 47 * k)
+      ..arcToPoint(Offset(48 * k, 34 * k), radius: radio, clockwise: false)
+      ..lineTo(48 * k, 32 * k)
+      ..lineTo(34 * k, 32 * k);
+    canvas.drawPath(
+      g,
+      Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 6.5 * k
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 /// Cuadro redondeado con un icono (categorías, acciones, filas de ajustes).
@@ -650,42 +655,57 @@ class GpagoPaginationBar extends StatelessWidget {
       child: Card(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Wrap(
-            spacing: 6,
-            runSpacing: 8,
-            alignment: WrapAlignment.center,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              OutlinedButton.icon(
-                key: prevButtonKey,
-                onPressed: (!isLoading && currentSafe > 0)
-                    ? () => onPageSelected(currentSafe - 1)
-                    : null,
-                icon: const Icon(Icons.chevron_left_rounded),
-                label: const Text('Anterior'),
+              Wrap(
+                spacing: 6,
+                runSpacing: 8,
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  for (final item in items)
+                    if (item == null)
+                      const ExcludeSemantics(
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 6),
+                          child: Text('…', style: GpagoTokens.helpStyle),
+                        ),
+                      )
+                    else
+                      _PageNumberButton(
+                        pageIndex: item,
+                        isCurrent: item == currentSafe,
+                        disabled: isLoading,
+                        onTap: () => onPageSelected(item),
+                      ),
+                ],
               ),
-              for (final item in items)
-                if (item == null)
-                  const ExcludeSemantics(
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 6),
-                      child: Text('…', style: GpagoTokens.helpStyle),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: prevButtonKey,
+                      onPressed: (!isLoading && currentSafe > 0)
+                          ? () => onPageSelected(currentSafe - 1)
+                          : null,
+                      icon: const Icon(Icons.chevron_left_rounded),
+                      label: const Text('Anterior'),
                     ),
-                  )
-                else
-                  _PageNumberButton(
-                    pageIndex: item,
-                    isCurrent: item == currentSafe,
-                    disabled: isLoading,
-                    onTap: () => onPageSelected(item),
                   ),
-              OutlinedButton.icon(
-                key: nextButtonKey,
-                onPressed: (!isLoading && currentSafe + 1 < totalSafe)
-                    ? () => onPageSelected(currentSafe + 1)
-                    : null,
-                icon: const Icon(Icons.chevron_right_rounded),
-                label: const Text('Siguiente'),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      key: nextButtonKey,
+                      onPressed: (!isLoading && currentSafe + 1 < totalSafe)
+                          ? () => onPageSelected(currentSafe + 1)
+                          : null,
+                      icon: const Icon(Icons.chevron_right_rounded),
+                      label: const Text('Siguiente'),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -740,6 +760,217 @@ class _PageNumberButton extends StatelessWidget {
               ),
               child: Text(label),
             ),
+    );
+  }
+}
+
+/// Opción de [GpagoTileGrid].
+class GpagoTileData {
+  const GpagoTileData({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+    this.selected = false,
+    this.tileKey,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback? onTap;
+  final bool selected;
+  final Key? tileKey;
+}
+
+/// Cuadrícula de 2 columnas con mosaicos compactos (acceso rápido). Entran
+/// con un desvanecido escalonado y responden al toque con un ligero zoom.
+class GpagoTileGrid extends StatefulWidget {
+  const GpagoTileGrid({super.key, required this.tiles, this.gridKey});
+
+  final List<GpagoTileData> tiles;
+  final Key? gridKey;
+
+  @override
+  State<GpagoTileGrid> createState() => _GpagoTileGridState();
+}
+
+class _GpagoTileGridState extends State<GpagoTileGrid>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _entrada = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 520),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _entrada.forward();
+  }
+
+  @override
+  void dispose() {
+    _entrada.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) _entrada.value = 1;
+    final n = widget.tiles.length;
+    return LayoutBuilder(
+      key: widget.gridKey,
+      builder: (context, constraints) {
+        const gap = 12.0;
+        final ancho = (constraints.maxWidth - gap) / 2;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (var i = 0; i < n; i++)
+              SizedBox(
+                width: ancho,
+                child: _Entrada(
+                  animation: _entrada,
+                  inicio: n <= 1 ? 0 : (i / n) * 0.5,
+                  child: _Mosaico(data: widget.tiles[i]),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _Entrada extends StatelessWidget {
+  const _Entrada({
+    required this.animation,
+    required this.inicio,
+    required this.child,
+  });
+
+  final Animation<double> animation;
+  final double inicio;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final curva = CurvedAnimation(
+      parent: animation,
+      curve: Interval(inicio, (inicio + 0.5).clamp(0.0, 1.0),
+          curve: Curves.easeOutCubic),
+    );
+    return FadeTransition(
+      opacity: curva,
+      child: SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(0, 0.25),
+          end: Offset.zero,
+        ).animate(curva),
+        child: child,
+      ),
+    );
+  }
+}
+
+class _Mosaico extends StatefulWidget {
+  const _Mosaico({required this.data});
+
+  final GpagoTileData data;
+
+  @override
+  State<_Mosaico> createState() => _MosaicoState();
+}
+
+class _MosaicoState extends State<_Mosaico> {
+  bool _presionado = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = widget.data;
+    final activo = d.onTap != null;
+    final fondo = d.selected ? GpagoTokens.primary : GpagoTokens.surface;
+    final texto = d.selected ? Colors.white : GpagoTokens.ink;
+    final icono = d.selected ? Colors.white : GpagoTokens.primary;
+    final burbuja = d.selected
+        ? Colors.white.withValues(alpha: 0.18)
+        : GpagoTokens.primarySoft;
+    return Semantics(
+      button: true,
+      selected: d.selected,
+      enabled: activo,
+      label: d.label,
+      excludeSemantics: true,
+      child: AnimatedScale(
+        scale: _presionado ? 0.96 : 1,
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+          decoration: BoxDecoration(
+            color: fondo,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: d.selected ? GpagoTokens.primary : GpagoTokens.hairline,
+            ),
+            boxShadow: d.selected
+                ? const [
+                    BoxShadow(
+                      color: Color(0x33005BE2),
+                      blurRadius: 14,
+                      offset: Offset(0, 6),
+                    ),
+                  ]
+                : const [],
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              key: d.tileKey,
+              borderRadius: BorderRadius.circular(18),
+              onTap: d.onTap,
+              onHighlightChanged: (v) => setState(() => _presionado = v),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 60),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  child: Row(
+                    children: [
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 260),
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: burbuja,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(d.icon, size: 20, color: icono),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: AnimatedDefaultTextStyle(
+                          duration: const Duration(milliseconds: 260),
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                            color: activo ? texto : GpagoTokens.muted,
+                          ),
+                          child: Text(
+                            d.label,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../validation/captura_filtros.dart';
 import '../controllers/catalog_controller.dart';
 import '../models/catalog_categories.dart';
 import '../models/catalog_models.dart';
@@ -37,10 +38,26 @@ class CatalogView extends StatefulWidget {
 }
 
 class _CatalogViewState extends State<CatalogView> {
+  static const int _porPagina = 8;
   final _searchController = TextEditingController();
+  final _scroll = ScrollController();
+  int _pagina = 0;
+  String _firmaFiltro = '';
+
+  void _irAPagina(int p) {
+    setState(() => _pagina = p);
+    if (_scroll.hasClients) {
+      _scroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
 
   @override
   void dispose() {
+    _scroll.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -78,6 +95,21 @@ class _CatalogViewState extends State<CatalogView> {
         final ctrl = widget.controller;
         final categorias = ctrl.categorias;
         final filtrados = ctrl.productosFiltrados;
+        final firma =
+            '${ctrl.searchQuery}|${ctrl.selectedCategoryId}|'
+            '${ctrl.filterAllCategories}|${filtrados.length}';
+        if (firma != _firmaFiltro) {
+          _firmaFiltro = firma;
+          _pagina = 0;
+        }
+        final totalPaginas = (filtrados.length / _porPagina).ceil();
+        if (totalPaginas > 0 && _pagina >= totalPaginas) {
+          _pagina = totalPaginas - 1;
+        }
+        final visibles = filtrados
+            .skip(_pagina * _porPagina)
+            .take(_porPagina)
+            .toList();
         final cargandoInicial = ctrl.isLoading && !ctrl.hasLoadedOnce;
         final hayLista =
             !cargandoInicial &&
@@ -94,6 +126,7 @@ class _CatalogViewState extends State<CatalogView> {
               child: RefreshIndicator(
                 onRefresh: widget.onRefresh,
                 child: CustomScrollView(
+                  controller: _scroll,
                   physics: const AlwaysScrollableScrollPhysics(),
                   slivers: [
                     SliverPadding(
@@ -110,6 +143,7 @@ class _CatalogViewState extends State<CatalogView> {
                             key: const Key('catalog_search_field'),
                             controller: _searchController,
                             onChanged: ctrl.actualizarBusqueda,
+                            inputFormatters: const [GpagoFiltros.busqueda],
                             textInputAction: TextInputAction.search,
                             decoration: InputDecoration(
                               labelText: 'Buscar servicio o producto',
@@ -203,14 +237,33 @@ class _CatalogViewState extends State<CatalogView> {
                       SliverPadding(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
                         sliver: SliverList.separated(
-                          itemCount: filtrados.length,
+                          itemCount: visibles.length,
                           separatorBuilder: (_, _) => const SizedBox(height: 8),
                           itemBuilder: (context, i) => GpagoFadeSlide(
+                            key: ValueKey('catalogo_${_pagina}_$i'),
                             index: i < 8 ? i : 0,
-                            child: _ProductRow(
-                              producto: filtrados[i],
-                              onInspect: () => _openDetail(context, filtrados[i]),
+                            child: GpagoPressable(
+                              child: _ProductRow(
+                                producto: visibles[i],
+                                onInspect: () =>
+                                    _openDetail(context, visibles[i]),
+                              ),
                             ),
+                          ),
+                        ),
+                      ),
+                    if (hayLista && totalPaginas > 1)
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                        sliver: SliverToBoxAdapter(
+                          child: GpagoPaginationBar(
+                            key: const Key('catalog_pagination_bar'),
+                            currentPage: _pagina,
+                            totalPages: totalPaginas,
+                            semanticsLabel: 'Paginación del catálogo',
+                            prevButtonKey: const Key('catalog_prev_page_button'),
+                            nextButtonKey: const Key('catalog_next_page_button'),
+                            onPageSelected: _irAPagina,
                           ),
                         ),
                       ),

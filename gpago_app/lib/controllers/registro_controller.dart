@@ -6,6 +6,7 @@ import '../validation/identificadores_sugeridos.dart';
 
 import '../models/auth_models.dart';
 import '../models/gpago_error_info.dart';
+import '../models/registro_ingresos.dart';
 import '../models/registro_models.dart';
 import '../services/gpago_api_client.dart';
 import '../validation/registro_validators.dart';
@@ -68,6 +69,11 @@ class RegistroController extends ChangeNotifier {
       for (final campo in RegistroCampo.values) {
         _valores[campo] = datos[campo.name]?.toString() ?? '';
       }
+      // El rango es solo de referencia: se deduce de la ocupación y el ingreso.
+      final monto = double.tryParse(_valores[RegistroCampo.ingresoMensual] ?? '');
+      _valores[RegistroCampo.rangoIngreso] = monto == null
+          ? ''
+          : (rangoParaMonto(_valores[RegistroCampo.ocupacion], monto)?.id ?? '');
     }
   }
 
@@ -125,6 +131,18 @@ class RegistroController extends ChangeNotifier {
   bool get hayCambios => !_exitoso && _valores.values.any((v) => v.isNotEmpty);
 
   String valor(RegistroCampo campo) => _valores[campo] ?? '';
+
+  /// Ocupaciones del catálogo del servidor; si no responde, las de respaldo.
+  /// Si la ocupación guardada no está en la lista, se conserva como opción.
+  List<String> get opcionesOcupacion {
+    final api = catalogo(CatalogoRegistro.ocupaciones).items;
+    final base = api.isNotEmpty
+        ? api.map((o) => o.descripcion).toList()
+        : List<String>.of(ocupacionesRespaldo);
+    final actual = valor(RegistroCampo.ocupacion).trim();
+    if (actual.isNotEmpty && !base.contains(actual)) base.add(actual);
+    return base;
+  }
   String? error(RegistroCampo campo) => _errores[campo];
   EstadoCatalogo<OpcionCatalogoDto> catalogo(CatalogoRegistro c) =>
       _catalogos[c]!;
@@ -216,6 +234,18 @@ class RegistroController extends ChangeNotifier {
       _correoVerificado = '';
       _correoDisponible = null;
       _secuenciaCorreo++;
+    }
+    if (campo == RegistroCampo.ocupacion) {
+      // El tabulador depende de la ocupación: se vuelve a elegir el rango.
+      _valores[RegistroCampo.rangoIngreso] = '';
+      _errores.remove(RegistroCampo.rangoIngreso);
+      if (valor(RegistroCampo.ingresoMensual).isNotEmpty) {
+        _aplicarValidacion(RegistroCampo.ingresoMensual);
+      }
+    }
+    if (campo == RegistroCampo.rangoIngreso &&
+        valor(RegistroCampo.ingresoMensual).isNotEmpty) {
+      _aplicarValidacion(RegistroCampo.ingresoMensual);
     }
     _errorGeneral = null;
     if (campo == RegistroCampo.password) {
@@ -397,8 +427,18 @@ class RegistroController extends ChangeNotifier {
       RegistroCampo.numeroExterior => RegistroValidators.numeroExterior(v),
       RegistroCampo.numeroInterior => RegistroValidators.numeroInterior(v),
       RegistroCampo.ocupacion => RegistroValidators.ocupacion(v),
+      RegistroCampo.rangoIngreso => RegistroValidators.rangoIngreso(
+        valor(RegistroCampo.ocupacion),
+        v,
+      ),
       RegistroCampo.empresa => RegistroValidators.empresa(v),
-      RegistroCampo.ingresoMensual => RegistroValidators.ingresoMensual(v),
+      RegistroCampo.ingresoMensual => RegistroValidators.ingresoMensual(
+        v,
+        rango: rangoPorId(
+          valor(RegistroCampo.ocupacion),
+          valor(RegistroCampo.rangoIngreso),
+        ),
+      ),
       RegistroCampo.password => RegistroValidators.password(v),
       RegistroCampo.confirmacionPassword =>
         RegistroValidators.confirmacionPassword(
