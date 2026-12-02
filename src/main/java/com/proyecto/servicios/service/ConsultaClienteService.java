@@ -24,6 +24,8 @@ public class ConsultaClienteService {
     private final ClienteRepository clientes;
     private final CuentaRepository cuentas;
     private final UsuarioSesionService sesiones;
+    /** Solo existe en el perfil simulacion: ahí el saldo visible es el ficticio, no cuentas.saldo. */
+    private final org.springframework.beans.factory.ObjectProvider<com.proyecto.servicios.repositorys.simulacion.SimulacionRepository> simulacion;
     private final com.proyecto.servicios.service.gestion.PermisoAdministrativoService permisos;
 
     public Pagina<ResumenCliente> listar(FiltroClientes filtro,long usuarioId) {
@@ -138,5 +140,9 @@ public class ConsultaClienteService {
             l==null?null:new Laboral(l.getOcupacion(),l.getEmpresa(),l.getIngresoMensual()),cuentas.findAllByClienteIdOrderByIdAsc(c.getId()).stream().map(this::cuenta).toList());
     }
 
-    private ConsultasResponse.Cuenta cuenta(Cuenta c) { return new ConsultasResponse.Cuenta(c.getId(),c.getNumeroCuenta(),c.getCliente().getId(),c.getSaldo(),c.getEstatus(),c.getFechaCreacion(),c.isSaldoDemostracion()); }
+    private ConsultasResponse.Cuenta cuenta(Cuenta c) {
+        var sim=simulacion.getIfAvailable();
+        var saldo=sim==null?c.getSaldo():sim.saldoDisponible(c.getId());
+        return new ConsultasResponse.Cuenta(c.getId(),c.getNumeroCuenta(),c.getCliente().getId(),saldo,c.getEstatus(),c.getFechaCreacion(),c.isSaldoDemostracion());
+    }
 }

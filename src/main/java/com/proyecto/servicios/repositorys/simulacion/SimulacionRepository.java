@@ -51,6 +51,12 @@ public class SimulacionRepository {
             return new Saldo(cuenta,contable,reserva,contable.subtract(reserva),true);
         },cuenta);
     }
+    /** Saldo ficticio disponible (contabilizado - reservado) para mostrarlo en consultas; 0 si la cuenta nunca se fondeó. */
+    public BigDecimal saldoDisponible(long cuenta) {
+        var filas = sql.query("SELECT contabilizado - reservado FROM simulacion_saldos WHERE cuenta_id=?",
+                (r,n)->r.getBigDecimal(1),cuenta);
+        return filas.isEmpty() ? BigDecimal.ZERO.setScale(2) : filas.get(0);
+    }
     public Saldo saldo(long usuario,long cuenta) {
         return tx.execute(s->{cuenta(usuario,cuenta,false);crearSaldo(cuenta);return saldoBloqueado(cuenta);});
     }
