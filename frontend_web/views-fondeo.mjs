@@ -172,10 +172,10 @@ export function viewFondeo({ controller, doc }) {
     : stepConstancia({ controller });
 
   appEl.innerHTML = `
-    <section class="gestion-shell stack-md">
+    <section class="gestion-shell stack-lg">
       <h1 tabindex="-1">Fondeo de demostración</h1>
       <div class="gestion-grid">
-        <aside class="gestion-lateral stack-sm" aria-label="Filtros">${acordeonFiltros(controller)}</aside>
+        <aside class="gestion-lateral stack-md" aria-label="Filtros">${acordeonFiltros(controller)}</aside>
         <div class="gestion-principal">${body}</div>
       </div>
     </section>

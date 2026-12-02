@@ -130,12 +130,16 @@ function tablaUsuarios(controller) {
         <td data-label="Permisos">${permisosResumen(u)}</td>
         <td data-label="Acciones">
           <div class="gestion-acciones">
-            ${u.clienteId != null ? `<button type="button" class="btn btn-secondary btn-sm" data-act="cliente" data-uid="${u.usuarioId}" data-cid="${u.clienteId}" aria-label="Ver cliente de ${nombre}">Ver</button>` : ''}
-            <button type="button" class="btn btn-secondary btn-sm" data-act="permisos" data-uid="${u.usuarioId}" aria-label="Editar rol y permisos de ${nombre}">Editar</button>
-            <button type="button" class="btn btn-secondary btn-sm" data-act="reset" data-uid="${u.usuarioId}" ${!p?.permisoRestablecimiento || ocupado ? 'disabled' : ''} aria-label="Restablecer contraseña de ${nombre}">Restablecer</button>
-            ${u.activo
-              ? `<button type="button" class="btn btn-secondary btn-sm" data-act="baja" data-cid="${u.clienteId}" data-uid="${u.usuarioId}" ${puedeEstado ? '' : 'disabled'} aria-label="Desactivar a ${nombre}">Desactivar</button>`
-              : `<button type="button" class="btn btn-primary btn-sm" data-act="alta" data-cid="${u.clienteId}" data-uid="${u.usuarioId}" ${puedeEstado ? '' : 'disabled'} aria-label="Reactivar a ${nombre}">Reactivar</button>`}
+            <div class="gestion-acciones-fila">
+              ${u.clienteId != null ? `<button type="button" class="btn btn-secondary btn-sm" data-act="cliente" data-uid="${u.usuarioId}" data-cid="${u.clienteId}" aria-label="Ver cliente de ${nombre}">Ver</button>` : ''}
+              <button type="button" class="btn btn-secondary btn-sm" data-act="permisos" data-uid="${u.usuarioId}" aria-label="Editar rol y permisos de ${nombre}">Editar</button>
+            </div>
+            <div class="gestion-acciones-fila">
+              <button type="button" class="btn btn-secondary btn-sm" data-act="reset" data-uid="${u.usuarioId}" ${!p?.permisoRestablecimiento || ocupado ? 'disabled' : ''} aria-label="Restablecer contraseña de ${nombre}">Restablecer</button>
+              ${u.activo
+                ? `<button type="button" class="btn btn-secondary btn-sm" data-act="baja" data-cid="${u.clienteId}" data-uid="${u.usuarioId}" ${puedeEstado ? '' : 'disabled'} aria-label="Desactivar a ${nombre}">Desactivar</button>`
+                : `<button type="button" class="btn btn-primary btn-sm" data-act="alta" data-cid="${u.clienteId}" data-uid="${u.usuarioId}" ${puedeEstado ? '' : 'disabled'} aria-label="Reactivar a ${nombre}">Reactivar</button>`}
+            </div>
           </div>
         </td>
       </tr>`;
@@ -174,7 +178,7 @@ function stepTablero(controller) {
     : '';
   return `
     <div class="gestion-grid">
-      <aside class="gestion-lateral stack-sm" aria-label="Búsquedas">
+      <aside class="gestion-lateral stack-md" aria-label="Búsquedas">
         ${controller.gestion.isLoadingPermisos ? renderLoading('Cargando tus permisos…') : ''}
         ${p ? `<div class="gestion-permisos" role="group" aria-label="Tus permisos administrativos">${permisos}</div>` : ''}
         ${accClientes(controller)}
@@ -310,7 +314,7 @@ export function viewGestion({ controller, doc, state, rerender }) {
     : stepTablero(controller);
 
   appEl.innerHTML = `
-    <section class="${detalle ? 'form-shell' : 'gestion-shell'} stack-md">
+    <section class="${detalle ? 'form-shell' : 'gestion-shell'} stack-lg">
       <h1 tabindex="-1">Gestión</h1>
       ${body}
     </section>

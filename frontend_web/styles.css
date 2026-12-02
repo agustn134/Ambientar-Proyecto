@@ -2271,38 +2271,84 @@ body:has(.landing-cinema) .landing-section-nav { display: flex; gap: clamp(12px,
 
 /* ---------- Gestión: tablero (búsquedas a la izquierda, usuarios a la derecha) ---------- */
 .btn-sm { min-height: 36px; padding: 6px 14px; font-size: 0.875rem; }
-.gestion-shell { width: 100%; }
-.gestion-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-lg); align-items: start; }
+.gestion-shell { width: 100%; container-type: inline-size; container-name: gestion; }
+.gestion-shell .card { padding: clamp(20px, 3cqi, 24px); }
+.gestion-shell .help-text { color: var(--muted); line-height: 1.5; }
+.gestion-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-xl); align-items: start; }
+.gestion-lateral { display: flex; flex-direction: column; gap: var(--space-lg); min-width: 0; }
+.gestion-lateral > * + * { margin-top: 0; }
 .gestion-principal { order: -1; min-width: 0; }
-.gestion-permisos { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
-.gestion-acc { padding: 0; overflow: hidden; }
+.gestion-permisos { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.gestion-acc.card { padding: 0; overflow: hidden; }
 .gestion-acc > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: var(--space-md); padding: var(--space-md) var(--space-lg); min-height: 56px; }
+.gestion-acc > summary:hover { background: var(--surface-soft); }
 .gestion-acc > summary::-webkit-details-marker { display: none; }
-.gestion-acc > summary::after { content: '+'; margin-left: auto; font-size: 1.5rem; line-height: 1; color: var(--primary); }
+.gestion-acc > summary::after { content: '+'; margin-left: auto; font-size: 1.5rem; line-height: 1; color: var(--primary); flex-shrink: 0; }
 .gestion-acc[open] > summary::after { content: '\2212'; }
-.gestion-acc > summary:focus-visible { outline: 3px solid var(--primary); outline-offset: -3px; }
-.gestion-acc-titulo { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.gestion-acc-cuerpo { padding: 0 var(--space-lg) var(--space-lg); border-top: 1px solid var(--border-soft); padding-top: var(--space-md); }
-.gestion-tabla-cabecera { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-md); }
-.gestion-tabla-cabecera h2 { margin: 0; }
+.gestion-acc > summary:focus-visible { outline: 3px solid var(--primary); outline-offset: -3px; border-radius: var(--radius-card); }
+.gestion-acc-titulo { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; }
+.gestion-acc-cuerpo { padding: var(--space-md) var(--space-lg) var(--space-lg); border-top: 1px solid var(--border-soft); }
+.gestion-tabla-cabecera { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-md) var(--space-lg); }
+.gestion-tabla-cabecera > div:first-child { flex: 1 1 280px; min-width: 0; }
+.gestion-tabla-cabecera h2 { margin: 0 0 var(--space-xs); }
+.gestion-tabla-cabecera .help-text { margin: 0; }
+.gestion-tabla-cabecera .actions-wrap,
+.gestion-tabla-cabecera > .btn { flex-shrink: 0; }
+.gestion-tabla .table-wrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: var(--radius-control); }
 .gestion-table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
-.gestion-table th { text-align: left; font-weight: 600; color: var(--muted); padding: 10px 12px; border-bottom: 1px solid var(--border-soft); white-space: nowrap; }
-.gestion-table td { padding: 12px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; overflow-wrap: anywhere; }
+.gestion-table th { text-align: left; font-weight: 600; color: var(--muted); padding: 12px; border-bottom: 1px solid var(--border-soft); white-space: nowrap; }
+.gestion-table td { padding: 12px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }
+.gestion-table td[data-label="Usuario"],
+.gestion-table td[data-label="Correo"] { min-width: 200px; overflow-wrap: anywhere; }
+.gestion-table td[data-label="Cliente"] { min-width: 180px; }
+.gestion-table td[data-label="Rol"],
+.gestion-table td[data-label="Estado"],
+.gestion-table td[data-label="Estatus"],
+.gestion-table td[data-label="Permisos"],
+.gestion-table td[data-label="Cuenta"],
+.gestion-table td[data-label="Saldo actual"],
+.gestion-table td[data-label="Acción"] { white-space: nowrap; min-width: 104px; }
+.gestion-table td[data-label="Acciones"] { min-width: 210px; }
+.gestion-table .badge { white-space: nowrap; }
 .gestion-table tbody tr:hover { background: var(--surface-soft); }
-.gestion-acciones { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.gestion-acciones { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-sm); }
+.gestion-acciones-fila { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
 
-@media (min-width: 1100px) {
-  .gestion-grid { grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); }
+@container gestion (min-width: 880px) {
+  .gestion-grid { grid-template-columns: clamp(280px, 30cqi, 320px) minmax(0, 1fr); gap: var(--space-xl); }
   .gestion-principal { order: 0; }
   .gestion-lateral { position: sticky; top: var(--space-lg); }
 }
 
-@media (max-width: 759px) {
+@container gestion (max-width: 759px) {
   .gestion-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .gestion-table, .gestion-table tbody, .gestion-table tr, .gestion-table td { display: block; width: 100%; }
-  .gestion-table tr { border: 1px solid var(--border-soft); border-radius: var(--radius-control); padding: var(--space-sm); margin-bottom: var(--space-sm); background: var(--surface); }
-  .gestion-table td { display: flex; justify-content: space-between; align-items: center; gap: var(--space-md); border-bottom: 0; padding: 6px 4px; }
-  .gestion-table td::before { content: attr(data-label); font-weight: 600; color: var(--muted); flex: 0 0 auto; }
-  .gestion-table td[data-label="Acciones"] { display: block; }
-  .gestion-table td[data-label="Acciones"]::before { display: block; margin-bottom: var(--space-xs); }
+  .gestion-table tr { border: 1px solid var(--border-soft); border-radius: var(--radius-control); padding: var(--space-md) var(--space-lg); margin-bottom: var(--space-md); background: var(--surface); }
+  .gestion-table tr:last-child { margin-bottom: 0; }
+  .gestion-table td { display: flex; justify-content: space-between; align-items: center; gap: var(--space-md); border-bottom: 0; padding: 6px 0; min-width: 0 !important; white-space: normal; }
+  .gestion-table td::before { content: attr(data-label); font-weight: 600; color: var(--muted); flex: 0 0 auto; white-space: nowrap; }
+  .gestion-table td[data-label="Usuario"],
+  .gestion-table td[data-label="Correo"] { text-align: right; }
+  .gestion-table td[data-label="Acciones"],
+  .gestion-table td[data-label="Acción"] { display: block; padding-top: var(--space-sm); }
+  .gestion-table td[data-label="Acciones"]::before,
+  .gestion-table td[data-label="Acción"]::before { display: block; margin-bottom: var(--space-sm); }
+  .gestion-acciones .btn-sm,
+  .gestion-table td[data-label="Acción"] .btn-sm { min-height: 44px; padding: 8px 16px; }
+}
+
+/* ---------- Área autenticada: aprovechar el ancho de pantalla ---------- */
+.app-frame[data-auth='true'] { max-width: min(1760px, 100%); }
+.app-frame[data-auth='true'] .app-content { padding-inline: clamp(var(--space-lg), 2vw, var(--space-2xl)); }
+body:has(.app-frame[data-auth='true']) .app-header .container,
+body:has(.app-frame[data-auth='true']) .footer-inner { max-width: min(1760px, 100%); padding-inline: clamp(var(--space-lg), 2vw, var(--space-2xl)); }
+
+/* Tablero: la columna de filtros crece un poco y la tabla recibe el resto */
+@container gestion (min-width: 880px) {
+  .gestion-grid { grid-template-columns: clamp(300px, 26cqi, 380px) minmax(0, 1fr); gap: clamp(var(--space-xl), 2cqi, var(--space-2xl)); }
+}
+/* Con mucho ancho, las acciones de cada fila van en una sola línea */
+@container gestion (min-width: 1250px) {
+  .gestion-acciones { flex-direction: row; flex-wrap: wrap; }
+  .gestion-table td[data-label="Acciones"] { min-width: 320px; }
 }
