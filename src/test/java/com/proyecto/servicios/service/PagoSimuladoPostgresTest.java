@@ -39,7 +39,9 @@ class PagoSimuladoPostgresTest {
         admin=new JdbcTemplate(new DriverManagerDataSource(url,user,password));admin.execute("CREATE SCHEMA "+schema);
         ds=new DriverManagerDataSource(url+(url.contains("?")?"&":"?")+"currentSchema="+schema,user,password);
         Flyway.configure().dataSource(ds).schemas(schema).defaultSchema(schema).load().migrate();
-        sql=new JdbcTemplate(ds);validation=Validation.buildDefaultValidatorFactory();
+        sql=new JdbcTemplate(ds);
+        sql.update("INSERT INTO gestopago_productos(id_producto,id_servicio,producto,precio,activo,fecha_creacion,fecha_actualizacion) VALUES (219,78,'Recarga 40',40,true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),(990001,9900,'Servicio',0,true,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)");
+        validation=Validation.buildDefaultValidatorFactory();
         repo=new SimulacionRepository(ds,new DataSourceTransactionManager(ds));
         provider=new ProveedorSimulado(repo,new ObjectMapper(),AES,IV);
         pagos=servicio(repo,provider);
@@ -51,7 +53,11 @@ class PagoSimuladoPostgresTest {
         cuenta=cuenta(cliente,"00000000000000000001");otraCuenta=cuenta(cliente,"00000000000000000002");ajena=cuenta(otro,"00000000000000000003");
     }
     PagoSimuladoService servicio(SimulacionRepository repository,ProveedorSimulado proveedor){
-        return new PagoSimuladoService(repository,org.mockito.Mockito.mock(com.proyecto.servicios.repositorys.gestopago.GestoPagoProductoRepository.class),proveedor,new ObjectMapper(),validation.getValidator(),storage);
+        var catalogo=org.mockito.Mockito.mock(com.proyecto.servicios.repositorys.gestopago.GestoPagoProductoRepository.class);
+        org.mockito.Mockito.when(catalogo.findByActivoTrue()).thenAnswer(call->sql.query("SELECT * FROM gestopago_productos WHERE activo",(r,n)->
+            com.proyecto.servicios.entity.gestopago.GestoPagoProducto.builder().idServicio(r.getInt("id_servicio")).idProducto(r.getInt("id_producto"))
+                .producto(r.getString("producto")).precio(r.getBigDecimal("precio")).legend(r.getString("legend")).build()));
+        return new PagoSimuladoService(repository,catalogo,proveedor,new ObjectMapper(),validation.getValidator(),storage);
     }
     @BeforeEach void clear(){
         for(var table:List.of("simulacion_correos_ticket","simulacion_proveedor","simulacion_eventos","simulacion_movimientos","simulacion_outbox","simulacion_pagos","simulacion_saldos"))sql.update("DELETE FROM "+table);
@@ -69,7 +75,7 @@ class PagoSimuladoPostgresTest {
     long cuenta(long cliente,String numero){return sql.queryForObject("INSERT INTO cuentas(cliente_id,numero_cuenta,saldo) VALUES (?,?,1000) RETURNING id",Long.class,cliente,numero);}
     void fondear(String monto){pagos.fondear(usuario,cuenta,new Fondeo(new BigDecimal(monto)));}
     Solicitud recarga(Escenario escenario){return new Solicitud(cuenta,new CrearPagoRequest(78,219,new BigDecimal("40.00"),"5512345678",null),escenario);}
-    Solicitud referencia(Escenario escenario,String ref){return new Solicitud(cuenta,new CrearPagoRequest(9900,990001,new BigDecimal("150.00"),"5512345678",ref),escenario);}
+    Solicitud referencia(Escenario escenario,String ref){return new Solicitud(cuenta,new CrearPagoRequest(9900,990001,new BigDecimal("150.00"),null,ref),escenario);}
     void saldo(String contable,String reserva){var s=pagos.saldo(usuario,cuenta);assertEquals(0,s.contabilizado().compareTo(new BigDecimal(contable)));assertEquals(0,s.reservado().compareTo(new BigDecimal(reserva)));}
     void codigo(String code,org.junit.jupiter.api.function.Executable executable){assertEquals(code,assertThrows(SimulacionException.class,executable).getCodigo());}
     @Test void referenciaCifradaReservaYCapturaSinAlterarSaldoOriginal(){
@@ -78,6 +84,15 @@ class PagoSimuladoPostgresTest {
         String guardado=sql.queryForObject("SELECT payload_cifrado FROM simulacion_pagos WHERE id=?",String.class,pago.id());
         assertTrue(guardado.startsWith("v1."));assertFalse(guardado.contains("5512345678"));assertFalse(guardado.contains("SIM0000001"));
         assertEquals(Estado.CAPTURED,pagos.procesar(usuario,pago.id()).estado());saldo("50","0");
+        pagos.procesar(usuario,pago.id());
+        assertEquals(1,sql.queryForObject("SELECT count(*) FROM simulacion_correos_ticket WHERE pago_id=?",Integer.class,pago.id()));
+        assertEquals("PENDIENTE",pagos.detalle(usuario,pago.id()).get("estadoCorreo"));
+        assertEquals(pago.id(),pagos.recuperar(usuario,"referencia-01").get("id"));
+        assertEquals(1,((java.util.List<?>)pagos.historial(usuario,0,10,"CAPTURED",null,null).get("contenido")).size());
+        var tickets=new com.proyecto.servicios.repositorys.simulacion.SimulacionCorreoTicketRepository(ds,new ObjectMapper(),storage);
+        assertTrue(tickets.leer(pago.id()).referencia().endsWith("0001"));
+        assertFalse(tickets.leer(pago.id()).referencia().contains("SIM"));
+        assertNotNull(tickets.leer(pago.id()).upc());
         assertEquals(new BigDecimal("1000.00"),sql.queryForObject("SELECT saldo FROM cuentas WHERE id=?",BigDecimal.class,cuenta));
         assertEquals(1,sql.queryForObject("SELECT count(*) FROM simulacion_movimientos WHERE tipo='CAPTURA'",Integer.class));
     }
@@ -101,11 +116,11 @@ class PagoSimuladoPostgresTest {
         assertEquals(Estado.FAILED,pagos.conciliar(usuario,p.id()).estado());saldo("100","0");
     }
     @Test void referenciaInvalidaNoReservaNiEncola(){
-        fondear("200");codigo("REFERENCIA_INVALIDA",()->pagos.crear(usuario,"ref-invalida",referencia(Escenario.EXITO,"SIM0000000")));
+        fondear("200");codigo("REFERENCIA_INVALIDA",()->pagos.crear(usuario,"ref-invalida",referencia(Escenario.EXITO,"<xml>")));
         saldo("200","0");assertEquals(0,sql.queryForObject("SELECT count(*) FROM simulacion_outbox",Integer.class));
     }
-    @Test void referenciaIndeterminadaNoReservaNiEncola(){
-        fondear("200");codigo("REFERENCIA_NO_CONCLUYENTE",()->pagos.crear(usuario,"ref-incierta",referencia(Escenario.EXITO,"SIM0000002")));
+    @Test void referenciaAusenteNoReservaNiEncola(){
+        fondear("200");codigo("REFERENCIA_INVALIDA",()->pagos.crear(usuario,"ref-incierta",referencia(Escenario.EXITO,null)));
         saldo("200","0");assertEquals(0,sql.queryForObject("SELECT count(*) FROM simulacion_outbox",Integer.class));
     }
     @Test void cuentaDesactivadaDespuesDeReservarCancelaSinLlamarProveedor(){

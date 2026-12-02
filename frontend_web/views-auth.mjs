@@ -1,5 +1,5 @@
-import { formatServerTimestamp } from './api-client.mjs';
-import { CAMPOS, PASOS } from './registro.mjs';
+import { formatMxn, formatServerTimestamp } from './api-client.mjs';
+import { aplicarFiltroInput, CAMPOS, filtrarCaptura, OCUPACIONES_RESPALDO, PASOS, rangoPorId, rangosDeIngreso } from './registro.mjs';
 import { ROUTES } from './router.mjs';
 import { escapeHtml, icon, renderBanner } from './ui.mjs';
 import { mountLandingMotion } from './landing-motion.mjs';
@@ -13,7 +13,7 @@ export function fieldHtml({
   inputmode = '', maxlength = '', required = false, readonly = false, disabled = false,
   placeholder = '', extra = '', rightAction = '',
 }) {
-  const described = [hint ? `${id}-hint` : '', `${id}-error`].filter(Boolean).join(' ');
+  const described = [hint ? `${id}-hint` : '', error ? `${id}-error` : ''].filter(Boolean).join(' ');
   const attrs = [
     `id="${id}"`, `name="${name}"`, `type="${type}"`, `value="${escapeHtml(value)}"`,
     'class="input-control"',
@@ -25,7 +25,7 @@ export function fieldHtml({
     readonly ? 'readonly' : '',
     disabled ? 'disabled' : '',
     error ? 'aria-invalid="true"' : '',
-    `aria-describedby="${described}"`,
+    described ? `aria-describedby="${described}"` : '',
     extra,
   ].filter(Boolean).join(' ');
   const control = rightAction
@@ -71,6 +71,10 @@ export function applyFieldError(doc, id, message) {
   if (input) {
     if (message) input.setAttribute('aria-invalid', 'true');
     else input.removeAttribute('aria-invalid');
+    const hint = doc.getElementById?.(`${id}-hint`);
+    const described = [hint ? `${id}-hint` : '', message ? `${id}-error` : ''].filter(Boolean).join(' ');
+    if (described) input.setAttribute('aria-describedby', described);
+    else input.removeAttribute('aria-describedby');
   }
   if (out) {
     out.classList.toggle('hidden', !message);
@@ -136,13 +140,32 @@ export function viewLanding({ controller, appEl, win }) {
 
 /* ───────────── Autenticación ───────────── */
 
+/** Aviso centrado de sesión terminada (misma presentación que la confirmación de cierre de sesión). */
+export function syncSessionExpiredDialog(controller, doc) {
+  const existente = doc.getElementById('session-expired-dialog');
+  if (!controller.sessionExpiredNotice || controller.stage !== 'login') { existente?.remove(); return; }
+  if (existente) return;
+  const detalle = controller.avisoSesion?.description
+    || 'Por seguridad cerramos tu sesión en esta pestaña. Inicia sesión de nuevo para continuar.';
+  const host = doc.createElement('div');
+  host.id = 'session-expired-dialog';
+  host.className = 'dialog-backdrop';
+  host.setAttribute('data-testid', 'session-expired-card');
+  host.innerHTML = `
+    <div class="dialog-card stack-md" role="alertdialog" aria-modal="true" aria-labelledby="session-expired-t" aria-describedby="session-expired-d">
+      <h2 id="session-expired-t">Tu sesión ha dejado de estar activa</h2>
+      <p id="session-expired-d" class="help-text">${escapeHtml(detalle)}</p>
+      <div class="actions-wrap"><button type="button" class="btn btn-primary" id="ack-expired-btn">Entendido</button></div>
+    </div>`;
+  doc.body.appendChild(host);
+  const cerrar = () => controller.descartarAvisoSesionExpirada();
+  host.addEventListener('click', (e) => { if (e.target === host) cerrar(); });
+  host.addEventListener('keydown', (e) => { if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); if (e.key === 'Escape') cerrar(); } });
+  host.querySelector('#ack-expired-btn').addEventListener('click', cerrar);
+  host.querySelector('#ack-expired-btn').focus();
+}
+
 export function viewLogin({ controller, doc, appEl, state }) {
-  const expiredCard = controller.sessionExpiredNotice
-    ? `<div class="card stack-sm" role="region" aria-label="Aviso de sesión" data-testid="session-expired-card">
-        ${renderBanner({ tone: 'pending', title: 'Tu sesión ha dejado de estar activa', description: 'Por seguridad cerramos tu sesión en esta pestaña. Inicia sesión de nuevo para continuar.' })}
-        <button type="button" id="ack-expired-btn" class="btn btn-secondary">Entendido</button>
-      </div>`
-    : '';
   const email = state.loginEmail || controller.loginEmailPrefill || '';
   appEl.innerHTML = `
     <section class="auth-experience" aria-labelledby="login-heading">
@@ -154,7 +177,6 @@ export function viewLogin({ controller, doc, appEl, state }) {
           <p class="help-text">Ingresa con tu correo y contraseña. Te enviaremos un código de verificación de 6 dígitos a tu correo.</p>
         </div>
         ${renderBanner(controller.feedback)}
-        ${expiredCard}
         <form id="login-form" class="stack-md" novalidate>
           ${fieldHtml({ id: 'login-email', name: 'correo', label: 'Correo electrónico', type: 'email', value: email, autocomplete: 'username', maxlength: 100, required: true, placeholder: 'usuario@dominio.com', disabled: controller.isBusy })}
           ${fieldHtml({ id: 'login-password', name: 'password', label: 'Contraseña', type: 'password', autocomplete: 'current-password', maxlength: 72, required: true, disabled: controller.isBusy, rightAction: passwordToggle('login-password') })}
@@ -169,8 +191,13 @@ export function viewLogin({ controller, doc, appEl, state }) {
     </section>`;
 
   bindPasswordToggles(appEl);
-  doc.getElementById('ack-expired-btn')?.addEventListener('click', () => controller.descartarAvisoSesionExpirada());
-  doc.getElementById('login-email')?.addEventListener('input', (e) => { state.loginEmail = e.target.value; });
+  syncSessionExpiredDialog(controller, doc);
+  doc.getElementById('login-email')?.addEventListener('input', (e) => {
+    state.loginEmail = aplicarFiltroInput(e.target, 'correo');
+  });
+  doc.getElementById('login-password')?.addEventListener('input', (e) => {
+    aplicarFiltroInput(e.target, 'password');
+  });
   doc.getElementById('login-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
@@ -212,6 +239,9 @@ export function viewOtp({ controller, doc, win, appEl }) {
         </form>
       </div>
     </section>`;
+  doc.getElementById('otp-code')?.addEventListener('input', (e) => {
+    aplicarFiltroInput(e.target, 'codigoOtp');
+  });
   doc.getElementById('otp-paste-btn')?.addEventListener('click', async () => {
     try {
       const raw = await win.navigator.clipboard.readText();
@@ -280,12 +310,12 @@ function resumenRegistro(reg) {
       ${bloque('CURP y RFC', 2, [['CURP', v.curp.toUpperCase()], ['RFC', v.rfc.toUpperCase()]])}
       ${bloque('Domicilio', 3, [['Domicilio', [v.calle, v.numeroExterior, v.numeroInterior].filter(Boolean).join(' ')], ['Colonia', col?.colonia], ['Municipio y estado', col ? `${col.municipio}, ${col.estado}` : ''], ['C. P.', v.codigoPostal]])}
       ${bloque('Contacto', 4, [['Correo', v.correoElectronico.toLowerCase()], ['Móvil', v.telefonoMovil]])}
-      ${bloque('Información laboral', 5, [['Ocupación', v.ocupacion], ['Empresa', v.empresa], ['Ingreso mensual', v.ingresoMensual]])}
+      ${bloque('Información laboral', 5, [['Ocupación', v.ocupacion], ['Rango de ingreso', rangoPorId(v.ocupacion, v.rangoIngreso)?.etiqueta], ['Empresa', v.empresa], ['Ingreso mensual', v.ingresoMensual]])}
     </div>`;
 }
 
 function registroPaso(reg, paso) {
-  const v = reg.valores, e = reg.errores, cat = reg.catalogos;
+  const v = reg.valores, e = reg.erroresVisibles(), cat = reg.catalogos;
   const texto = (campo, label, extra = {}) => fieldHtml({ id: `reg-${campo}`, label, value: v[campo], error: e[campo], required: true, maxlength: 100, ...extra });
   const lista = (campo, label, catalogo) => selectHtml({ id: `reg-${campo}`, label, options: cat[catalogo].items, value: v[campo], error: e[campo], state: cat[catalogo] });
   let campos = '';
@@ -300,7 +330,18 @@ function registroPaso(reg, paso) {
       + (col ? `<p class="help-text">${escapeHtml(col.municipio)}, ${escapeHtml(col.estado)}</p>` : '')
       + texto('calle', 'Calle', { autocomplete: 'address-line1' }) + texto('numeroExterior', 'Número exterior', { maxlength: 20 }) + texto('numeroInterior', 'Número interior', { required: false, maxlength: 20 });
   } else if (paso === 4) campos = texto('correoElectronico', 'Correo electrónico', { type: 'email', readonly: Boolean(reg.edicion), autocomplete: 'email' }) + (reg.verificandoCorreo ? '<p role="status">Verificando disponibilidad del correo…</p>' : '') + texto('telefonoMovil', 'Teléfono móvil', { type: 'tel', inputmode: 'numeric', maxlength: 10, hint: '10 dígitos, sin espacios.' }) + texto('telefonoAlternativo', 'Teléfono alternativo', { type: 'tel', inputmode: 'numeric', maxlength: 10, required: false });
-  else if (paso === 5) campos = texto('ocupacion', 'Ocupación', { extra: 'list="reg-ocupaciones"', hint: 'Elige una sugerencia o escribe tu ocupación.' }) + `<datalist id="reg-ocupaciones">${cat.ocupaciones.items.map(o => `<option value="${escapeHtml(o.descripcion)}"></option>`).join('')}</datalist>` + texto('empresa', 'Empresa') + texto('ingresoMensual', 'Ingreso mensual (MXN)', { inputmode: 'decimal', hint: 'Hasta 2 decimales. Ejemplo: 12500.50' });
+  else if (paso === 5) {
+    const base = cat.ocupaciones.items.length ? cat.ocupaciones.items : OCUPACIONES_RESPALDO;
+    const opcionesOcupacion = base.map((o) => ({ id: o.descripcion, descripcion: o.descripcion }));
+    if (v.ocupacion && !opcionesOcupacion.some((o) => o.id === v.ocupacion)) opcionesOcupacion.push({ id: v.ocupacion, descripcion: v.ocupacion });
+    const rangos = v.ocupacion ? rangosDeIngreso(v.ocupacion) : [];
+    const rango = rangoPorId(v.ocupacion, v.rangoIngreso);
+    const pista = rango ? (rango.max === null ? `Escribe tu ingreso exacto: más de ${formatMxn(Math.round(rango.min))}.` : `Escribe tu ingreso exacto, entre ${formatMxn(rango.min < 1 ? 1 : Math.round(rango.min))} y ${formatMxn(rango.max)}.`) : 'Hasta 2 decimales. Ejemplo: 12500.50';
+    campos = selectHtml({ id: 'reg-ocupacion', label: 'Ocupación', options: opcionesOcupacion, value: v.ocupacion, error: e.ocupacion, state: { loading: cat.ocupaciones.loading }, placeholder: 'Selecciona tu ocupación', hint: 'El rango de ingreso cambia según tu ocupación.' })
+      + selectHtml({ id: 'reg-rangoIngreso', label: 'Rango de ingreso mensual', options: rangos.map((r) => ({ id: r.id, etiqueta: r.etiqueta })), value: v.rangoIngreso, error: e.rangoIngreso, disabled: !v.ocupacion, placeholder: v.ocupacion ? 'Selecciona un rango' : 'Primero elige tu ocupación' })
+      + texto('empresa', 'Empresa')
+      + texto('ingresoMensual', 'Ingreso mensual (MXN)', { inputmode: 'decimal', hint: pista });
+  }
   else campos = (reg.edicion ? '' : texto('password', 'Contraseña', { type: 'password', autocomplete: 'new-password', hint: 'Mínimo 8 caracteres con mayúscula, minúscula, número y símbolo.', rightAction: passwordToggle('reg-password') }) + texto('confirmacionPassword', 'Confirmar contraseña', { type: 'password', autocomplete: 'new-password', rightAction: passwordToggle('reg-confirmacionPassword') })) + resumenRegistro(reg) + '<p role="note">Revisa que tu información sea correcta. Antes de cada pago verifica también el servicio, la referencia y el importe.</p>';
   return `<div class="form-grid two">${campos}</div>`;
 }
@@ -373,27 +414,35 @@ export function viewRegistro({ controller, doc, appEl, state, rerender }) {
     const el = doc.getElementById(`reg-${campo}`);
     if (!el) continue;
     if (campo === 'codigoPostal') {
-      el.addEventListener('input', () => reg.cambiarCodigoPostal(el.value));
+      el.addEventListener('input', () => reg.cambiarCodigoPostal(aplicarFiltroInput(el, 'codigoPostal')));
     } else if (el.tagName === 'SELECT') {
       el.addEventListener('change', () => {
         reg.setValor(campo, el.value);
-        applyFieldError(doc, `reg-${campo}`, reg.validarCampo(campo));
+        applyFieldError(doc, `reg-${campo}`, reg.errorVisible(campo));
+        if (campo === 'ocupacion' || campo === 'rangoIngreso') rerender(); // actualiza rangos y la pista del ingreso
       });
     } else {
       el.addEventListener('input', () => {
         reg.setValor(campo, el.value);
-        if (el.value !== reg.valores[campo]) el.value = reg.valores[campo];
-        applyFieldError(doc, `reg-${campo}`, reg.errores[campo] ?? '');
+        if (el.value !== reg.valores[campo]) {
+          const quitados = el.value.length - reg.valores[campo].length;
+          const pos = Math.max(0, (el.selectionStart ?? el.value.length) - quitados);
+          el.value = reg.valores[campo];
+          try { el.setSelectionRange(pos, pos); } catch { /* tipos sin selección (email) */ }
+        }
+        applyFieldError(doc, `reg-${campo}`, reg.errorVisible(campo));
       });
     }
     el.addEventListener('blur', () => {
       if (reg.isSubmitting || campo === 'codigoPostal' || el.tagName === 'SELECT') return;
-      if (el.value === '' && !el.required) { applyFieldError(doc, `reg-${campo}`, ''); return; }
+      // Un campo vacío que nunca se escribió no se marca al pasar de largo; sí tras pulsar Continuar.
+      if (el.value === '' && (!el.required || !reg.intentados.has(CAMPOS[campo].paso))) { applyFieldError(doc, `reg-${campo}`, reg.errorVisible(campo)); return; }
+      reg.mostrar.add(campo);
       applyFieldError(doc, `reg-${campo}`, reg.validarCampo(campo));
       if (campo === 'correoElectronico' && !reg.edicion) reg.verificarCorreo();
     });
   }
-  const catMap = { 'reg-sexoId': 'sexos', 'reg-nacionalidadId': 'nacionalidades', 'reg-estadoCivilId': 'estadosCiviles', 'reg-paisId': 'paises', 'reg-estadoNacimiento': 'entidadesNacimiento' };
+  const catMap = { 'reg-sexoId': 'sexos', 'reg-nacionalidadId': 'nacionalidades', 'reg-estadoCivilId': 'estadosCiviles', 'reg-paisId': 'paises', 'reg-estadoNacimiento': 'entidadesNacimiento', 'reg-ocupacion': 'ocupaciones' };
   appEl.querySelectorAll('[data-retry]').forEach((b) => b.addEventListener('click', () => reg.reintentarCatalogo(catMap[b.dataset.retry])));
   appEl.querySelector('[data-retry-cp]')?.addEventListener('click', () => reg.reintentarAsentamientos());
   appEl.querySelectorAll('[data-reg-edit]').forEach((b) => b.addEventListener('click', () => reg.irAPaso(Number(b.dataset.regEdit))));

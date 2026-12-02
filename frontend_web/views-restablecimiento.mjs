@@ -1,5 +1,6 @@
-import {fieldHtml} from './views-auth.mjs';
-import {escapeHtml} from './ui.mjs';
+import { aplicarFiltroInput } from './registro.mjs';
+import { fieldHtml } from './views-auth.mjs';
+import { escapeHtml } from './ui.mjs';
 
 export function viewRestablecimiento({controller,doc,appEl}) {
   const r=controller.recuperacion;
@@ -13,6 +14,9 @@ export function viewRestablecimiento({controller,doc,appEl}) {
       ${fieldHtml({id:'reset-confirmar',label:'Confirmar contraseña',type:'password',value:r.confirmar,required:true,autocomplete:'new-password'})}
       <button class="btn btn-primary" ${r.busy?'disabled':''}>Guardar contraseña</button></form>
     <a href="/login" data-route>Volver a iniciar sesión</a></section>`;
+  for (const [id, campo] of [['reset-correo', 'correo'], ['reset-token', 'tokenRestablecimiento'], ['reset-password', 'password'], ['reset-confirmar', 'confirmarPassword']]) {
+    doc.getElementById(id)?.addEventListener('input', (e) => aplicarFiltroInput(e.target, campo));
+  }
   const valores=()=>Object.fromEntries(['correo','token','password','confirmar'].map(k=>[k,doc.getElementById(`reset-${k}`).value]));
   doc.getElementById('reset-solicitar').addEventListener('submit',e=>{e.preventDefault();controller.restablecerPassword(false,valores());});
   doc.getElementById('reset-completar').addEventListener('submit',e=>{e.preventDefault();controller.restablecerPassword(true,valores());});

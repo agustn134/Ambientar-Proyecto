@@ -1,4 +1,4 @@
-import { reglasCompra } from './purchase-rules.mjs';
+import { aplicarFiltroInput, filtrarCaptura } from './registro.mjs';
 import {
   DEFAULT_PUBLIC_API_BASE_URL,
   GpagoWebApiClient,
@@ -7,7 +7,8 @@ import {
   maskAccount,
 } from './api-client.mjs';
 import { GpagoWebController } from './controller.mjs';
-import { resolverBaseUrlInicial } from './environments.mjs';
+import { ENTORNOS, etiquetaEntorno, resolverBaseUrlInicial } from './environments.mjs';
+import { DESTINOS, ORDENES, RANGOS_PRECIO, contarOpciones, destinoDe, filtrarProductos } from './catalog-filtros.mjs';
 import { NAV_ITEMS, ROUTES, parseRoute, pathFor, resolverRuta, sanitizarNext, tabParaRuta } from './router.mjs';
 import { WebSecureSessionStore } from './session-store.mjs';
 import {
@@ -36,7 +37,6 @@ function viewHome({ controller, doc, appEl, state }) {
         <div><p class="help-text">Hola,</p><h1 id="home-heading" tabindex="-1">${escapeHtml(nombre || 'bienvenido')}</h1></div>
       </div>
       ${renderBanner(controller.feedback)}
-
       <div class="home-grid">
         <div class="stack-lg">
           <div class="balance-panel" role="group" aria-label="${cuenta ? `Saldo en cuenta ${state.balanceHidden ? 'oculto' : formatMxn(cuenta.saldo)}` : 'Saldo no disponible: sin cuenta activa'}">
@@ -67,30 +67,90 @@ function priceText(p) {
   return p.precio && p.precio > 0 ? formatMxn(p.precio) : 'Importe variable';
 }
 
+function acordeonCatalogo({ clave, abierto, titulo, iconName, resumen = '', contenido }) {
+  return `
+    <details class="gestion-acc card" data-acc="${clave}" ${abierto ? 'open' : ''}>
+      <summary>
+        <span class="icon-badge">${icon(iconName)}</span>
+        <span class="gestion-acc-titulo"><strong>${escapeHtml(titulo)}</strong>${resumen ? `<span class="help-text">${escapeHtml(resumen)}</span>` : ''}</span>
+      </summary>
+      <div class="gestion-acc-cuerpo stack-sm">${contenido}</div>
+    </details>`;
+}
+
+function opcionRadio(nombre, id, etiqueta, activo, cantidad) {
+  return `<label class="filtro-opcion"><input type="radio" id="catalog-${nombre}-${escapeHtml(id)}" name="catalog-${nombre}" value="${escapeHtml(id)}" ${activo ? 'checked' : ''} />
+    <span>${escapeHtml(etiqueta)}</span><span class="badge badge-neutral">${cantidad}</span></label>`;
+}
+
 function viewCatalog({ controller, doc, appEl }) {
-  const cats = controller.catalogCategorias;
   const list = controller.catalogFiltrados;
-  const pagina = controller.catalogPaginaProductos;
   const cs = controller.catalog;
-  const chips = [
-    `<button type="button" class="chip" data-cat="ALL" aria-pressed="${cs.filterAll ? 'true' : 'false'}">Todas (${cs.productos.length})</button>`,
-    ...cats.map((cat) => `<button type="button" class="chip" data-cat="${escapeHtml(cat.idCatTipoServicio ?? 'NONE')}" aria-pressed="${!cs.filterAll && cs.selectedCategoryId === cat.idCatTipoServicio ? 'true' : 'false'}">${escapeHtml(nombreCategoria(cat.idCatTipoServicio))} (${cat.productos.length})</button>`),
+  const ac = cs.acordeones || {};
+  const activos = controller.catalogFiltrosActivos;
+
+  // Conteos por opción, respetando los demás filtros.
+  const sinCategoria = filtrarProductos(cs.productos, { ...cs, filterAll: true });
+  const porCategoria = new Map();
+  for (const p of sinCategoria) {
+    const id = p.idCatTipoServicio ?? null;
+    porCategoria.set(id, (porCategoria.get(id) || 0) + 1);
+  }
+  const categorias = controller.catalogCategorias;
+  const opcionesCategoria = [
+    `<button type="button" class="chip" data-cat="ALL" aria-pressed="${cs.filterAll ? 'true' : 'false'}">Todas (${sinCategoria.length})</button>`,
+    ...categorias.map((cat) => {
+      const id = cat.idCatTipoServicio ?? null;
+      return `<button type="button" class="chip" data-cat="${escapeHtml(id ?? 'NONE')}" aria-pressed="${!cs.filterAll && cs.selectedCategoryId === id ? 'true' : 'false'}">${escapeHtml(nombreCategoria(id))} (${porCategoria.get(id) || 0})</button>`;
+    }),
   ].join('');
+  const cuentaPrecio = contarOpciones(cs.productos, cs, 'precio', RANGOS_PRECIO.map((r) => r.id));
+  const hayDestino = cs.productos.some((p) => destinoDe(p));
+  const cuentaDestino = contarOpciones(cs.productos, cs, 'destino', DESTINOS.map((d) => d.id));
+
+  const filtros = [
+    acordeonCatalogo({
+      clave: 'buscar', abierto: ac.buscar !== false, titulo: 'Buscar y ordenar', iconName: 'search',
+      resumen: cs.searchQuery.trim() ? `“${cs.searchQuery.trim()}”` : 'Por nombre, producto o ID',
+      contenido: `
+        <div class="field-group"><label class="field-label" for="catalog-search-input">Buscar servicio o producto</label>
+          <input id="catalog-search-input" type="search" class="input-control" value="${escapeHtml(cs.searchQuery)}" placeholder="Nombre del servicio, producto o ID" /></div>
+        <div class="field-group"><label class="field-label" for="catalog-orden">Ordenar por</label>
+          <select id="catalog-orden" class="input-control">${ORDENES.map((o) => `<option value="${o.id}" ${cs.orden === o.id ? 'selected' : ''}>${escapeHtml(o.etiqueta)}</option>`).join('')}</select></div>`,
+    }),
+    acordeonCatalogo({
+      clave: 'categorias', abierto: ac.categorias !== false, titulo: 'Categoría', iconName: 'tag',
+      resumen: cs.filterAll ? 'Todas' : nombreCategoria(cs.selectedCategoryId),
+      contenido: `<div class="filtro-lista" role="group" aria-label="Filtrar por categoría">${opcionesCategoria}</div>`,
+    }),
+    acordeonCatalogo({
+      clave: 'precio', abierto: ac.precio !== false, titulo: 'Precio', iconName: 'wallet',
+      resumen: RANGOS_PRECIO.find((r) => r.id === cs.precio)?.etiqueta,
+      contenido: `<div class="filtro-lista" role="radiogroup" aria-label="Filtrar por precio">${RANGOS_PRECIO.map((r) => opcionRadio('precio', r.id, r.etiqueta, cs.precio === r.id, cuentaPrecio[r.id])).join('')}</div>`,
+    }),
+    acordeonCatalogo({
+      clave: 'tipo', abierto: Boolean(ac.tipo), titulo: 'Pago y disponibilidad', iconName: 'receipt',
+      resumen: [cs.destino !== 'TODOS' ? DESTINOS.find((d) => d.id === cs.destino)?.etiqueta : '', cs.soloDisponibles ? 'Solo disponibles' : ''].filter(Boolean).join(' · ') || 'Sin filtros',
+      contenido: `
+        ${hayDestino ? `<div class="filtro-lista" role="radiogroup" aria-label="Datos que se piden para pagar">${DESTINOS.map((d) => opcionRadio('destino', d.id, d.etiqueta, cs.destino === d.id, cuentaDestino[d.id])).join('')}</div>` : ''}
+        <label class="filtro-opcion"><input type="checkbox" id="catalog-solo-disponibles" ${cs.soloDisponibles ? 'checked' : ''} /><span>Mostrar solo servicios disponibles</span></label>`,
+    }),
+    `<button type="button" id="catalog-clear-filters-btn" class="btn btn-secondary" ${activos ? '' : 'disabled'}>Limpiar filtros${activos ? ` (${activos})` : ''}</button>`,
+  ].join('');
+
   let body;
   if (cs.isLoading && !cs.hasLoaded) body = renderLoading('Cargando servicios…');
   else if (cs.error) body = `<div class="stack-md">${renderBanner(cs.error)}<button type="button" id="catalog-retry-btn" class="btn btn-primary">Reintentar</button></div>`;
   else if (list.length === 0) {
-    const tieneFiltro = Boolean(cs.searchQuery.trim() || !cs.filterAll);
     body = renderEmpty({
       titulo: 'Sin servicios disponibles',
-      descripcion: 'No se encontraron servicios con el filtro actual.',
+      descripcion: 'No se encontraron servicios con los filtros actuales.',
       iconName: 'search',
-      accion: tieneFiltro
-        ? '<button type="button" id="catalog-clear-filters-btn" class="btn btn-secondary">Limpiar filtros</button>'
+      accion: activos
+        ? '<button type="button" id="catalog-empty-clear-btn" class="btn btn-secondary">Limpiar filtros</button>'
         : '<button type="button" id="catalog-retry-btn" class="btn btn-secondary">Consultar nuevamente</button>',
     });
-  }
-  else {
+  } else {
     body = `<div class="grid-cards" id="catalog-results">${pagina.map((p) => `
       <a class="card service-card" href="${pathFor('detalle', { id: p.idProducto })}" data-route>
         <div class="service-head">${serviceVisual(p)}<div><h2>${escapeHtml(p.producto)}</h2><p class="help-text">${escapeHtml(p.servicio)}</p></div></div>
@@ -102,28 +162,35 @@ function viewCatalog({ controller, doc, appEl }) {
       </a>`).join('')}</div>`;
   }
   appEl.innerHTML = `
-    <section class="stack-lg" aria-labelledby="catalog-heading">
+    <section class="gestion-shell catalogo-shell stack-lg" aria-labelledby="catalog-heading">
       <div class="section-title"><div><h1 id="catalog-heading" tabindex="-1">Servicios</h1><p class="help-text">Catálogo sincronizado en el servidor.</p></div>
-        <button type="button" id="catalog-refresh-btn" class="btn btn-secondary" ${cs.isLoading || !controller.isOnline  ? 'disabled' : ''}>${icon('sync', { cls: 'icon-sm' })}Actualizar</button></div>
+        <button type="button" id="catalog-refresh-btn" class="btn btn-secondary" ${cs.isLoading || !controller.isOnline || controller.esSimulacion ? 'disabled' : ''}>${icon('sync', { cls: 'icon-sm' })}Actualizar</button></div>
       ${controller.feedback && !controller.esSimulacion ? renderBanner(controller.feedback) : ''}
-      <div class="field-group"><label class="field-label" for="catalog-search-input">Buscar servicio o producto</label>
-        <input id="catalog-search-input" type="search" class="input-control" value="${escapeHtml(cs.searchQuery)}" placeholder="Nombre del servicio, producto o ID"  /></div>
-      <div class="chip-row" role="group" aria-label="Filtrar por categoría">${chips}</div>
-      <p class="help-text" role="status">${list.length ? `Mostrando ${controller.catalogPaginaActual * cs.pageSize + 1}–${Math.min((controller.catalogPaginaActual + 1) * cs.pageSize, list.length)} de ${list.length} servicios` : '0 servicios'}</p>
-      ${body}
-      ${!cs.error ? renderPagination({page: controller.catalogPaginaActual, totalPages: controller.catalogTotalPaginas, busy: cs.isLoading, idPrefix: 'catalog', label: 'Paginación de servicios'}) : ''}
+      <div class="gestion-grid">
+        <aside class="gestion-lateral stack-md" aria-label="Filtros de servicios">${filtros}</aside>
+        <div class="gestion-principal stack-md">
+          <p class="help-text" role="status">${list.length ? `Mostrando ${controller.catalogPaginaActual * cs.pageSize + 1}–${Math.min((controller.catalogPaginaActual + 1) * cs.pageSize, list.length)} de ${list.length} servicios` : '0 servicios'}${activos ? ` · ${activos} filtro${activos === 1 ? '' : 's'} activo${activos === 1 ? '' : 's'}` : ''}</p>
+          ${body}
+          ${!cs.error ? renderPagination({page: controller.catalogPaginaActual, totalPages: controller.catalogTotalPaginas, busy: cs.isLoading, idPrefix: 'catalog', label: 'Paginación de servicios'}) : ''}
+        </div>
+      </div>
     </section>`;
   bindPagination(doc, 'catalog', {page: controller.catalogPaginaActual, totalPages: controller.catalogTotalPaginas, onPage: (page) => {
     controller.cambiarPaginaCatalogo(page);
     doc.getElementById(`catalog-page-${controller.catalogPaginaActual}`)?.focus();
   }});
+  doc.querySelectorAll?.('details[data-acc]').forEach((d) => d.addEventListener('toggle', () => controller.alternarAcordeonCatalogo(d.getAttribute('data-acc'), d.open)));
   doc.getElementById('catalog-refresh-btn')?.addEventListener('click', () => controller.cargarCatalogo());
   doc.getElementById('catalog-retry-btn')?.addEventListener('click', () => controller.cargarCatalogo());
-  doc.getElementById('catalog-clear-filters-btn')?.addEventListener('click', () => {
-    controller.seleccionarTodasCategoriasCatalogo();
-    controller.actualizarBusquedaCatalogo('');
-  });
+  for (const id of ['catalog-clear-filters-btn', 'catalog-empty-clear-btn']) {
+    doc.getElementById(id)?.addEventListener('click', () => controller.limpiarFiltrosCatalogo());
+  }
   doc.getElementById('catalog-search-input')?.addEventListener('input', (e) => controller.actualizarBusquedaCatalogo(e.target.value));
+  doc.getElementById('catalog-orden')?.addEventListener('change', (e) => controller.actualizarFiltroCatalogo('orden', e.target.value));
+  doc.getElementById('catalog-solo-disponibles')?.addEventListener('change', (e) => controller.actualizarFiltroCatalogo('soloDisponibles', e.target.checked));
+  for (const campo of ['precio', 'destino']) {
+    appEl.querySelectorAll(`input[name="catalog-${campo}"]`).forEach((r) => r.addEventListener('change', () => controller.actualizarFiltroCatalogo(campo, r.value)));
+  }
   appEl.querySelectorAll('[data-cat]').forEach((btn) => btn.addEventListener('click', () => {
     if (btn.dataset.cat === 'ALL') controller.seleccionarTodasCategoriasCatalogo();
     else controller.seleccionarCategoriaCatalogo(btn.dataset.cat === 'NONE' ? null : Number(btn.dataset.cat));
@@ -153,7 +220,7 @@ function viewDetail({ controller, doc, appEl }) {
         <div class="summary-box">
           <div class="summary-row"><span>ID Producto</span><span class="folio">${escapeHtml(p.idProducto)}</span></div>
           <div class="summary-row"><span>ID Servicio</span><span class="folio">${escapeHtml(p.idServicio ?? 'No especificado')}</span></div>
-          <div class="summary-row"><span>Datos para pagar</span><span>${!reglasCompra(p).habilitado ? 'Compra aún no habilitada' : [reglasCompra(p).telefono ? 'Teléfono a recargar' : null, reglasCompra(p).referencia ? 'Referencia del recibo' : null].filter(Boolean).join(' y ') || 'Sin datos adicionales'}</span></div>
+          <div class="summary-row"><span>Tipo de referencia</span><span class="folio">${escapeHtml(p.tipoReferencia || 'No especificada')}</span></div>
         </div>
         <p class="help-text">${escapeHtml(p.legend || 'Sin indicaciones adicionales registradas para este producto.')}</p>
         ${renderBanner(controller.feedback)}
@@ -218,14 +285,14 @@ function viewPurchase({ controller, doc, win, appEl }) {
     if (ps.outcomeKind === 'captured' && op) {
       out = `
         <div class="receipt stack-md" data-testid="receipt">
-          <div class="receipt-head">${icon('check')}<h2>Pago confirmado</h2><p class="help-text">El servidor confirmó tu pago. El ticket se enviará al correo registrado.</p></div>
+          <div class="receipt-head">${icon('check')}<h2>Pago confirmado</h2><p class="help-text">El servidor confirmó tu pago.</p></div>
           <div class="amount" style="text-align:center">${escapeHtml(formatMxn(op.monto))}</div>
           <div class="summary-box">
             <div class="summary-row"><span>Servicio</span><strong>${escapeHtml(p.producto)}</strong></div>
             <div class="summary-row"><span>Fecha (servidor)</span><span>${escapeHtml(formatServerTimestamp(op.serverTimestamp) || 'No incluida en la respuesta')}</span></div>
             <div class="summary-row"><span>Folio de seguimiento</span><span class="folio">${escapeHtml(op.id)}</span></div>
             ${op.referenciaInternaUpc ? `<div class="summary-row"><span>Referencia interna (UPC)</span><span class="folio">${escapeHtml(op.referenciaInternaUpc)}</span></div>` : ''}
-            ${p.legend ? `<p class="help-text">${escapeHtml(p.legend)}</p>` : ''}
+            ${leyendaComprobanteHtml(op.leyendaProducto || p.legend)}
           </div>
           <div class="actions-wrap no-print"><button type="button" id="purchase-copy-uuid-btn" class="btn btn-secondary">${icon('copy', { cls: 'icon-sm' })}Copiar folio</button>
             <button type="button" id="purchase-print-btn" class="btn btn-secondary">Imprimir o guardar PDF</button>
@@ -266,8 +333,7 @@ function viewPurchase({ controller, doc, win, appEl }) {
     return;
   }
 
-  const reglas = reglasCompra(p);
-  const fixed = reglas.montoFijo != null ? Number(reglas.montoFijo).toFixed(2) : '';
+  const fixed = p.precio && p.precio > 0 ? Number(p.precio).toFixed(2) : '';
   const cuentaOptions = controller.cuentas.map((c) => `<option value="${escapeHtml(c.cuentaId)}" ${Number(c.cuentaId) === Number(ps.selectedCuentaId) ? 'selected' : ''}>#${escapeHtml(c.cuentaId)} · ${escapeHtml(maskAccount(c.numeroCuenta))} (${escapeHtml(c.estatus)})</option>`).join('');
   appEl.innerHTML = `
     <section class="form-shell stack-lg" aria-labelledby="purchase-heading">
@@ -280,21 +346,42 @@ function viewPurchase({ controller, doc, win, appEl }) {
           <div class="field-group"><label class="field-label" for="purchase-account">Cuenta propia</label>
             <select id="purchase-account" name="cuentaId" class="input-control">${cuentaOptions}</select></div>
           ${ps.saldoFinanciero ? `<div class="summary-box"><span class="help-text">Disponible en servidor:</span> <strong>${escapeHtml(formatMxn(ps.saldoFinanciero.disponible))}</strong></div>` : ps.isLoadingSaldo ? '<p class="help-text" role="status">Consultando saldo disponible…</p>' : ''}
-          ${!reglas.habilitado ? '<p role="status" class="status-banner status-pending">Este producto está en el catálogo, pero todavía no tiene una regla de compra habilitada. Por ahora no puedes pagarlo.</p>' : ''}
-          ${reglas.telefono ? '<div class="field-group"><label class="field-label" for="purchase-dest">Número de teléfono a recargar</label><input id="purchase-dest" name="telefonoRaw" type="tel" maxlength="10" inputmode="numeric" class="input-control" autocomplete="off" aria-describedby="purchase-phone-help" /><p id="purchase-phone-help" class="field-hint">Escribe los 10 dígitos del número que recibirá la recarga.</p></div>' : ''}
-          ${reglas.referencia ? `<div class="field-group"><label class="field-label" for="purchase-reference">Referencia del recibo o contrato</label><input id="purchase-reference" name="referenciaRaw" type="text" maxlength="${Number(reglas.referenciaMaxima) || 100}" class="input-control" autocomplete="off" aria-describedby="purchase-reference-help" /><p id="purchase-reference-help" class="field-hint">Identifica el servicio que vas a pagar. Cópiala de tu recibo; no es una cuenta bancaria.</p></div>` : ''}
+          <div class="field-group"><label class="field-label" for="purchase-mode">Tipo de destino</label>
+            <select id="purchase-mode" name="destinoModo" class="input-control">
+              <option value="telefono">Teléfono (10 dígitos)</option><option value="referencia">Referencia de servicio</option><option value="none">Sin destino</option></select></div>
+          <div class="field-group"><label class="field-label" for="purchase-dest" id="purchase-dest-label">Teléfono</label>
+            <input id="purchase-dest" name="destinoRaw" type="text" maxlength="100" inputmode="numeric" class="input-control" autocomplete="off" /></div>
           <div class="field-group"><label class="field-label" for="purchase-amount">Importe (MXN)</label>
             <input id="purchase-amount" name="montoRaw" type="text" inputmode="decimal" class="input-control" value="${escapeHtml(fixed)}" ${fixed ? 'readonly aria-describedby="purchase-amount-hint"' : ''} />
             ${fixed ? '<p class="field-hint" id="purchase-amount-hint">Importe fijo definido por el servicio.</p>' : ''}</div>
-          <button type="submit" class="btn btn-primary btn-lg btn-full" ${!reglas.habilitado || ps.isSubmitting || !controller.isOnline ? 'disabled' : ''}>Prevalidar y revisar importe</button>
+          <button type="submit" class="btn btn-primary btn-lg btn-full" ${ps.isSubmitting || !controller.isOnline ? 'disabled' : ''}>Prevalidar y revisar importe</button>
         </form>
       </div>
     </section>`;
+  const mode = doc.getElementById('purchase-mode');
+  const dest = doc.getElementById('purchase-dest');
+  const label = doc.getElementById('purchase-dest-label');
+  const applyMode = () => {
+    const m = mode.value;
+    label.textContent = m === 'telefono' ? 'Teléfono' : m === 'referencia' ? 'Referencia de servicio' : 'Destino';
+    dest.disabled = m === 'none';
+    dest.setAttribute('inputmode', m === 'telefono' ? 'numeric' : 'text');
+    if (m === 'none') dest.value = '';
+  };
+  mode?.addEventListener('change', applyMode);
+  applyMode();
+  doc.getElementById('purchase-dest')?.addEventListener('input', (e) => aplicarFiltroInput(e.target, 'telefonoRecarga'));
+  doc.getElementById('purchase-reference')?.addEventListener('input', (e) => {
+    aplicarFiltroInput(e.target, (v) => filtrarCaptura('referenciaPago', v).slice(0, Number(reglas.referenciaMaxima) || 100));
+  });
+  doc.getElementById('purchase-amount')?.addEventListener('input', (e) => {
+    if (!e.target.readOnly) aplicarFiltroInput(e.target, 'montoPago');
+  });
   doc.getElementById('purchase-account')?.addEventListener('change', (e) => controller.seleccionarCuentaCompra(e.target.value));
   doc.getElementById('purchase-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
-    controller.prevalidarYRevisar({ montoRaw: fd.get('montoRaw'), telefonoRaw: fd.get('telefonoRaw'), referenciaRaw: fd.get('referenciaRaw') });
+    controller.prevalidarYRevisar({ montoRaw: fd.get('montoRaw'), destinoModo: fd.get('destinoModo'), destinoRaw: fd.get('destinoRaw') });
   });
 }
 
@@ -338,9 +425,9 @@ function viewHistory({ controller, doc, appEl }) {
   appEl.innerHTML = `
     <section class="stack-lg" aria-labelledby="history-heading">
       <div class="section-title"><div><h1 id="history-heading" tabindex="-1">Historial</h1><p class="help-text">Pagos, rechazos y operaciones pendientes · Total: ${escapeHtml(hs.totalElementos)}</p></div>
-        <button type="button" id="history-refresh-btn" class="btn btn-secondary" ${hs.isLoading || !controller.isOnline ? 'disabled' : ''}>${icon('sync', { cls: 'icon-sm' })}Actualizar</button></div>
+        <button type="button" id="history-refresh-btn" class="btn btn-secondary" ${hs.isLoading || !controller.isOnline || controller.esSimulacion ? 'disabled' : ''}>${icon('sync', { cls: 'icon-sm' })}Actualizar</button></div>
       ${controller.feedback && !controller.esSimulacion ? renderBanner(controller.feedback) : ''}
-      <form id="history-filter-form" class="card stack-md" novalidate aria-label="Filtros del historial">
+      ${controller.esSimulacion ? '' : `<form id="history-filter-form" class="card stack-md" novalidate aria-label="Filtros del historial">
         <div class="chip-row" role="group" aria-label="Filtrar por estado">${chips}</div>
         <div class="field-row">
           <div class="field-group"><label class="field-label" for="history-desde">Desde</label><input id="history-desde" name="desde" type="date" class="input-control" value="${escapeHtml(f.desde)}" /></div>
@@ -350,7 +437,7 @@ function viewHistory({ controller, doc, appEl }) {
           <button type="submit" class="btn btn-secondary">Aplicar fechas</button>
           ${f.desde || f.hasta ? '<button type="button" id="history-clear-dates-btn" class="btn btn-text">Limpiar fechas</button>' : ''}
         </div>
-      </form>
+      </form>`}
       ${body}
       ${!controller.esSimulacion ? renderMisAbonosDemostracion(controller) : ''}
     </section>`;
@@ -375,7 +462,7 @@ function viewReceipt({ controller, doc, win, appEl }) {
   const folio = d.folioExternoDisponible;
   const ui = estadoUi(d.estado);
   const esPago = d.estado === 'CAPTURED';
-  const leyenda = d.simulado ? 'Operación simulada — no acredita un pago real' : leyendaDeOperacion(d);
+  const leyenda = leyendaDeOperacion(d);
   const fechaEtiqueta = esPago ? 'Fecha de captura' : 'Fecha del intento';
   const fecha = formatServerTimestamp(esPago ? d.capturadoEn || d.creadoEn : d.creadoEn) || 'No disponible';
   const pendiente = d.estado === 'UNKNOWN' || d.estado === 'RESERVED' || d.estado === 'PROCESSING';
@@ -397,7 +484,7 @@ function viewReceipt({ controller, doc, win, appEl }) {
           ${d.referenciaEnmascarada ? `<div class="summary-row"><span>Referencia</span><span class="folio">${escapeHtml(d.referenciaEnmascarada)}</span></div>` : ''}
           ${d.referenciaInternaUpc ? `<div class="summary-row"><span>Referencia interna (UPC)</span><span class="folio">${escapeHtml(d.referenciaInternaUpc)}</span></div>` : ''}
           ${folio ? `<div class="summary-row"><span>Folio del proveedor</span><span class="folio">${escapeHtml(folio)}</span></div>` : ''}
-          ${d.leyendaProducto ? `<p class="help-text">${escapeHtml(d.leyendaProducto)}</p>` : ''}
+          ${leyendaComprobanteHtml(d.leyendaProducto || leyendaDeCatalogo(controller, d.idProducto))}
           ${d.codigoProveedor === '-1' ? '<p role="status">GestoPago respondió con el código -1. La operación no está confirmada; consulta su estado antes de volver a pagar.</p>' : ''}
         </div>
         ${esPago ? '' : `<p class="help-text">${escapeHtml(leyenda)}.</p>`}
@@ -426,6 +513,7 @@ function viewProfile({ controller, doc, appEl, state }) {
         <div class="amount" style="font-size:24px;line-height:32px">${escapeHtml(formatMxn(c.saldo))}</div>
       </div>`).join('')
     : '<p class="help-text">No hay cuentas propias asociadas.</p>';
+  const ent = controller.entorno;
   appEl.innerHTML = `
     <section class="stack-lg" aria-labelledby="profile-heading">
       <div class="section-title"><div><h1 id="profile-heading" tabindex="-1">Perfil</h1><p class="help-text">Tu sesión está activa en este navegador</p></div>
@@ -437,7 +525,6 @@ function viewProfile({ controller, doc, appEl, state }) {
           <p class="help-text">${escapeHtml(controller.perfil?.correo)}</p>
           <div class="actions-wrap"><span class="badge badge-neutral">Rol: ${escapeHtml(controller.perfil?.rol)}</span>
             <span class="badge badge-success">${icon('check', { cls: 'icon-sm' })}Estatus: ${escapeHtml(controller.cliente?.estatus || 'ACTIVO')}</span></div></article>
-        <!-- Tarjeta de entorno oculta para la demostración; ent/ENTORNOS siguen disponibles si se necesita restaurarla. -->
         <article class="card stack-md" style="grid-column: 1 / -1"><div class="section-title"><h2>Cuentas propias</h2>
           <button type="button" id="toggle-accounts" class="btn btn-text" aria-pressed="${state.showAccounts ? 'true' : 'false'}">${state.showAccounts ? 'Ocultar números' : 'Mostrar números'}</button></div>${cuentas}</article>
       </div>
@@ -487,7 +574,6 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
   const ctx = () => ({ stage: controller.stage, tieneDesafio: Boolean(controller.desafio), tieneConflicto: Boolean(controller.conflicto) });
   let replaceNext = true;
   let lastRouteKey = null;
-  let stopLandingMotion = null;
   let pendingNext = sanitizarNext(win.location.pathname);
   const rerender = () => render();
 
@@ -547,9 +633,6 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
     navigateTo(href);
   });
   win.addEventListener('popstate', () => {
-    // Los enlaces a secciones públicas solo cambian el fragmento: conserva
-    // la portada, el video y el panel elegido en lugar de reconstruirlos.
-    if (win.location.pathname === pathFor(controller.rutaActual.name, controller.rutaActual.params)) return;
     const guard = resolverRuta(parseRoute(win.location.pathname), ctx());
     replaceNext = true;
     Promise.resolve(controller.aplicarRuta(guard)).finally(render);
@@ -568,8 +651,8 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
   }
 
   function renderEnv() {
-    // El aviso visible de entorno se mantiene desactivado para la demostración; el
-    // enrutamiento real/simulación (controller.esSimulacion) sigue sin cambios.
+    // Sin avisos visibles de entorno: ni etiqueta en el encabezado ni banner de simulación.
+    // El enrutamiento real/simulación (controller.esSimulacion) no cambia.
     if (envPill) { envPill.className = 'env-pill hidden'; envPill.innerHTML = ''; }
     if (envBanner) { envBanner.classList.add('hidden'); envBanner.innerHTML = ''; }
   }
@@ -602,10 +685,8 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
     renderEnv();
     publicLinksEl?.classList.toggle('hidden', route.name !== 'landing');
     const c = { controller, doc, win, appEl, state, rerender };
-    stopLandingMotion?.();
-    stopLandingMotion = null;
     switch (route.name) {
-      case 'landing': stopLandingMotion = viewLanding(c); break;
+      case 'landing': viewLanding(c); break;
       case 'login': viewLogin(c); break;
       case 'registro': viewRegistro(c); break;
       case 'restablecimiento': viewRestablecimiento(c); break;
@@ -653,4 +734,17 @@ export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.win
   else if (first.name === 'registro') controller.irARegistro();
   render();
   return controller;
+}
+
+/** Leyenda del producto (gestopago_productos.legend) como bloque de todo comprobante, impresa incluida. */
+export function leyendaComprobanteHtml(texto) {
+  const v = typeof texto === 'string' ? texto.trim() : '';
+  return `<div class="receipt-legend" data-testid="receipt-legend"><span class="help-text">Leyenda del producto</span>${
+    v ? `<p>${escapeHtml(v)}</p>` : '<p class="help-text">Sin leyenda registrada para este producto.</p>'}</div>`;
+}
+/** Si el comprobante no trae la leyenda, se toma la del catálogo cargado (mismo idProducto). */
+function leyendaDeCatalogo(controller, idProducto) {
+  const lista = controller.catalog?.productos;
+  const prod = Array.isArray(lista) ? lista.find((x) => String(x.idProducto) === String(idProducto)) : null;
+  return prod?.legend || '';
 }

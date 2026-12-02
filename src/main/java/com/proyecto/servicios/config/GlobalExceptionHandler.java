@@ -45,7 +45,16 @@ public class GlobalExceptionHandler {
     public ResponseEntity<RegistroClienteExceptionHandler.ErrorRegistro> handleSimulacion(
             com.proyecto.servicios.exception.SimulacionException ex, HttpServletRequest request) {
         return buildErrorResponse(HttpStatus.valueOf(ex.getStatus()),
-                "Revisa los datos, el estado de la cuenta y el saldo ficticio. No se envió un pago real.",
+                switch(ex.getCodigo()) {
+                    case "SALDO_SIMULADO_INSUFICIENTE" -> "Saldo insuficiente. Agrega fondos de demostración o utiliza otra cuenta.";
+                    case "MONTO_NO_PERMITIDO" -> "El importe no corresponde al precio o al rango permitido para este producto.";
+                    case "TELEFONO_INVALIDO" -> "Escribe los 10 dígitos del teléfono que recibirá la recarga.";
+                    case "REFERENCIA_INVALIDA" -> "Escribe la referencia del recibo o contrato: de 1 a 100 letras, números o guiones.";
+                    case "PRODUCTO_SIMULADO_NO_HABILITADO" -> "Este producto ya no está activo en el catálogo. Actualiza los servicios disponibles.";
+                    case "IDEMPOTENCIA_CONFLICTO" -> "La clave de esta compra ya se utilizó con otros datos. Consulta la operación original.";
+                    case "CUENTA_INACTIVA" -> "La cuenta seleccionada está inactiva. Elige una cuenta activa.";
+                    default -> "Revisa los datos, el estado de la cuenta y el saldo ficticio. No se envió un pago real.";
+                },
                 request.getRequestURI(), ex.getCodigo());
     }
     @ExceptionHandler(com.proyecto.servicios.exception.CuotaCatalogoException.class)

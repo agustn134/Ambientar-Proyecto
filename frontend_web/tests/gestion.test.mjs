@@ -357,3 +357,63 @@ test('Gestión: cerrar sesión limpia el estado del panel (stage, resultados y s
   assert.equal(controller.gestion.clientesResultados.length, 0);
   assert.equal(controller.gestion.permisosPropios, null);
 });
+
+test('Gestión: el tablero muestra acordeones de búsqueda y la tabla de usuarios con acciones, escapando datos', async () => {
+  const {controller}=await autenticarComo({rol:'EJECUTIVO'});
+  controller.gestion.permisosPropios=PERMISOS_COMPLETOS;
+  controller.gestion.usuariosBusquedaHecha=true;
+  controller.gestion.usuariosResultados=[
+    {...PERMISOS_COMPLETOS},
+    {usuarioId:2,clienteId:9,correo:'<b>otro</b>@example.com',activo:true,rol:'CLIENTE',permisoEdicionClientes:false},
+    {usuarioId:3,clienteId:10,correo:'baja@example.com',activo:false,rol:'CLIENTE'},
+  ];
+  const app={innerHTML:''};
+  const doc={getElementById:id=>id==='gpago-app'?app:null,querySelectorAll:()=>[]};
+  viewGestion({controller,doc});
+  assert.match(app.innerHTML,/<details class="gestion-acc card" data-acc="clientes" open>/);
+  assert.match(app.innerHTML,/data-acc="usuarios"/);
+  assert.match(app.innerHTML,/<table class="gestion-table">/);
+  assert.match(app.innerHTML,/&lt;b&gt;otro/);
+  assert.doesNotMatch(app.innerHTML,/<b>otro/);
+  assert.match(app.innerHTML,/data-act="baja" data-cid="9"/);
+  assert.match(app.innerHTML,/data-act="alta" data-cid="10"/);
+  assert.match(app.innerHTML,/data-act="baja" data-cid="1" data-uid="1" disabled/); // no puedes desactivarte a ti mismo
+  assert.match(app.innerHTML,/id="gestion-alta-cliente"/);
+});
+
+test('Gestión: desactivar desde la tabla usa DELETE /clientes y recarga la lista; los acordeones recuerdan su estado', async () => {
+  let usuarios=[{usuarioId:2,clienteId:9,correo:'a@example.com',activo:true,rol:'CLIENTE'}];
+  const {controller,peticiones}=await autenticarComo({rol:'EJECUTIVO',routes:{
+    'DELETE /clientes':()=>{usuarios=[{...usuarios[0],activo:false}];return jsonRes(200,{});},
+    'POST /usuarios/buscar':()=>jsonRes(200,{contenido:usuarios,page:0,totalPaginas:1}),
+  }});
+  controller.gestion.permisosPropios=PERMISOS_COMPLETOS;
+  await controller.cambiarEstadoClientePorId(9,false);
+  const del=peticiones.find(p=>p.route==='DELETE /clientes');
+  assert.deepEqual(del.body,{id:9});
+  assert.equal(controller.gestion.usuariosResultados[0].activo,false);
+  assert.equal(controller.gestion.mensaje.title,'Cliente desactivado');
+  controller.alternarAcordeonGestion('cuentas',true);
+  assert.equal(controller.gestion.acordeones.cuentas,true);
+});
+
+test('Gestión: detalle de cliente usa gestion-shell sin form-shell, distribuye cuentas y omite el banner de aula', async () => {
+  const {controller}=await autenticarComo({rol:'EJECUTIVO'});
+  controller.gestion.permisosPropios=PERMISOS_COMPLETOS;
+  controller.gestion.stage='detalle-cliente';
+  controller.gestion.clienteSeleccionado={
+    cliente:{clienteId:5,nombre:'Ana',apellidoPaterno:'López',correo:'correo.largo.prueba@gpago.example.com',curp:'LOPA900101HDF',rfc:'LOPA900101',estatus:'ACTIVO'},
+    cuentas:[{cuentaId:12,saldo:250.5,estatus:'ACTIVA'}],
+  };
+  const app={innerHTML:''};
+  const doc={getElementById:id=>id==='gpago-app'?app:null,querySelectorAll:()=>[]};
+  const {viewGestion}=await import('../views-gestion.mjs');
+  viewGestion({controller,doc,state:{},rerender:()=>{}});
+  assert.match(app.innerHTML,/class="gestion-shell gestion-detalle-shell stack-lg"/);
+  assert.doesNotMatch(app.innerHTML,/class="form-shell/);
+  assert.match(app.innerHTML,/class="card stack-lg gestion-detalle-card"/);
+  assert.match(app.innerHTML,/class="gestion-cuenta-datos"/);
+  assert.match(app.innerHTML,/class="gestion-cuenta-saldo"/);
+  assert.doesNotMatch(app.innerHTML,/Saldo ficticio de aula/);
+  assert.match(app.innerHTML,/id="gestion-reversion-form"/);
+});

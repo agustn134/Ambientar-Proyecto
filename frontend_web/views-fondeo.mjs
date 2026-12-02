@@ -5,6 +5,7 @@
  * autorización real: el backend revalida rol + permiso en cada petición.
  */
 import { formatMxn, formatServerTimestamp } from './api-client.mjs';
+import { aplicarFiltroInput } from './registro.mjs';
 import { escapeHtml, icon, renderBanner, renderEmpty, renderLoading } from './ui.mjs';
 import { fieldHtml, applyFieldError } from './views-auth.mjs';
 
@@ -14,74 +15,82 @@ function nombreCompletoResumen(c) {
   return [c.nombre, c.segundoNombre, c.apellidoPaterno, c.apellidoMaterno].filter(Boolean).join(' ');
 }
 
-function stepBuscar({ controller, doc }) {
+function acordeonFiltros(controller) {
   const f = controller.fondeo.filtro;
+  const sel = controller.fondeo.clienteSeleccionado;
+  const abierto = controller.fondeo.acordeonAbierto !== false;
   return `
-    <section class="card stack-md" aria-labelledby="fondeo-buscar-h">
-      <h2 id="fondeo-buscar-h">Buscar cliente</h2>
-      <p class="help-text">Busca por nombre, correo o CURP. Solo se muestran los datos necesarios para localizar la cuenta.</p>
-      <form id="fondeo-buscar-form" class="stack-sm" novalidate>
-        ${fieldHtml({ id: 'fondeo-nombre', label: 'Nombre', value: f.nombre, maxlength: 50 })}
-        ${fieldHtml({ id: 'fondeo-correo', label: 'Correo electrónico', type: 'email', value: f.correo, maxlength: 100, inputmode: 'email' })}
-        ${fieldHtml({ id: 'fondeo-curp', label: 'CURP', value: f.curp, maxlength: 18 })}
-        <button type="submit" class="btn btn-primary" ${controller.fondeo.isLoading ? 'disabled' : ''}>
-          ${icon('search', { cls: 'icon-sm' })} Buscar
-        </button>
-      </form>
-      ${controller.fondeo.isLoading ? renderLoading('Buscando clientes…') : ''}
-      ${controller.fondeo.error ? renderBanner(controller.fondeo.error) : ''}
-      ${renderResultados(controller)}
-    </section>
+    <details class="gestion-acc card" data-acc="fondeo-filtros" ${abierto ? 'open' : ''}>
+      <summary>
+        <span class="icon-badge">${icon('search')}</span>
+        <span class="gestion-acc-titulo"><strong>Filtrar clientes</strong><span class="help-text">Por nombre, correo o CURP</span></span>
+      </summary>
+      <div class="gestion-acc-cuerpo stack-sm">
+        <form id="fondeo-buscar-form" class="stack-sm" novalidate>
+          ${fieldHtml({ id: 'fondeo-nombre', label: 'Nombre', value: f.nombre, maxlength: 50 })}
+          ${fieldHtml({ id: 'fondeo-correo', label: 'Correo electrónico', type: 'email', value: f.correo, maxlength: 100, inputmode: 'email' })}
+          ${fieldHtml({ id: 'fondeo-curp', label: 'CURP', value: f.curp, maxlength: 18 })}
+          <button type="submit" class="btn btn-primary" ${controller.fondeo.isLoading ? 'disabled' : ''}>${icon('search', { cls: 'icon-sm' })} Buscar</button>
+        </form>
+        <p class="help-text">Solo se muestran los datos necesarios para localizar la cuenta.</p>
+      </div>
+    </details>
+    ${sel ? `
+    <section class="card stack-xs" aria-label="Cliente seleccionado">
+      <span class="help-text">Cliente seleccionado</span>
+      <strong>${escapeHtml(nombreCompletoResumen(sel))}</strong>
+      <span class="help-text">${escapeHtml(sel.correo || '')}</span>
+    </section>` : ''}
   `;
 }
 
-function renderResultados(controller) {
-  const { resultados, busquedaHecha, isLoading } = controller.fondeo;
-  if (isLoading) return '';
-  if (!busquedaHecha) return '';
-  if (resultados.length === 0) {
-    return renderEmpty({ titulo: 'Sin resultados', descripcion: 'Ningún cliente coincide con esos datos. Ajusta la búsqueda.', iconName: 'search' });
-  }
+function stepBuscar({ controller }) {
+  const { resultados, busquedaHecha, isLoading, error } = controller.fondeo;
+  const filas = resultados.map((c) => `
+    <tr>
+      <td data-label="Cliente"><strong>${escapeHtml(nombreCompletoResumen(c))}</strong></td>
+      <td data-label="Correo">${escapeHtml(c.correo || '—')}</td>
+      <td data-label="Estatus"><span class="badge ${String(c.estatus || '').toUpperCase() === 'ACTIVO' ? 'badge-success' : 'badge-neutral'}">${escapeHtml(String(c.estatus || ''))}</span></td>
+      <td data-label="Acción"><button type="button" class="btn btn-primary btn-sm" data-cliente-id="${c.clienteId}" aria-label="Elegir a ${escapeHtml(nombreCompletoResumen(c))} para abonar">Elegir</button></td>
+    </tr>`).join('');
   return `
-    <ul class="list-plain stack-sm" role="list">
-      ${resultados.map((c) => `
-        <li class="card-row">
-          <button type="button" class="btn-row" data-cliente-id="${c.clienteId}">
-            <span class="icon-badge">${icon('person')}</span>
-            <span class="stack-xs">
-              <strong>${escapeHtml(nombreCompletoResumen(c))}</strong>
-              <span class="help-text">${escapeHtml(c.correo || '')} · ${escapeHtml(String(c.estatus || ''))}</span>
-            </span>
-            ${icon('chevron')}
-          </button>
-        </li>
-      `).join('')}
-    </ul>
+    <section class="card stack-md gestion-tabla" aria-labelledby="fondeo-buscar-h">
+      <div class="gestion-tabla-cabecera">
+        <div><h2 id="fondeo-buscar-h">Clientes</h2><p class="help-text">Elige un cliente para ver sus cuentas activas y registrar un abono de demostración.</p></div>
+        <button type="button" class="btn btn-secondary btn-sm" id="fondeo-recargar" ${isLoading ? 'disabled' : ''}>Actualizar</button>
+      </div>
+      ${isLoading ? renderLoading('Buscando clientes…') : ''}
+      ${error ? renderBanner(error) : ''}
+      ${!isLoading && busquedaHecha && resultados.length === 0
+        ? renderEmpty({ titulo: 'Sin resultados', descripcion: 'Ningún cliente coincide con esos datos. Ajusta la búsqueda.', iconName: 'search' }) : ''}
+      ${resultados.length ? `<div class="table-wrap"><table class="gestion-table">
+        <caption class="sr-only">Clientes disponibles para fondeo</caption>
+        <thead><tr><th scope="col">Cliente</th><th scope="col">Correo</th><th scope="col">Estatus</th><th scope="col">Acción</th></tr></thead>
+        <tbody>${filas}</tbody></table></div>` : ''}
+    </section>
   `;
 }
 
 function stepCuentas({ controller }) {
   const { clienteSeleccionado, cuentas, isLoading, error } = controller.fondeo;
   return `
-    <section class="card stack-md" aria-labelledby="fondeo-cuentas-h">
-      <button type="button" class="btn btn-text" id="fondeo-volver-buscar">${icon('back', { cls: 'icon-sm' })} Buscar otro cliente</button>
-      <h2 id="fondeo-cuentas-h">${escapeHtml(nombreCompletoResumen(clienteSeleccionado))}</h2>
-      <p class="help-text">Selecciona la cuenta activa a la que se abonará.</p>
+    <section class="card stack-md gestion-tabla" aria-labelledby="fondeo-cuentas-h">
+      <button type="button" class="btn btn-text" id="fondeo-volver-buscar">${icon('back', { cls: 'icon-sm' })} Volver a clientes</button>
+      <div><h2 id="fondeo-cuentas-h">${escapeHtml(nombreCompletoResumen(clienteSeleccionado))}</h2>
+        <p class="help-text">Selecciona la cuenta activa a la que se abonará.</p></div>
       ${isLoading ? renderLoading('Cargando cuentas…') : ''}
       ${error ? renderBanner(error) : ''}
       ${!isLoading && cuentas.length === 0
         ? renderEmpty({ titulo: 'Sin cuentas activas', descripcion: 'Este cliente no tiene cuentas activas disponibles para fondeo.', iconName: 'info' })
-        : `<ul class="list-plain stack-sm" role="list">
-            ${cuentas.map((cu) => `
-              <li class="card-row">
-                <button type="button" class="btn-row" data-cuenta-id="${cu.cuentaId}">
-                  <span class="icon-badge">${icon('bank')}</span>
-                  <span class="stack-xs"><strong>Cuenta ${escapeHtml(String(cu.cuentaId))}</strong><span class="help-text">Saldo actual: ${escapeHtml(formatMxn(cu.saldo))}</span></span>
-                  ${icon('chevron')}
-                </button>
-              </li>
-            `).join('')}
-          </ul>`}
+        : `<div class="table-wrap"><table class="gestion-table">
+            <caption class="sr-only">Cuentas activas del cliente</caption>
+            <thead><tr><th scope="col">Cuenta</th><th scope="col">Saldo actual</th><th scope="col">Acción</th></tr></thead>
+            <tbody>${cuentas.map((cu) => `
+              <tr>
+                <td data-label="Cuenta"><strong>Cuenta ${escapeHtml(String(cu.cuentaId))}</strong></td>
+                <td data-label="Saldo actual">${escapeHtml(formatMxn(cu.saldo))}</td>
+                <td data-label="Acción"><button type="button" class="btn btn-primary btn-sm" data-cuenta-id="${cu.cuentaId}" aria-label="Abonar a la cuenta ${escapeHtml(String(cu.cuentaId))}">Abonar</button></td>
+              </tr>`).join('')}</tbody></table></div>`}
     </section>
   `;
 }
@@ -108,10 +117,6 @@ function stepConfirmar({ controller }) {
   return `
     <section class="card stack-md" aria-labelledby="fondeo-confirmar-h">
       <h2 id="fondeo-confirmar-h">Confirma el abono</h2>
-      <div class="status-banner status-simulacion" role="status">
-        <div class="status-header">${icon('flask')}<h2>Dinero ficticio de demostración</h2></div>
-        <p>${LEYENDA_DEMO}. No se envía ningún pago real a GestoPago.</p>
-      </div>
       <dl class="summary-list">
         <div><dt>Cliente</dt><dd>${escapeHtml(nombreCompletoResumen(clienteSeleccionado))}</dd></div>
         <div><dt>Cuenta</dt><dd>${escapeHtml(String(cuentaSeleccionadaId))}</dd></div>
@@ -157,27 +162,36 @@ function stepConstancia({ controller }) {
 export function viewFondeo({ controller, doc }) {
   const appEl = doc.getElementById('gpago-app');
   const stage = controller.fondeo.stage;
-  const body = stage === 'buscar' ? stepBuscar({ controller, doc })
+  const body = stage === 'buscar' ? stepBuscar({ controller })
     : stage === 'cuentas' ? stepCuentas({ controller })
     : stage === 'formulario' ? stepFormulario({ controller })
     : stage === 'confirmar' ? stepConfirmar({ controller })
     : stepConstancia({ controller });
 
   appEl.innerHTML = `
-    <section class="form-shell stack-md">
+    <section class="gestion-shell stack-lg">
       <h1 tabindex="-1">Fondeo de demostración</h1>
-      ${body}
+      <div class="gestion-grid">
+        <aside class="gestion-lateral stack-md" aria-label="Filtros">${acordeonFiltros(controller)}</aside>
+        <div class="gestion-principal">${body}</div>
+      </div>
     </section>
   `;
 
+  doc.querySelectorAll?.('details[data-acc]').forEach((d) => d.addEventListener('toggle', () => { controller.fondeo.acordeonAbierto = d.open; }));
+  for (const [id, campo] of [['fondeo-nombre', 'nombreFiltro'], ['fondeo-correo', 'correo'], ['fondeo-curp', 'curp']]) {
+    doc.getElementById(id)?.addEventListener('input', (e) => aplicarFiltroInput(e.target, campo));
+  }
+  doc.getElementById('fondeo-buscar-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    controller.actualizarFiltroFondeo('nombre', doc.getElementById('fondeo-nombre')?.value || '');
+    controller.actualizarFiltroFondeo('correo', doc.getElementById('fondeo-correo')?.value || '');
+    controller.actualizarFiltroFondeo('curp', doc.getElementById('fondeo-curp')?.value || '');
+    controller.buscarClientesFondeo();
+  });
+
   if (stage === 'buscar') {
-    doc.getElementById('fondeo-buscar-form')?.addEventListener('submit', (e) => {
-      e.preventDefault();
-      controller.actualizarFiltroFondeo('nombre', doc.getElementById('fondeo-nombre')?.value || '');
-      controller.actualizarFiltroFondeo('correo', doc.getElementById('fondeo-correo')?.value || '');
-      controller.actualizarFiltroFondeo('curp', doc.getElementById('fondeo-curp')?.value || '');
-      controller.buscarClientesFondeo();
-    });
+    doc.getElementById('fondeo-recargar')?.addEventListener('click', () => controller.buscarClientesFondeo());
     doc.querySelectorAll('[data-cliente-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = Number(btn.getAttribute('data-cliente-id'));
@@ -192,13 +206,34 @@ export function viewFondeo({ controller, doc }) {
     });
   } else if (stage === 'formulario') {
     doc.getElementById('fondeo-volver-cuentas')?.addEventListener('click', () => controller.volverACuentasFondeo());
-    const form = doc.getElementById('fondeo-form');
-    form?.addEventListener('submit', (e) => {
+    const filtroFondeo = { monto: 'montoPago', motivo: 'motivo', referencia: 'referenciaFondeo' };
+    for (const campo of ['monto', 'motivo', 'referencia']) {
+      const id = `fondeo-${campo}`;
+      const el = doc.getElementById(id);
+      if (!el) continue;
+      el.addEventListener('input', () => {
+        const valor = aplicarFiltroInput(el, filtroFondeo[campo]);
+        const teniaError = Boolean(controller.fondeo.erroresForm[campo]);
+        controller.actualizarCampoAbono(campo, valor, { silent: true });
+        if (teniaError || valor.trim().length > 0) {
+          const err = controller.validarCampoAbono(campo, valor, { alSalir: false });
+          applyFieldError(doc, id, err || '');
+        }
+      });
+      el.addEventListener('blur', () => {
+        const err = controller.validarCampoAbono(campo, el.value, { alSalir: true });
+        applyFieldError(doc, id, err || '');
+      });
+    }
+    doc.getElementById('fondeo-form')?.addEventListener('submit', (e) => {
       e.preventDefault();
-      controller.actualizarCampoAbono('monto', doc.getElementById('fondeo-monto')?.value || '');
-      controller.actualizarCampoAbono('motivo', doc.getElementById('fondeo-motivo')?.value || '');
-      controller.actualizarCampoAbono('referencia', doc.getElementById('fondeo-referencia')?.value || '');
+      for (const campo of ['monto', 'motivo', 'referencia']) {
+        controller.actualizarCampoAbono(campo, doc.getElementById(`fondeo-${campo}`)?.value || '', { silent: true });
+      }
       controller.revisarAbono();
+      const errores = controller.fondeo.erroresForm;
+      const primero = ['monto', 'motivo', 'referencia'].find((c) => errores[c]);
+      if (primero) doc.getElementById(`fondeo-${primero}`)?.focus?.();
     });
     const errores = controller.fondeo.erroresForm;
     applyFieldError(doc, 'fondeo-monto', errores.monto || '');

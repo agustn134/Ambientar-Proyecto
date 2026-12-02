@@ -1,3 +1,5 @@
+import { mensajeCliente } from './mensajes-cliente.mjs';
+import { FILTROS_INICIALES, filtrarProductos, filtrosActivos, ordenarProductos } from './catalog-filtros.mjs';
 import { reglasCompra } from './purchase-rules.mjs';
 import {
   DEFAULT_PUBLIC_API_BASE_URL,
@@ -39,6 +41,7 @@ export class GpagoWebController {
     this.isBusy = false;
     this.feedback = null; // { tone: 'success'|'rejected'|'pending'|'network', title, description }
     this.sessionExpiredNotice = false;
+    this.avisoSesion = null; // { title, description } del diálogo de sesión terminada
 
     this.desafio = null;
     this.conflicto = null;
@@ -58,6 +61,11 @@ export class GpagoWebController {
       pageSize: 12,
       selectedCategoryId: null,
       filterAll: true,
+      precio: 'TODOS',
+      destino: 'TODOS',
+      soloDisponibles: false,
+      orden: 'RELEVANCIA',
+      acordeones: { buscar: true, categorias: true, precio: true, tipo: false },
       selectedProduct: null,
       detailId: null, // id de producto cuando se muestra la página de detalle
       detailNotFound: false,
@@ -111,6 +119,7 @@ export class GpagoWebController {
     this.recuperacion = { correo: '', token: '', password: '', confirmar: '', busy: false, mensaje: '', error: '' };
 
     this.modal = null; // { kind: 'catalog-detail'|'history-detail' }
+    this.confirmandoCierre = false; // diálogo de confirmación al cerrar sesión
   }
 
   #estadoInicialGestion() {
@@ -143,6 +152,7 @@ export class GpagoWebController {
       reversionKey: null, reversionPayload: null,
       clientesPage: 0, clientesTotalPaginas: 0, usuariosPage: 0, usuariosTotalPaginas: 0,
       editor: null,
+      acordeones: { clientes: true, usuarios: false, cuentas: false }, // estado abierto/cerrado de los acordeones del tablero
     };
   }
 
@@ -188,6 +198,7 @@ export class GpagoWebController {
   descartarAvisoSesionExpirada() {
     if (!this.sessionExpiredNotice) return;
     this.sessionExpiredNotice = false;
+    this.avisoSesion = null;
     this.#notify();
   }
 
@@ -202,7 +213,7 @@ export class GpagoWebController {
     return false;
   }
 
-  async verificarVigenciaLocal() {
+  async verificarVigenciaLocal(descripcion = null) {
     const s = this.session || this.sessionStore.read();
     if (s && s.accessToken) {
       const expMs = Date.parse(s.expiresAt);
@@ -213,7 +224,7 @@ export class GpagoWebController {
     this.#expulsarLocalmente({
       tone: 'pending',
       title: 'Sesión expirada',
-      description: 'Tu sesión Web venció por tiempo de seguridad. Inicia sesión de nuevo con tu correo y un código de verificación.',
+      description: descripcion || 'Tu sesión Web venció por tiempo de seguridad. Inicia sesión de nuevo con tu correo y un código de verificación.',
     });
     return false;
   }
@@ -229,9 +240,10 @@ export class GpagoWebController {
     this.modal = null;
     this.#resetProtectedModules();
     this.sessionExpiredNotice = true;
-    this.feedback = feedback;
+    this.avisoSesion = feedback ? { title: feedback.title, description: feedback.description } : null;
     this.stage = 'login';
     this.activeTab = 'home';
+    this.feedback = null; // el aviso se muestra una sola vez, en el diálogo
     this.#notify();
   }
 
@@ -246,6 +258,11 @@ export class GpagoWebController {
       pageSize: 12,
       selectedCategoryId: null,
       filterAll: true,
+      precio: 'TODOS',
+      destino: 'TODOS',
+      soloDisponibles: false,
+      orden: 'RELEVANCIA',
+      acordeones: { buscar: true, categorias: true, precio: true, tipo: false },
       selectedProduct: null,
       detailId: null,
       detailNotFound: false,
@@ -286,18 +303,34 @@ export class GpagoWebController {
     this.gestion = this.#estadoInicialGestion();
   }
 
-  async #handleApiError(err, fallbackTitle) {
+  /** El aviso global solo se ve en la pantalla/servicio donde ocurrió; al cambiar de contexto desaparece. */
+  #ambitoFeedback() {
+    if (this.stage !== 'home') return null; // login/registro/OTP: el aviso pertenece a todo el flujo
+    return `${this.activeTab}|${this.catalog?.detailId ?? ''}|${this.purchase?.producto?.idProducto ?? ''}`;
+  }
+
+  get feedback() {
+    if (!this._feedback) return null;
+    return this._feedbackAmbito == null || this._feedbackAmbito === this.#ambitoFeedback() ? this._feedback : null;
+  }
+
+  set feedback(valor) {
+    this._feedback = valor ?? null;
+    this._feedbackAmbito = valor ? this.#ambitoFeedback() : null;
+  }
+
+  async #handleApiError(err, fallbackTitle, { local = false, sesion = null } = {}) {
     // Solo 401 (NO_AUTENTICADO) expulsa la sesión. Un 403 es falta de permiso: la sesión sigue vigente.
     if (err instanceof GpagoWebApiException && err.esNoAutenticado) {
       this.#expulsarLocalmente({
         tone: 'pending',
         title: 'Sesión revocada o expirada',
         description:
-          'Tu sesión dejó de ser válida (pudo cerrarse desde Android u otra pestaña, o expirar). Vuelve a iniciar sesión.',
+          sesion || 'Tu sesión dejó de ser válida (pudo cerrarse desde Android u otra pestaña, o expirar). Vuelve a iniciar sesión.',
       });
       return true;
     }
-    this.feedback = this.#feedbackFromError(err, fallbackTitle);
+    if (!local) this.feedback = this.#feedbackFromError(err, fallbackTitle);
     this.#notify();
     return false;
   }
@@ -326,6 +359,8 @@ export class GpagoWebController {
     if (err?.statusCode === 429) {
       return { tone: 'pending', title: 'Límite de solicitudes alcanzado', description: err.mensaje };
     }
+    const amigable = mensajeCliente(err);
+    if (amigable) return { tone: 'rejected', title: amigable.title || fallbackTitle, description: amigable.description };
     const detail = err?.errores?.length
       ? err.errores.map((e) => e.mensaje).join(' ')
       : err?.mensaje || 'Ocurrió un problema inesperado. Intenta de nuevo en unos momentos.';
@@ -520,8 +555,22 @@ export class GpagoWebController {
     }
   }
 
+  /** Primer paso del cierre de sesión: abre la confirmación; no revoca nada todavía. */
+  pedirCerrarSesion() {
+    if (this.isBusy || !this.session) return;
+    this.confirmandoCierre = true;
+    this.#notify();
+  }
+
+  cancelarCierreSesion() {
+    if (!this.confirmandoCierre) return;
+    this.confirmandoCierre = false;
+    this.#notify();
+  }
+
   async cerrarSesion() {
     if (this.isBusy) return;
+    this.confirmandoCierre = false;
     this.isBusy = true;
     const token = this.session?.accessToken;
     this.#notify();
@@ -567,13 +616,16 @@ export class GpagoWebController {
     if (tab === 'catalog') this.catalog.detailId = null;
     if (tab === 'history') this.history.detailId = null;
     this.#notify();
-    if (tab === 'catalog' && !this.catalog.hasLoaded && !this.esSimulacion) {
+    if (tab === 'catalog' && !this.catalog.hasLoaded) {
       await this.cargarCatalogo();
-    } else if (tab === 'history' && !this.history.hasLoaded && !this.esSimulacion) {
+    } else if (tab === 'history' && !this.history.hasLoaded) {
       await this.cargarHistorial(0);
       await this.cargarAbonosPropios(0);
-    } else if (tab === 'gestion' && !this.gestion.permisosPropios) {
-      await this.cargarPermisosPropiosGestion();
+    } else if (tab === 'fondeo' && !this.fondeo.busquedaHecha) {
+      await this.buscarClientesFondeo();
+    } else if (tab === 'gestion') {
+      if (!this.gestion.permisosPropios) await this.cargarPermisosPropiosGestion();
+      if (!this.gestion.usuariosBusquedaHecha) await this.buscarUsuariosGestion(0);
     }
   }
 
@@ -637,7 +689,7 @@ export class GpagoWebController {
     }
     if (name === 'detalle') return this.seleccionarProductoPorId(params.id);
     if (name === 'comprobante') {
-      if (!this.history.hasLoaded && !this.esSimulacion) this.cargarHistorial(0);
+      if (!this.history.hasLoaded) this.cargarHistorial(0);
       return this.abrirDetalleHistorial(params.id, { modal: false });
     }
     if (name === 'pagar' && !this.purchase.producto) return this.seleccionarTab('catalog');
@@ -685,18 +737,27 @@ export class GpagoWebController {
   }
 
   get catalogFiltrados() {
-    const q = this.catalog.searchQuery.trim().toLowerCase();
-    return this.catalog.productos.filter((item) => {
-      if (!this.catalog.filterAll && item.idCatTipoServicio !== this.catalog.selectedCategoryId) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        String(item.producto || '').toLowerCase().includes(q) ||
-        String(item.servicio || '').toLowerCase().includes(q) ||
-        String(item.idProducto || '').includes(q)
-      );
-    });
+    return ordenarProductos(filtrarProductos(this.catalog.productos, this.catalog), this.catalog.orden);
+  }
+
+  get catalogFiltrosActivos() { return filtrosActivos(this.catalog); }
+
+  /** Cambia un filtro del catálogo (precio, destino, soloDisponibles, orden) y vuelve a la primera página. */
+  actualizarFiltroCatalogo(campo, valor) {
+    if (!['precio', 'destino', 'soloDisponibles', 'orden'].includes(campo)) return;
+    this.catalog[campo] = campo === 'soloDisponibles' ? Boolean(valor) : String(valor);
+    this.catalog.page = 0;
+    this.#notify();
+  }
+
+  limpiarFiltrosCatalogo() {
+    Object.assign(this.catalog, { ...FILTROS_INICIALES });
+    this.catalog.page = 0;
+    this.#notify();
+  }
+
+  alternarAcordeonCatalogo(clave, abierto) {
+    if (clave in this.catalog.acordeones) this.catalog.acordeones[clave] = Boolean(abierto);
   }
 
   get catalogTotalPaginas() { return Math.ceil(this.catalogFiltrados.length / this.catalog.pageSize); }
@@ -747,7 +808,6 @@ export class GpagoWebController {
     this.catalog.detailId = Number(idProducto);
     this.catalog.detailNotFound = false;
     this.#notify();
-    if (this.esSimulacion) return;
     if (!this.catalog.hasLoaded) await this.cargarCatalogo();
     const found = this.catalog.productos.find((p) => Number(p.idProducto) === Number(idProducto)) ?? null;
     this.catalog.selectedProduct = found;
@@ -803,6 +863,7 @@ export class GpagoWebController {
       return;
     }
     this.modal = null;
+    this.feedback = null;
     this.activeTab = 'purchase';
     this.purchase = {
       stage: 'capture',
@@ -873,7 +934,7 @@ export class GpagoWebController {
     const telefono = reglas.telefono ? String(telefonoRaw ?? destinoRaw ?? '').trim() : null;
     const referencia = reglas.referencia ? String(referenciaRaw ?? (!reglas.telefono ? destinoRaw : '') ?? '').trim() : null;
     if (reglas.telefono && !/^\d{10}$/.test(telefono)) { fail('El teléfono debe contener exactamente 10 dígitos numéricos.'); return; }
-    if (reglas.referencia && (!/^[A-Za-z0-9]+$/.test(referencia) || referencia.length < (reglas.referenciaMinima ?? 1) || referencia.length > (reglas.referenciaMaxima ?? 100))) { fail('Revisa la referencia de tu recibo: su formato o longitud no corresponde al servicio.'); return; }
+    if (reglas.referencia && (!/^[A-Za-z0-9-]+$/.test(referencia) || referencia.length < (reglas.referenciaMinima ?? 1) || referencia.length > (reglas.referenciaMaxima ?? 100))) { fail('Revisa la referencia de tu recibo: su formato o longitud no corresponde al servicio.'); return; }
     if ((reglas.montoFijo != null && Number(cleanMonto) !== Number(reglas.montoFijo)) || Number(cleanMonto) < Number(reglas.montoMinimo) || Number(cleanMonto) > Number(reglas.montoMaximo)) { fail('El importe no corresponde al permitido para este producto.'); return; }
 
     const pagoReq = {
@@ -905,7 +966,7 @@ export class GpagoWebController {
       this.purchase.pollAttempts = 0;
       this.purchase.stage = 'review';
     } catch (err) {
-      if (await this.#handleApiError(err, 'No se pudo prevalidar la operación')) return;
+      if (await this.#handleApiError(err, 'No se pudo prevalidar la operación', { local: true })) return;
       this.purchase.error = this.#feedbackFromError(err, 'Validación rechazada');
     } finally {
       this.purchase.isSubmitting = false;
@@ -929,7 +990,7 @@ export class GpagoWebController {
     ) {
       return;
     }
-    if (!(await this.verificarVigenciaLocal()) || this.purchase.isSubmitting) return;
+    if (!(await this.verificarVigenciaLocal('Tu sesión venció antes de confirmar el pago. Inicia sesión y revisa tu Historial antes de repetirlo.')) || this.purchase.isSubmitting) return;
     this.purchase.isSubmitting = true;
     this.purchase.error = null;
     this.purchase.noRegistrada = false;
@@ -946,13 +1007,13 @@ export class GpagoWebController {
       }
       await this.#aplicarEstadoOperacion(op);
     } catch (err) {
-      if (await this.#handleApiError(err, 'No pudimos confirmar tu pago')) return;
+      if (await this.#handleApiError(err, 'No pudimos confirmar tu pago', { local: true, sesion: 'Tu sesión venció antes de confirmar el pago. Inicia sesión y revisa tu Historial antes de repetirlo.' })) return;
       if (this.#esIncertidumbreComunicacion(err)) {
         this.purchase.error = this.#feedbackFromError(err, 'Comunicación incierta');
         this.purchase.outcomeKind = 'uncertain';
         this.purchase.stage = 'result';
       } else {
-        this.purchase.error = this.#feedbackFromError(err, `Operación rechazada (${err.codigo || 'ERROR'})`);
+        this.purchase.error = this.#feedbackFromError(err, 'No se pudo completar el pago');
         this.purchase.outcomeKind = 'rejected';
         this.purchase.stage = 'result';
       }
@@ -1007,7 +1068,7 @@ export class GpagoWebController {
         }
       }
     } catch (err) {
-      if (await this.#handleApiError(err, 'No se pudo consultar la operación')) return;
+      if (await this.#handleApiError(err, 'No se pudo consultar la operación', { local: true })) return;
       if (this.#esIncertidumbreComunicacion(err)) {
         this.purchase.error = this.#feedbackFromError(err, 'Comunicación incierta');
         this.purchase.outcomeKind = 'uncertain';
@@ -1036,7 +1097,7 @@ export class GpagoWebController {
       });
       await this.#aplicarEstadoOperacion(op);
     } catch (err) {
-      if (await this.#handleApiError(err, 'No se pudo conciliar la operación')) return;
+      if (await this.#handleApiError(err, 'No se pudo conciliar la operación', { local: true })) return;
       if (this.#esIncertidumbreComunicacion(err)) {
         this.purchase.error = this.#feedbackFromError(err, 'Comunicación incierta');
         this.purchase.outcomeKind = 'uncertain';
@@ -1255,13 +1316,38 @@ export class GpagoWebController {
     this.#notify();
   }
 
-  actualizarCampoAbono(campo, valor) {
+  validarCampoAbono(campo, valor = this.fondeo.form[campo], { alSalir = true } = {}) {
+    if (!['monto', 'motivo', 'referencia'].includes(campo)) return null;
+    let err = null;
+    if (campo === 'monto') {
+      const texto = String(valor ?? '').trim().replace(',', '.');
+      if (!alSalir && !this.fondeo.erroresForm.monto && (!texto || /^\d+\.$/.test(texto))) {
+        err = null;
+      } else {
+        err = this.#validarCampoMonto(valor);
+      }
+    } else if (campo === 'motivo') {
+      const texto = String(valor ?? '').trim();
+      if (!alSalir && !this.fondeo.erroresForm.motivo && !texto) {
+        err = null;
+      } else {
+        err = this.#validarCampoMotivo(valor);
+      }
+    } else if (campo === 'referencia') {
+      err = this.#validarCampoReferencia(valor);
+    }
+    this.fondeo.erroresForm = { ...this.fondeo.erroresForm, [campo]: err };
+    return err;
+  }
+
+  actualizarCampoAbono(campo, valor, { silent = false } = {}) {
     if (!['monto', 'motivo', 'referencia'].includes(campo)) return;
     this.fondeo.form = { ...this.fondeo.form, [campo]: valor };
     if (this.fondeo.erroresForm[campo]) {
-      this.fondeo.erroresForm = { ...this.fondeo.erroresForm, [campo]: null };
+      const err = this.validarCampoAbono(campo, valor, { alSalir: false });
+      this.fondeo.erroresForm = { ...this.fondeo.erroresForm, [campo]: err };
     }
-    this.#notify();
+    if (!silent) this.#notify();
   }
 
   /** Paso de revisión explícita antes de enviar: nunca se registra un abono sin confirmación. */
@@ -1296,6 +1382,7 @@ export class GpagoWebController {
 
   async confirmarYEnviarAbono() {
     if (this.fondeo.isSubmitting || !this.#requireOnline('registrar el abono')) return;
+    if (!(await this.verificarVigenciaLocal('Tu sesión venció antes de confirmar el abono, por eso no se aplicó ningún abono. Inicia sesión y repite la operación.'))) return;
     this.fondeo.isSubmitting = true;
     this.fondeo.error = null;
     this.#notify();
@@ -1308,12 +1395,15 @@ export class GpagoWebController {
         monto: f.monto.trim().replace(',', '.'),
         motivo: f.motivo.trim(),
         referencia: f.referencia.trim() || null,
+        cuentaPropia: this.cuentas.some((c) => c.cuentaId === this.fondeo.cuentaSeleccionadaId),
       });
       this.fondeo.abono = abono;
       this.fondeo.stage = 'constancia';
     } catch (err) {
-      if (await this.#handleApiError(err, 'No se pudo registrar el abono')) return;
-      if (err?.codigo === 'FONDEO_DEMO_DESHABILITADO') {
+      if (await this.#handleApiError(err, 'No se pudo registrar el abono', { sesion: 'Tu sesión venció antes de confirmar el abono, por eso no se aplicó ningún abono. Inicia sesión y repite la operación.' })) return;
+      if (err?.codigo === 'SIN_PERMISO_FONDEO') {
+        this.fondeo.error = { tone: 'rejected', title: 'Sin permiso de fondeo', description: 'Tu usuario no tiene el permiso de fondeo de demostración.' };
+      } else if (err?.codigo === 'FONDEO_DEMO_DESHABILITADO') {
         this.fondeo.error = {
           tone: 'rejected',
           title: 'Fondeo de demostración deshabilitado',
@@ -1400,6 +1490,42 @@ export class GpagoWebController {
     this.gestion.mensaje = null;
     this.gestion.error = null;
     this.#notify();
+  }
+
+  /** Recuerda si un acordeón del tablero está abierto; no re-renderiza (el <details> ya cambió solo). */
+  alternarAcordeonGestion(clave, abierto) {
+    if (clave in this.gestion.acordeones) this.gestion.acordeones[clave] = Boolean(abierto);
+  }
+
+  /** Baja lógica o reactivación de un cliente desde la tabla de usuarios (no hay borrado físico). */
+  async cambiarEstadoClientePorId(clienteId, activar) {
+    const g = this.gestion;
+    if (!this.esEjecutivo || g.isCambiandoEstado || !this.#requireOnline(activar ? 'reactivar el cliente' : 'desactivar el cliente')) return;
+    g.isCambiandoEstado = true; g.error = null; g.mensaje = null; this.#notify();
+    try {
+      const accion = activar ? this.api.reactivarCliente : this.api.desactivarCliente;
+      await accion.call(this.api, { accessToken: this.session.accessToken, clienteId });
+      if (this.gestion !== g) return;
+      g.mensaje = activar
+        ? { tone: 'success', title: 'Cliente reactivado', description: 'El cliente, su usuario y sus cuentas quedaron activos de nuevo.' }
+        : { tone: 'success', title: 'Cliente desactivado', description: 'El cliente, su usuario y sus cuentas quedaron inactivos.' };
+      g.isCambiandoEstado = false;
+      g.usuariosBusquedaHecha = false;
+      await this.buscarUsuariosGestion(g.usuariosPage);
+    } catch (err) {
+      if (this.gestion !== g) return;
+      if (await this.#handleApiError(err, 'No se pudo actualizar al cliente')) return;
+      g.error = this.#feedbackFromError(err, 'No se pudo actualizar al cliente');
+    } finally {
+      if (this.gestion === g) { g.isCambiandoEstado = false; this.#notify(); }
+    }
+  }
+
+  /** Restablecimiento de contraseña desde la fila de la tabla. */
+  async restablecerDeUsuario(usuario) {
+    if (!usuario) return;
+    this.gestion.usuarioSeleccionado = usuario;
+    await this.iniciarRestablecimientoDelSeleccionado();
   }
 
   abrirClientesGestion() {

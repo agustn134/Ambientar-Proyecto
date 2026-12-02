@@ -34,11 +34,67 @@ export const CAMPOS = Object.freeze({
   numeroExterior: { apiKey: 'domicilio.numeroExterior', paso: 3 },
   numeroInterior: { apiKey: 'domicilio.numeroInterior', paso: 3 },
   ocupacion: { apiKey: 'informacionLaboral.ocupacion', paso: 5 },
+  rangoIngreso: { apiKey: null, paso: 5 },
   empresa: { apiKey: 'informacionLaboral.empresa', paso: 5 },
   ingresoMensual: { apiKey: 'informacionLaboral.ingresoMensual', paso: 5 },
   password: { apiKey: 'password', paso: 6 },
   confirmacionPassword: { apiKey: null, paso: 6 },
 });
+
+/**
+ * Ocupaciones de respaldo: las mismas que publica `GET /catalogos/ocupaciones`. Se usan solo si
+ * el catálogo no responde, para que el formulario siga siendo utilizable.
+ */
+export const OCUPACIONES_RESPALDO = Object.freeze([
+  'Estudiante', 'Empleado del sector privado', 'Empleado del sector público', 'Comerciante',
+  'Profesionista independiente', 'Trabajador por cuenta propia', 'Docente', 'Personal de salud',
+  'Agricultor o ganadero', 'Operador o conductor', 'Trabajador de la construcción',
+  'Trabajo del hogar y cuidados', 'Jubilado o pensionado', 'En búsqueda de empleo', 'Otra ocupación',
+].map((descripcion, i) => Object.freeze({ id: i + 1, descripcion })));
+
+const fmtMxn0 = (n) => `$${Number(n).toLocaleString('es-MX', { maximumFractionDigits: 0 })}`;
+
+/** Rangos contiguos de ingreso mensual (MXN) a partir de sus cortes superiores. */
+function construirRangos(cortes) {
+  const rangos = [];
+  cortes.forEach((corte, i) => {
+    const previo = i === 0 ? 0 : cortes[i - 1];
+    rangos.push(Object.freeze({
+      id: `r${i}`, min: i === 0 ? 0.01 : previo + 0.01, max: corte,
+      etiqueta: i === 0 ? `Hasta ${fmtMxn0(corte)}` : `${fmtMxn0(previo + 1)} a ${fmtMxn0(corte)}`,
+    }));
+  });
+  const ultimo = cortes[cortes.length - 1];
+  rangos.push(Object.freeze({ id: `r${cortes.length}`, min: ultimo + 0.01, max: null, etiqueta: `Más de ${fmtMxn0(ultimo)}` }));
+  return Object.freeze(rangos);
+}
+
+/** Tabulador de referencia por ocupación (rangos de ingreso mensual, MXN). */
+export const TABULADOR_INGRESOS = Object.freeze({
+  'Estudiante': construirRangos([2000, 5000, 10000]),
+  'Empleado del sector privado': construirRangos([9000, 15000, 25000, 50000, 100000]),
+  'Empleado del sector público': construirRangos([10000, 18000, 30000, 60000]),
+  'Comerciante': construirRangos([8000, 15000, 30000, 60000, 120000]),
+  'Profesionista independiente': construirRangos([10000, 25000, 50000, 100000]),
+  'Trabajador por cuenta propia': construirRangos([6000, 12000, 20000, 40000]),
+  'Docente': construirRangos([10000, 18000, 30000]),
+  'Personal de salud': construirRangos([12000, 22000, 40000, 80000]),
+  'Agricultor o ganadero': construirRangos([5000, 10000, 20000, 50000]),
+  'Operador o conductor': construirRangos([8000, 14000, 22000]),
+  'Trabajador de la construcción': construirRangos([8000, 14000, 25000]),
+  'Trabajo del hogar y cuidados': construirRangos([4000, 8000, 15000]),
+  'Jubilado o pensionado': construirRangos([6000, 12000, 25000, 50000]),
+  'En búsqueda de empleo': construirRangos([3000, 6000, 12000]),
+});
+export const TABULADOR_GENERICO = construirRangos([5000, 10000, 20000, 40000, 80000]);
+
+export const rangosDeIngreso = (ocupacion) => TABULADOR_INGRESOS[String(ocupacion ?? '').trim()] ?? TABULADOR_GENERICO;
+export const rangoPorId = (ocupacion, id) => rangosDeIngreso(ocupacion).find((r) => r.id === id) ?? null;
+export const rangoParaMonto = (ocupacion, monto) => {
+  const n = Number(monto);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return rangosDeIngreso(ocupacion).find((r) => n >= r.min && (r.max === null || n <= r.max)) ?? null;
+};
 
 export const PASOS = Object.freeze(['Nombres', 'Nacimiento y nacionalidad', 'CURP y RFC', 'Domicilio', 'Contacto', 'Ocupación', 'Seguridad y revisión']);
 
@@ -69,6 +125,71 @@ export const Normalizador = {
   },
 };
 
+
+// ── Filtros de captura: bloquean al teclear/pegar lo que el campo no admite ──
+const soloLetras = (v) => String(v ?? '').replace(/[^\p{L} ]/gu, '').replace(/^ +/, '').replace(/ {2,}/g, ' ');
+const soloDigitos = (v, max) => String(v ?? '').replace(/\D/gu, '').slice(0, max);
+const soloAlfanum = (v, re, max) => String(v ?? '').toUpperCase().replace(re, '').slice(0, max);
+const textoDireccion = (v, max) => String(v ?? '').replace(/[^\p{L}\p{Nd} .,#°'\-/]/gu, '').replace(/^ +/, '').replace(/ {2,}/g, ' ').slice(0, max);
+const textoNumero = (v, max) => String(v ?? '').replace(/[^\p{L}\p{Nd} #\-/.]/gu, '').replace(/^ +/, '').replace(/ {2,}/g, ' ').slice(0, max);
+const textoEmpresa = (v, max) => String(v ?? '').replace(/[^\p{L}\p{Nd} .,&'’()\-/]/gu, '').replace(/^ +/, '').replace(/ {2,}/g, ' ').slice(0, max);
+function soloImporte(v) {
+  let s = String(v ?? '').replace(',', '.').replace(/[^0-9.]/g, '');
+  const i = s.indexOf('.');
+  if (i === -1) return s.slice(0, 13);
+  return s.slice(0, i).slice(0, 13) + '.' + s.slice(i + 1).replace(/\./g, '').slice(0, 2);
+}
+/** Devuelve el valor depurado según el tipo de dato del campo; campos sin regla pasan igual. */
+export const FiltrosCaptura = Object.freeze({
+  nombre: (v) => soloLetras(v).slice(0, 38),
+  segundoNombre: (v) => soloLetras(v).slice(0, 38),
+  apellidoPaterno: (v) => soloLetras(v).slice(0, 50),
+  apellidoMaterno: (v) => soloLetras(v).slice(0, 50),
+  curp: (v) => soloAlfanum(v, /[^A-Z0-9]/g, 18),
+  rfc: (v) => soloAlfanum(v, /[^A-ZÑ&0-9]/g, 13),
+  codigoPostal: (v) => soloDigitos(v, 5),
+  telefonoMovil: (v) => soloDigitos(v, 10),
+  telefonoAlternativo: (v) => soloDigitos(v, 10),
+  calle: (v) => textoDireccion(v, 100),
+  numeroExterior: (v) => textoNumero(v, 20),
+  numeroInterior: (v) => textoNumero(v, 20),
+  empresa: (v) => textoEmpresa(v, 100),
+  ingresoMensual: soloImporte,
+  correoElectronico: (v) => String(v ?? '').replace(/[^A-Za-z0-9._%+\-@]/g, '').slice(0, 100),
+  password: (v) => String(v ?? '').replace(/[\s\p{Z}\p{Cc}]/gu, '').slice(0, 72),
+  confirmacionPassword: (v) => String(v ?? '').replace(/[\s\p{Z}\p{Cc}]/gu, '').slice(0, 72),
+  correo: (v) => String(v ?? '').replace(/[^A-Za-z0-9._%+\-@]/g, '').slice(0, 100),
+  codigoOtp: (v) => soloDigitos(v, 6),
+  tokenRestablecimiento: (v) => String(v ?? '').replace(/[\s\p{Z}\p{Cc}]/gu, '').slice(0, 128),
+  confirmarPassword: (v) => String(v ?? '').replace(/[\s\p{Z}\p{Cc}]/gu, '').slice(0, 72),
+  telefonoRecarga: (v) => soloDigitos(v, 10),
+  referenciaPago: (v) => String(v ?? '').replace(/[^\p{L}\p{Nd}\-._/ ]/gu, '').replace(/^ +/, '').replace(/ {2,}/g, ' ').slice(0, 100),
+  montoPago: soloImporte,
+  busquedaCatalogo: (v) => String(v ?? '').replace(/[\p{Cc}]/gu, '').slice(0, 100),
+  nombreFiltro: (v) => soloLetras(v).slice(0, 50),
+  idCliente: (v) => soloDigitos(v, 15),
+  folioUuid: (v) => String(v ?? '').replace(/[^0-9a-fA-F-]/g, '').slice(0, 36),
+  motivo: (v) => String(v ?? '').replace(/[\p{Cc}]/gu, '').slice(0, 140),
+  referenciaFondeo: (v) => String(v ?? '').replace(/[\p{Cc}]/gu, '').slice(0, 60),
+});
+export const filtrarCaptura = (campo, valor) => (FiltrosCaptura[campo] ? FiltrosCaptura[campo](valor) : String(valor ?? ''));
+
+/** Depura un `<input>` en vivo sin mover el cursor si el filtro eliminó caracteres. */
+export function aplicarFiltroInput(el, campoOFilter) {
+  if (!el) return '';
+  const raw = String(el.value ?? '');
+  const filtrar = typeof campoOFilter === 'function' ? campoOFilter : (v) => filtrarCaptura(campoOFilter, v);
+  const depurado = filtrar(raw);
+  if (raw !== depurado) {
+    const start = typeof el.selectionStart === 'number' ? el.selectionStart : null;
+    const pos = start === null ? null : Math.min(depurado.length, filtrar(raw.slice(0, start)).length);
+    el.value = depurado;
+    if (pos !== null && typeof el.setSelectionRange === 'function') {
+      try { el.setSelectionRange(pos, pos); } catch {}
+    }
+  }
+  return depurado;
+}
 const LETRAS_Y_ESPACIOS = /^[\p{L} ]+$/u;
 const FECHA_ISO = /^\d{4}-\d{2}-\d{2}$/;
 const CURP = /^[A-Z][AEIOUX][A-Z]{2}[0-9]{6}[HM](AS|BC|BS|CC|CL|CM|CS|CH|DF|DG|GT|GR|HG|JC|MC|MN|MS|NT|NL|OC|PL|QT|QR|SP|SL|SR|TC|TS|TL|VZ|YN|ZS|NE)[B-DF-HJ-NP-TV-Z]{3}[A-Z0-9][0-9]$/;
@@ -217,13 +338,24 @@ export const Validadores = {
     return Number(enteros) * 100 + Number(dec.padEnd(2, '0'));
   },
 
-  ingresoMensual(raw) {
+  ingresoMensual(raw, rango = null) {
     const v = String(raw ?? '').trim();
     if (!v) return 'El ingreso mensual es obligatorio';
     const centavos = Validadores.parseIngresoCentavos(v);
     if (centavos === null) return 'Usa solo números, hasta 13 enteros y 2 decimales (ej. 12500.50)';
     if (centavos <= 0) return 'El ingreso mensual debe ser mayor a cero';
+    if (rango && (centavos / 100 < rango.min || (rango.max !== null && centavos / 100 > rango.max))) {
+      return `Con el rango elegido (${rango.etiqueta.toLowerCase()}) el ingreso debe ${rango.max === null ? `ser mayor a ${fmtMxn0(Math.round(rango.min))}` : `estar entre ${fmtMxn0(rango.min < 1 ? 1 : Math.round(rango.min))} y ${fmtMxn0(rango.max)}`}`;
+    }
     return null;
+  },
+
+  /** `rango === undefined` = formulario sin tabulador (compatibilidad); '' = falta elegirlo. */
+  rangoIngreso(ocupacion, rango) {
+    if (rango === undefined) return null;
+    if (!String(ocupacion ?? '').trim()) return 'Primero elige tu ocupación';
+    if (!rango) return 'Selecciona un rango de ingreso mensual';
+    return rangoPorId(ocupacion, rango) ? null : 'Ese rango no corresponde a la ocupación elegida';
   },
 
   /** Política real de `PasswordValidator`. No recorta ni altera la contraseña. */
@@ -281,7 +413,8 @@ export function validarPaso(paso, valores, catalogos = {}, hoy = hoyLocal()) {
     numeroInterior: () => Validadores.numeroInterior(v.numeroInterior),
     ocupacion: () => Validadores.ocupacion(v.ocupacion),
     empresa: () => Validadores.empresa(v.empresa),
-    ingresoMensual: () => Validadores.ingresoMensual(v.ingresoMensual),
+    rangoIngreso: () => Validadores.rangoIngreso(v.ocupacion, v.rangoIngreso),
+    ingresoMensual: () => Validadores.ingresoMensual(v.ingresoMensual, rangoPorId(v.ocupacion, v.rangoIngreso)),
     password: () => Validadores.password(v.password),
     confirmacionPassword: () => Validadores.confirmacionPassword(v.password, v.confirmacionPassword),
   };

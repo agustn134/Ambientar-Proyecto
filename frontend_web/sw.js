@@ -6,12 +6,12 @@
  * - Navegaciones a rutas de la app sin conexión devuelven el shell (/index.html).
  * - La nueva versión espera a que el usuario la acepte (SKIP_WAITING): el JWT vive solo en memoria.
  */
-export const CACHE_VERSION = '2026.12.01-10';
+export const CACHE_VERSION = '2026.12.01-19';
 export const CACHE_NAME = `gpago-shell-${CACHE_VERSION}`;
 
 export const SHELL_ASSETS = [
   '/', '/index.html', '/offline.html', '/styles.css', '/app.mjs', '/controller.mjs', '/purchase-rules.mjs',
-  '/views.mjs', '/views-auth.mjs', '/registro.mjs', '/registro-controller.mjs',
+  '/views.mjs', '/catalog-filtros.mjs', '/views-auth.mjs', '/registro.mjs', '/registro-controller.mjs',
   '/views-fondeo.mjs', '/views-gestion.mjs', '/views-restablecimiento.mjs',
   '/identificadores.mjs',
   '/landing-motion.mjs',

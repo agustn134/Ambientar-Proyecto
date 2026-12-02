@@ -63,7 +63,52 @@ public class SimulacionRepository {
             movimiento(cuenta,null,"FONDEO",monto);return saldoBloqueado(cuenta);
         });
     }
+    /** Fondeo ficticio de cualquier cuenta ACTIVA por un EJECUTIVO con permiso_fondeo_demo. Solo simulación. */
+    public Abono fondearComoEjecutivo(long ejecutivo,long cuenta,BigDecimal monto) {
+        return tx.execute(s->{
+            var permiso=sql.query("SELECT 1 FROM usuarios WHERE id=? AND activo AND rol='EJECUTIVO' AND permiso_fondeo_demo",
+                    (r,n)->1,ejecutivo);
+            if(permiso.isEmpty())throw new SimulacionException(403,"SIN_PERMISO_FONDEO");
+            var filas=sql.query("SELECT estatus FROM cuentas WHERE id=? FOR UPDATE",(r,n)->r.getString(1),cuenta);
+            if(filas.isEmpty())throw new SimulacionException(404,"RECURSO_NO_ENCONTRADO");
+            if(!"ACTIVA".equals(filas.get(0)))throw new SimulacionException(422,"CUENTA_INACTIVA");
+            crearSaldo(cuenta);var saldo=saldoBloqueado(cuenta);
+            if(saldo.contabilizado().add(monto).compareTo(new BigDecimal("9999999999999.99"))>0)
+                throw new SimulacionException(422,"LIMITE_SALDO_SIMULADO");
+            sql.update("UPDATE simulacion_saldos SET contabilizado=contabilizado+? WHERE cuenta_id=?",monto,cuenta);
+            Long folio=sql.queryForObject("INSERT INTO simulacion_movimientos(cuenta_id,pago_id,tipo,monto) VALUES (?,NULL,'FONDEO',?) RETURNING id",
+                    Long.class,cuenta,monto);
+            return new Abono(folio,saldoBloqueado(cuenta));
+        });
+    }
+    /** Reserva fondos; si el saldo no alcanza, además de responder 422 deja constancia FAILED en el historial. */
     public Pago reservar(long usuario,long cuenta,String key,String huella,BigDecimal monto,
+                         UUID id,String upc,String cifrado) {
+        try {
+            return reservarEnTransaccion(usuario,cuenta,key,huella,monto,id,upc,cifrado);
+        } catch (SimulacionException ex) {
+            if ("SALDO_SIMULADO_INSUFICIENTE".equals(ex.getCodigo()))
+                registrarRechazo(usuario,cuenta,key,huella,monto,id,upc,cifrado);
+            throw ex;
+        }
+    }
+    /** Transacción propia (la de la reserva ya hizo rollback): no toca saldos ni movimientos. */
+    private void registrarRechazo(long usuario,long cuenta,String key,String huella,BigDecimal monto,
+                                  UUID id,String upc,String cifrado) {
+        try {
+            tx.executeWithoutResult(s->{
+                long cliente=cuenta(usuario,cuenta,true);
+                int n=sql.update("""
+                    INSERT INTO simulacion_pagos(id,cliente_id,cuenta_id,idempotencia,huella,monto,estado,upc,payload_cifrado)
+                    VALUES (?,?,?,?,?,?,'FAILED',?,?) ON CONFLICT (cliente_id,idempotencia) DO NOTHING
+                    """,id,cliente,cuenta,key,huella,monto,upc,cifrado);
+                if(n==1)evento(id,Estado.FAILED);
+            });
+        } catch (RuntimeException ignorada) {
+            // El historial es informativo: nunca debe ocultar el motivo real del rechazo.
+        }
+    }
+    private Pago reservarEnTransaccion(long usuario,long cuenta,String key,String huella,BigDecimal monto,
                          UUID id,String upc,String cifrado) {
         return tx.execute(s->{
             long cliente=cuenta(usuario,cuenta,true);
@@ -182,6 +227,11 @@ public class SimulacionRepository {
     }
 
     public record Detalle(Pago pago, String cifrado, String upc, java.time.LocalDateTime creado, java.time.LocalDateTime actualizado) {}
+    public String estadoCorreo(UUID id) {
+        return sql.query("SELECT entregado_en,intentos FROM simulacion_correos_ticket WHERE pago_id=?",(r,n)->
+            r.getTimestamp(1)!=null?"ENVIADO":r.getInt(2)>=5?"REQUIERE_REVISION":"PENDIENTE",id)
+            .stream().findFirst().orElse("NO_APLICA");
+    }
     public Detalle detalle(long usuario, UUID id) {
         consultar(usuario, id); // Revalida propiedad antes de leer el payload cifrado.
         return sql.queryForObject("SELECT * FROM simulacion_pagos WHERE id=?", (r,n) -> new Detalle(pago(r),

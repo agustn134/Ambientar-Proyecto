@@ -176,6 +176,7 @@ export function normalizarOperacionHistorial(item) {
     servicio: texto(item?.servicio),
     idProducto: item?.idProducto,
     simulado: item?.simulado === true,
+    estadoCorreo: texto(item?.estadoCorreo),
     producto: texto(item?.producto),
     monto: item?.monto,
     estado: String(item?.estado || '').toUpperCase(),
@@ -308,7 +309,7 @@ export class GpagoWebApiClient {
       const env = await this.#requestEnvelope({method:'GET',path:'/api/simulacion/productos',accessToken});
       return (Array.isArray(env.datos) ? env.datos : []).map(p => ({...p, activo:true, simulado:true,
         precio:Number(p.minimo) === Number(p.maximo) ? Number(p.minimo) : null,
-        reglasCompra:{habilitado:true,destino:'TELEFONO',requiereReferencia:p.requiereReferencia,
+        reglasCompra:p.reglasCompra ?? {habilitado:true,destino:p.requiereReferencia ? 'REFERENCIA' : 'TELEFONO',requiereReferencia:p.requiereReferencia,
           referenciaMinima:4,referenciaMaxima:20,montoMinimo:p.minimo,montoMaximo:p.maximo,
           montoFijo:Number(p.minimo) === Number(p.maximo) ? Number(p.minimo) : null}}));
     }
@@ -322,7 +323,14 @@ export class GpagoWebApiClient {
 
   async validarPagoLocal({ accessToken, pago }) {
     // The simulation endpoint validates atomically on creation, not through the real provider contract.
-    if(this.esSimulacion) return {contratoLocalValido:true, simulado:true, validacionDefinitivaAlConfirmar:true};
+    if(this.esSimulacion) {
+      try { return (await this.#requestEnvelope({method:'POST',path:'/api/simulacion/pagos/validar',accessToken,body:pago})).datos; }
+      catch (err) {
+        // Despliegues anteriores de la simulación no exponen /pagos/validar (404/405): la validación definitiva ocurre al confirmar.
+        if (err?.statusCode === 404 || err?.statusCode === 405) return {contratoLocalValido:true, simulado:true, validacionDefinitivaAlConfirmar:true};
+        throw err;
+      }
+    }
     const env = await this.#requestEnvelope({
       method: 'POST',
       path: '/api/gestopago/pagos/validar',
@@ -477,7 +485,20 @@ export class GpagoWebApiClient {
    * Registra un abono administrativo de demostración. Idempotente por clave: repetir la misma
    * clave con el mismo contenido devuelve el mismo folio; con contenido distinto, 409.
    */
-  async registrarAbonoDemo({ accessToken, idempotencyKey, cuentaId, monto, motivo, referencia }) {
+  async registrarAbonoDemo({ accessToken, idempotencyKey, cuentaId, monto, motivo, referencia, cuentaPropia = false }) {
+    if (this.esSimulacion) {
+      // En simulación no existe /ejecutivo/abonos: el saldo ficticio vive en /api/simulacion.
+      const ruta = cuentaPropia ? `/api/simulacion/cuentas/${cuentaId}/fondear` : `/api/simulacion/ejecutivo/cuentas/${cuentaId}/fondear`;
+      const sim = await this.#requestEnvelope({ method: 'POST', path: ruta, accessToken, body: { monto: Number(monto) } });
+      const datos = sim.datos ?? {};
+      const saldo = datos.saldo ?? datos;
+      return {
+        folio: datos.folio != null ? String(datos.folio) : 'No aplica (simulación)',
+        origen: 'SIMULACION', monto: Number(monto), motivo, referenciaEnmascarada: null,
+        saldoDisponible: saldo.disponible, creadoEnServidor: null, simulado: true,
+        leyenda: 'Abono ficticio de simulación · no es un depósito real ni se envía a GestoPago',
+      };
+    }
     const env = await this.#requestEnvelope({
       method: 'POST',
       path: '/ejecutivo/abonos',
@@ -500,6 +521,8 @@ export class GpagoWebApiClient {
 
   /** Abonos propios del cliente autenticado, paginados. */
   async listarAbonosPropios({ accessToken, page = 0, size = 10 }) {
+    // La simulación no tiene /abonos/me: sin historial de abonos propio, no se inventa ninguno.
+    if (this.esSimulacion) return { contenido: [], page: 0, size: Number(size), totalElementos: 0, totalPaginas: 0 };
     const query = new URLSearchParams({ page: String(Number(page)), size: String(Number(size)) });
     const env = await this.#requestEnvelope({
       method: 'GET',
