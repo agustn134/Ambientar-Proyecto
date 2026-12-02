@@ -1,5 +1,5 @@
 import { formatMxn, formatServerTimestamp } from './api-client.mjs';
-import { CAMPOS, OCUPACIONES_RESPALDO, PASOS, rangoPorId, rangosDeIngreso } from './registro.mjs';
+import { aplicarFiltroInput, CAMPOS, filtrarCaptura, OCUPACIONES_RESPALDO, PASOS, rangoPorId, rangosDeIngreso } from './registro.mjs';
 import { ROUTES } from './router.mjs';
 import { escapeHtml, icon, renderBanner } from './ui.mjs';
 import { mountLandingMotion } from './landing-motion.mjs';
@@ -140,13 +140,32 @@ export function viewLanding({ controller, appEl, win }) {
 
 /* ───────────── Autenticación ───────────── */
 
+/** Aviso centrado de sesión terminada (misma presentación que la confirmación de cierre de sesión). */
+export function syncSessionExpiredDialog(controller, doc) {
+  const existente = doc.getElementById('session-expired-dialog');
+  if (!controller.sessionExpiredNotice || controller.stage !== 'login') { existente?.remove(); return; }
+  if (existente) return;
+  const detalle = controller.avisoSesion?.description
+    || 'Por seguridad cerramos tu sesión en esta pestaña. Inicia sesión de nuevo para continuar.';
+  const host = doc.createElement('div');
+  host.id = 'session-expired-dialog';
+  host.className = 'dialog-backdrop';
+  host.setAttribute('data-testid', 'session-expired-card');
+  host.innerHTML = `
+    <div class="dialog-card stack-md" role="alertdialog" aria-modal="true" aria-labelledby="session-expired-t" aria-describedby="session-expired-d">
+      <h2 id="session-expired-t">Tu sesión ha dejado de estar activa</h2>
+      <p id="session-expired-d" class="help-text">${escapeHtml(detalle)}</p>
+      <div class="actions-wrap"><button type="button" class="btn btn-primary" id="ack-expired-btn">Entendido</button></div>
+    </div>`;
+  doc.body.appendChild(host);
+  const cerrar = () => controller.descartarAvisoSesionExpirada();
+  host.addEventListener('click', (e) => { if (e.target === host) cerrar(); });
+  host.addEventListener('keydown', (e) => { if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); if (e.key === 'Escape') cerrar(); } });
+  host.querySelector('#ack-expired-btn').addEventListener('click', cerrar);
+  host.querySelector('#ack-expired-btn').focus();
+}
+
 export function viewLogin({ controller, doc, appEl, state }) {
-  const expiredCard = controller.sessionExpiredNotice
-    ? `<div class="card stack-sm" role="region" aria-label="Aviso de sesión" data-testid="session-expired-card">
-        ${renderBanner({ tone: 'pending', title: 'Tu sesión ha dejado de estar activa', description: 'Por seguridad cerramos tu sesión en esta pestaña. Inicia sesión de nuevo para continuar.' })}
-        <button type="button" id="ack-expired-btn" class="btn btn-secondary">Entendido</button>
-      </div>`
-    : '';
   const email = state.loginEmail || controller.loginEmailPrefill || '';
   appEl.innerHTML = `
     <section class="auth-experience" aria-labelledby="login-heading">
@@ -158,7 +177,6 @@ export function viewLogin({ controller, doc, appEl, state }) {
           <p class="help-text">Ingresa con tu correo y contraseña. Te enviaremos un código de verificación de 6 dígitos a tu correo.</p>
         </div>
         ${renderBanner(controller.feedback)}
-        ${expiredCard}
         <form id="login-form" class="stack-md" novalidate>
           ${fieldHtml({ id: 'login-email', name: 'correo', label: 'Correo electrónico', type: 'email', value: email, autocomplete: 'username', maxlength: 100, required: true, placeholder: 'usuario@dominio.com', disabled: controller.isBusy })}
           ${fieldHtml({ id: 'login-password', name: 'password', label: 'Contraseña', type: 'password', autocomplete: 'current-password', maxlength: 72, required: true, disabled: controller.isBusy, rightAction: passwordToggle('login-password') })}
@@ -173,8 +191,13 @@ export function viewLogin({ controller, doc, appEl, state }) {
     </section>`;
 
   bindPasswordToggles(appEl);
-  doc.getElementById('ack-expired-btn')?.addEventListener('click', () => controller.descartarAvisoSesionExpirada());
-  doc.getElementById('login-email')?.addEventListener('input', (e) => { state.loginEmail = e.target.value; });
+  syncSessionExpiredDialog(controller, doc);
+  doc.getElementById('login-email')?.addEventListener('input', (e) => {
+    state.loginEmail = aplicarFiltroInput(e.target, 'correo');
+  });
+  doc.getElementById('login-password')?.addEventListener('input', (e) => {
+    aplicarFiltroInput(e.target, 'password');
+  });
   doc.getElementById('login-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
@@ -216,6 +239,9 @@ export function viewOtp({ controller, doc, win, appEl }) {
         </form>
       </div>
     </section>`;
+  doc.getElementById('otp-code')?.addEventListener('input', (e) => {
+    aplicarFiltroInput(e.target, 'codigoOtp');
+  });
   doc.getElementById('otp-paste-btn')?.addEventListener('click', async () => {
     try {
       const raw = await win.navigator.clipboard.readText();
@@ -388,7 +414,7 @@ export function viewRegistro({ controller, doc, appEl, state, rerender }) {
     const el = doc.getElementById(`reg-${campo}`);
     if (!el) continue;
     if (campo === 'codigoPostal') {
-      el.addEventListener('input', () => reg.cambiarCodigoPostal(el.value));
+      el.addEventListener('input', () => reg.cambiarCodigoPostal(aplicarFiltroInput(el, 'codigoPostal')));
     } else if (el.tagName === 'SELECT') {
       el.addEventListener('change', () => {
         reg.setValor(campo, el.value);
@@ -398,7 +424,12 @@ export function viewRegistro({ controller, doc, appEl, state, rerender }) {
     } else {
       el.addEventListener('input', () => {
         reg.setValor(campo, el.value);
-        if (el.value !== reg.valores[campo]) el.value = reg.valores[campo];
+        if (el.value !== reg.valores[campo]) {
+          const quitados = el.value.length - reg.valores[campo].length;
+          const pos = Math.max(0, (el.selectionStart ?? el.value.length) - quitados);
+          el.value = reg.valores[campo];
+          try { el.setSelectionRange(pos, pos); } catch { /* tipos sin selección (email) */ }
+        }
         applyFieldError(doc, `reg-${campo}`, reg.errorVisible(campo));
       });
     }

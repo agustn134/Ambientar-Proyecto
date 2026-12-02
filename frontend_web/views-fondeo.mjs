@@ -5,6 +5,7 @@
  * autorización real: el backend revalida rol + permiso en cada petición.
  */
 import { formatMxn, formatServerTimestamp } from './api-client.mjs';
+import { aplicarFiltroInput } from './registro.mjs';
 import { escapeHtml, icon, renderBanner, renderEmpty, renderLoading } from './ui.mjs';
 import { fieldHtml, applyFieldError } from './views-auth.mjs';
 
@@ -178,6 +179,9 @@ export function viewFondeo({ controller, doc }) {
   `;
 
   doc.querySelectorAll?.('details[data-acc]').forEach((d) => d.addEventListener('toggle', () => { controller.fondeo.acordeonAbierto = d.open; }));
+  for (const [id, campo] of [['fondeo-nombre', 'nombreFiltro'], ['fondeo-correo', 'correo'], ['fondeo-curp', 'curp']]) {
+    doc.getElementById(id)?.addEventListener('input', (e) => aplicarFiltroInput(e.target, campo));
+  }
   doc.getElementById('fondeo-buscar-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
     controller.actualizarFiltroFondeo('nombre', doc.getElementById('fondeo-nombre')?.value || '');
@@ -202,15 +206,17 @@ export function viewFondeo({ controller, doc }) {
     });
   } else if (stage === 'formulario') {
     doc.getElementById('fondeo-volver-cuentas')?.addEventListener('click', () => controller.volverACuentasFondeo());
+    const filtroFondeo = { monto: 'montoPago', motivo: 'motivo', referencia: 'referenciaFondeo' };
     for (const campo of ['monto', 'motivo', 'referencia']) {
       const id = `fondeo-${campo}`;
       const el = doc.getElementById(id);
       if (!el) continue;
       el.addEventListener('input', () => {
+        const valor = aplicarFiltroInput(el, filtroFondeo[campo]);
         const teniaError = Boolean(controller.fondeo.erroresForm[campo]);
-        controller.actualizarCampoAbono(campo, el.value, { silent: true });
-        if (teniaError || el.value.trim().length > 0) {
-          const err = controller.validarCampoAbono(campo, el.value, { alSalir: false });
+        controller.actualizarCampoAbono(campo, valor, { silent: true });
+        if (teniaError || valor.trim().length > 0) {
+          const err = controller.validarCampoAbono(campo, valor, { alSalir: false });
           applyFieldError(doc, id, err || '');
         }
       });

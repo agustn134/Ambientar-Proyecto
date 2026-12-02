@@ -5,6 +5,7 @@
  * (edición de clientes, historial ajeno, fondeo de demostración o gestión de roles).
  */
 import { formatMxn, formatServerTimestamp } from './api-client.mjs';
+import { aplicarFiltroInput } from './registro.mjs';
 import { bindPagination, escapeHtml, icon, renderBanner, renderEmpty, renderLoading, renderPagination } from './ui.mjs';
 import { fieldHtml, viewRegistro } from './views-auth.mjs';
 
@@ -345,6 +346,9 @@ export function viewGestion({ controller, doc, state, rerender }) {
   }
 
   if (!detalle) {
+    for (const [id, campo] of [['gestion-cli-nombre', 'nombreFiltro'], ['gestion-cli-correo', 'correo'], ['gestion-cli-curp', 'curp'], ['gestion-usr-correo', 'correo'], ['gestion-cuenta-cliente', 'idCliente']]) {
+      doc.getElementById(id)?.addEventListener('input', (e) => aplicarFiltroInput(e.target, campo));
+    }
     doc.querySelectorAll?.('details[data-acc]').forEach((d) => d.addEventListener('toggle', () => controller.alternarAcordeonGestion(d.getAttribute('data-acc'), d.open)));
     doc.getElementById('gestion-alta-cliente')?.addEventListener('click', () => controller.abrirEditorClienteGestion(true));
     doc.getElementById('gestion-recargar-usuarios')?.addEventListener('click', () => controller.buscarUsuariosGestion(controller.gestion.usuariosPage));
@@ -379,6 +383,9 @@ export function viewGestion({ controller, doc, state, rerender }) {
       else if (act === 'alta') { if (confirmar(`¿Reactivar a ${usuario.correo}?`)) controller.cambiarEstadoClientePorId(cid, true); }
     }));
   } else if (stage === 'detalle-cliente') {
+    for (const [id, campo] of [['gestion-reversion-folio', 'folioUuid'], ['gestion-reversion-motivo', 'motivo']]) {
+      doc.getElementById(id)?.addEventListener('input', (e) => aplicarFiltroInput(e.target, campo));
+    }
     doc.getElementById('gestion-volver-clientes')?.addEventListener('click', () => controller.irAMenuGestion());
     doc.getElementById('gestion-editar-cliente')?.addEventListener('click', () => controller.abrirEditorClienteGestion());
     doc.getElementById('gestion-desactivar-cliente')?.addEventListener('click', () => { if(doc.defaultView.confirm('¿Desactivar este cliente y revocar sus sesiones?')) controller.desactivarClienteSeleccionado(); });

@@ -45,8 +45,11 @@ public class PagoSimuladoService {
             .map(PagoSimuladoService::desdeCatalogo).toList();
     }
     private static Producto desdeCatalogo(GestoPagoProducto p) {
+        // Regla local de demostración según el catálogo: tipoFront 1 con tipoReferencia vacío o "a" captura
+        // el número de teléfono (recargas, paquetes); "b"/"bc" (TAG, pases) y los demás tipoFront piden referencia.
+        String tipoRef = vacio(p.getTipoReferencia()).trim();
         boolean telefono = Objects.equals(p.getIdCatTipoServicio(),13)
-            || (vacio(p.getServicio())+" "+vacio(p.getProducto())).toLowerCase(Locale.ROOT).matches(".*(recarga|móvil|movil|tiempo aire).*" );
+            || (parseIntSeguro(p.getTipoFront())==1 && (tipoRef.isEmpty() || tipoRef.equalsIgnoreCase("a")));
         BigDecimal precio=p.getPrecio();
         boolean fijo=precio!=null && precio.signum()>0;
         BigDecimal minimo=fijo?precio:new BigDecimal("1.00");

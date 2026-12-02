@@ -125,6 +125,71 @@ export const Normalizador = {
   },
 };
 
+
+// ── Filtros de captura: bloquean al teclear/pegar lo que el campo no admite ──
+const soloLetras = (v) => String(v ?? '').replace(/[^\p{L} ]/gu, '').replace(/^ +/, '').replace(/ {2,}/g, ' ');
+const soloDigitos = (v, max) => String(v ?? '').replace(/\D/gu, '').slice(0, max);
+const soloAlfanum = (v, re, max) => String(v ?? '').toUpperCase().replace(re, '').slice(0, max);
+const textoDireccion = (v, max) => String(v ?? '').replace(/[^\p{L}\p{Nd} .,#°'\-/]/gu, '').replace(/^ +/, '').replace(/ {2,}/g, ' ').slice(0, max);
+const textoNumero = (v, max) => String(v ?? '').replace(/[^\p{L}\p{Nd} #\-/.]/gu, '').replace(/^ +/, '').replace(/ {2,}/g, ' ').slice(0, max);
+const textoEmpresa = (v, max) => String(v ?? '').replace(/[^\p{L}\p{Nd} .,&'’()\-/]/gu, '').replace(/^ +/, '').replace(/ {2,}/g, ' ').slice(0, max);
+function soloImporte(v) {
+  let s = String(v ?? '').replace(',', '.').replace(/[^0-9.]/g, '');
+  const i = s.indexOf('.');
+  if (i === -1) return s.slice(0, 13);
+  return s.slice(0, i).slice(0, 13) + '.' + s.slice(i + 1).replace(/\./g, '').slice(0, 2);
+}
+/** Devuelve el valor depurado según el tipo de dato del campo; campos sin regla pasan igual. */
+export const FiltrosCaptura = Object.freeze({
+  nombre: (v) => soloLetras(v).slice(0, 38),
+  segundoNombre: (v) => soloLetras(v).slice(0, 38),
+  apellidoPaterno: (v) => soloLetras(v).slice(0, 50),
+  apellidoMaterno: (v) => soloLetras(v).slice(0, 50),
+  curp: (v) => soloAlfanum(v, /[^A-Z0-9]/g, 18),
+  rfc: (v) => soloAlfanum(v, /[^A-ZÑ&0-9]/g, 13),
+  codigoPostal: (v) => soloDigitos(v, 5),
+  telefonoMovil: (v) => soloDigitos(v, 10),
+  telefonoAlternativo: (v) => soloDigitos(v, 10),
+  calle: (v) => textoDireccion(v, 100),
+  numeroExterior: (v) => textoNumero(v, 20),
+  numeroInterior: (v) => textoNumero(v, 20),
+  empresa: (v) => textoEmpresa(v, 100),
+  ingresoMensual: soloImporte,
+  correoElectronico: (v) => String(v ?? '').replace(/[^A-Za-z0-9._%+\-@]/g, '').slice(0, 100),
+  password: (v) => String(v ?? '').replace(/[\s\p{Z}\p{Cc}]/gu, '').slice(0, 72),
+  confirmacionPassword: (v) => String(v ?? '').replace(/[\s\p{Z}\p{Cc}]/gu, '').slice(0, 72),
+  correo: (v) => String(v ?? '').replace(/[^A-Za-z0-9._%+\-@]/g, '').slice(0, 100),
+  codigoOtp: (v) => soloDigitos(v, 6),
+  tokenRestablecimiento: (v) => String(v ?? '').replace(/[\s\p{Z}\p{Cc}]/gu, '').slice(0, 128),
+  confirmarPassword: (v) => String(v ?? '').replace(/[\s\p{Z}\p{Cc}]/gu, '').slice(0, 72),
+  telefonoRecarga: (v) => soloDigitos(v, 10),
+  referenciaPago: (v) => String(v ?? '').replace(/[^\p{L}\p{Nd}\-._/ ]/gu, '').replace(/^ +/, '').replace(/ {2,}/g, ' ').slice(0, 100),
+  montoPago: soloImporte,
+  busquedaCatalogo: (v) => String(v ?? '').replace(/[\p{Cc}]/gu, '').slice(0, 100),
+  nombreFiltro: (v) => soloLetras(v).slice(0, 50),
+  idCliente: (v) => soloDigitos(v, 15),
+  folioUuid: (v) => String(v ?? '').replace(/[^0-9a-fA-F-]/g, '').slice(0, 36),
+  motivo: (v) => String(v ?? '').replace(/[\p{Cc}]/gu, '').slice(0, 140),
+  referenciaFondeo: (v) => String(v ?? '').replace(/[\p{Cc}]/gu, '').slice(0, 60),
+});
+export const filtrarCaptura = (campo, valor) => (FiltrosCaptura[campo] ? FiltrosCaptura[campo](valor) : String(valor ?? ''));
+
+/** Depura un `<input>` en vivo sin mover el cursor si el filtro eliminó caracteres. */
+export function aplicarFiltroInput(el, campoOFilter) {
+  if (!el) return '';
+  const raw = String(el.value ?? '');
+  const filtrar = typeof campoOFilter === 'function' ? campoOFilter : (v) => filtrarCaptura(campoOFilter, v);
+  const depurado = filtrar(raw);
+  if (raw !== depurado) {
+    const start = typeof el.selectionStart === 'number' ? el.selectionStart : null;
+    const pos = start === null ? null : Math.min(depurado.length, filtrar(raw.slice(0, start)).length);
+    el.value = depurado;
+    if (pos !== null && typeof el.setSelectionRange === 'function') {
+      try { el.setSelectionRange(pos, pos); } catch {}
+    }
+  }
+  return depurado;
+}
 const LETRAS_Y_ESPACIOS = /^[\p{L} ]+$/u;
 const FECHA_ISO = /^\d{4}-\d{2}-\d{2}$/;
 const CURP = /^[A-Z][AEIOUX][A-Z]{2}[0-9]{6}[HM](AS|BC|BS|CC|CL|CM|CS|CH|DF|DG|GT|GR|HG|JC|MC|MN|MS|NT|NL|OC|PL|QT|QR|SP|SL|SR|TC|TS|TL|VZ|YN|ZS|NE)[B-DF-HJ-NP-TV-Z]{3}[A-Z0-9][0-9]$/;

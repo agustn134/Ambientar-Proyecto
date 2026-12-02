@@ -308,11 +308,13 @@ test('Fondeo formulario: campo Motivo sin tocar no muestra error; vacío o espac
   assert.equal(motivoErrorInicial.classList.contains('hidden'), true);
   assert.equal(motivoErrorInicial.innerHTML, '');
 
-  // 4. Límite de 140 caracteres muestra mensaje específico, no "obligatorio"
+  // 4. Límite de 140 caracteres: el filtro acota a 140 en captura y la validación completa sigue rechazando si llega sin filtrar
   motivoInicial.value = 'a'.repeat(141);
   motivoInicial.dispatch('input');
-  assert.equal(controller.fondeo.erroresForm.motivo, 'El motivo no puede exceder 140 caracteres.');
-  assert.match(motivoErrorInicial.innerHTML, /140 caracteres/);
+  assert.equal(motivoInicial.value.length, 140);
+  assert.equal(controller.fondeo.erroresForm.motivo, null);
+  assert.equal(controller.validarCampoAbono('motivo', 'a'.repeat(141)), 'El motivo no puede exceder 140 caracteres.');
+  assert.match(motivoErrorInicial.innerHTML === '' ? controller.fondeo.erroresForm.motivo : motivoErrorInicial.innerHTML, /140 caracteres/);
 
   // 5. Borrar un motivo previamente válido marca obligatorio al salir
   motivoInicial.value = 'Motivo válido';

@@ -19,7 +19,7 @@ test('Prefijos parciales orientativos y conservación de los identificadores com
 });
 test('Solo valida el campo en edición y bloquea el correo ocupado en su propio paso',async()=>{
   const r=new GpagoRegistroController({api:{consultarDisponibilidadCorreo:async()=>false}});
-  r.setValor('nombre','Ana1');assert.ok(r.errores.nombre);assert.equal(r.errores.password,undefined);
+  r.setValor('nombre','A');assert.ok(r.errores.nombre);assert.equal(r.errores.password,undefined);
   r.setValor('nombre','Ana');assert.equal(r.errores.nombre,undefined);
   r.paso=4;r.setValor('correoElectronico','ocupado@example.com');
   assert.equal(await r.avanzar(),'correoElectronico');assert.equal(r.paso,4);assert.match(r.errores.correoElectronico,/ya está registrado/);
@@ -49,7 +49,7 @@ test('Ingreso mensual: el tabulador depende de la ocupación y el monto debe cae
 
 test('Errores en vivo: solo se ven en el campo que se escribe; los demás hasta intentar avanzar',()=>{
   const r=new GpagoRegistroController({api:{}});
-  r.setValor('nombre','Ana1');
+  r.setValor('nombre','A');
   assert.ok(r.errorVisible('nombre'));                 // lo escrito y mal queda marcado
   assert.equal(r.errorVisible('apellidoPaterno'),'');  // los demás no se marcan
   assert.deepEqual(Object.keys(r.erroresVisibles()),['nombre']);
