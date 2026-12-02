@@ -1,4 +1,4 @@
-import { aplicarFiltroInput, filtrarCaptura } from './registro.mjs';
+import { aplicarFiltroInput, filtrarCaptura, quitarEmojis } from './registro.mjs';
 import {
   DEFAULT_PUBLIC_API_BASE_URL,
   GpagoWebApiClient,
@@ -541,6 +541,19 @@ function viewNotFound({ appEl, controller }) {
 
 /* ───────────── Montaje, rutas, PWA ───────────── */
 export function mountGpagoWebApp(doc = globalThis.document, win = globalThis.window) {
+  // Red de seguridad: ningún campo de texto acepta emojis, aunque no tenga un filtro propio.
+  // Se ejecuta en captura para que los demás manejadores ya reciban el valor limpio.
+  doc.addEventListener?.('input', (e) => {
+    const el = e.target;
+    const tag = String(el?.tagName || '').toUpperCase();
+    if (tag !== 'TEXTAREA' && !(tag === 'INPUT' && !['checkbox', 'radio', 'file', 'range', 'color', 'date', 'button', 'submit'].includes(String(el.type || '').toLowerCase()))) return;
+    if (typeof el.value !== 'string' || e.isComposing) return;
+    const limpio = quitarEmojis(el.value);
+    if (limpio === el.value) return;
+    const pos = typeof el.selectionStart === 'number' ? quitarEmojis(el.value.slice(0, el.selectionStart)).length : null;
+    el.value = limpio;
+    if (pos !== null) { try { el.setSelectionRange(pos, pos); } catch { /* tipo sin selección */ } }
+  }, true);
   doc.addEventListener?.('error', e => { if (e.target?.matches?.('img[data-service-logo]')) e.target.hidden = true; }, true);
   doc.addEventListener?.('load', e => {
     if (e.target?.matches?.('img[data-service-logo]')) {

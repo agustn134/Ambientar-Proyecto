@@ -47,3 +47,13 @@ test('Filtros globales: login, OTP, compra, fondeo y gestión depuran texto y co
   assert.equal(el.selectionStart, 2);
   assert.equal(el.selectionEnd, 2);
 });
+
+test('Ningún campo acepta emojis, ni siquiera contraseñas o texto libre', async () => {
+  const { filtrarCaptura, quitarEmojis } = await import('../registro.mjs');
+  assert.equal(quitarEmojis('A🙁b👍🏽c❤️d'), 'Abcd');
+  assert.equal(filtrarCaptura('nombre', '@🙁fis kids'), 'fis kids');
+  assert.equal(filtrarCaptura('password', 'Ab1🙂cd'), 'Ab1cd');
+  assert.equal(filtrarCaptura('motivo', 'Ajuste 🎉'), 'Ajuste ');
+  assert.equal(filtrarCaptura('busquedaCatalogo', 'luz 💡'), 'luz ');
+  assert.equal(filtrarCaptura('campoSinRegla', 'hola 😀'), 'hola ');
+});

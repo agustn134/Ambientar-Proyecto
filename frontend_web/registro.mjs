@@ -14,7 +14,7 @@ export const EDAD_MINIMA = 18;
 /** `apiKey` = ruta exacta usada por el backend en `errores[].campo` y en el JSON. */
 export const CAMPOS = Object.freeze({
   nombre: { apiKey: 'nombre', paso: 0 },
-  estadoNacimiento: {apiKey:null,paso:1},
+  estadoNacimiento: { apiKey: null, paso: 1 },
   segundoNombre: { apiKey: 'segundoNombre', paso: 0 },
   apellidoPaterno: { apiKey: 'apellidoPaterno', paso: 0 },
   apellidoMaterno: { apiKey: 'apellidoMaterno', paso: 0 },
@@ -127,6 +127,9 @@ export const Normalizador = {
 
 
 // ── Filtros de captura: bloquean al teclear/pegar lo que el campo no admite ──
+/** Emojis, pictogramas y sus modificadores: nunca son válidos en ningún campo. */
+export const EMOJI_RE = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}\u200d\u20e3\ufe0e\ufe0f]/gu;
+export const quitarEmojis = (v) => String(v ?? '').replace(EMOJI_RE, '');
 const soloLetras = (v) => String(v ?? '').replace(/[^\p{L} ]/gu, '').replace(/^ +/, '').replace(/ {2,}/g, ' ');
 const soloDigitos = (v, max) => String(v ?? '').replace(/\D/gu, '').slice(0, max);
 const soloAlfanum = (v, re, max) => String(v ?? '').toUpperCase().replace(re, '').slice(0, max);
@@ -156,23 +159,23 @@ export const FiltrosCaptura = Object.freeze({
   empresa: (v) => textoEmpresa(v, 100),
   ingresoMensual: soloImporte,
   correoElectronico: (v) => String(v ?? '').replace(/[^A-Za-z0-9._%+\-@]/g, '').slice(0, 100),
-  password: (v) => String(v ?? '').replace(/[\s\p{Z}\p{Cc}]/gu, '').slice(0, 72),
-  confirmacionPassword: (v) => String(v ?? '').replace(/[\s\p{Z}\p{Cc}]/gu, '').slice(0, 72),
+  password: (v) => quitarEmojis(v).replace(/[\s\p{Z}\p{Cc}]/gu, '').slice(0, 72),
+  confirmacionPassword: (v) => quitarEmojis(v).replace(/[\s\p{Z}\p{Cc}]/gu, '').slice(0, 72),
   correo: (v) => String(v ?? '').replace(/[^A-Za-z0-9._%+\-@]/g, '').slice(0, 100),
   codigoOtp: (v) => soloDigitos(v, 6),
-  tokenRestablecimiento: (v) => String(v ?? '').replace(/[\s\p{Z}\p{Cc}]/gu, '').slice(0, 128),
-  confirmarPassword: (v) => String(v ?? '').replace(/[\s\p{Z}\p{Cc}]/gu, '').slice(0, 72),
+  tokenRestablecimiento: (v) => quitarEmojis(v).replace(/[\s\p{Z}\p{Cc}]/gu, '').slice(0, 128),
+  confirmarPassword: (v) => quitarEmojis(v).replace(/[\s\p{Z}\p{Cc}]/gu, '').slice(0, 72),
   telefonoRecarga: (v) => soloDigitos(v, 10),
   referenciaPago: (v) => String(v ?? '').replace(/[^\p{L}\p{Nd}\-._/ ]/gu, '').replace(/^ +/, '').replace(/ {2,}/g, ' ').slice(0, 100),
   montoPago: soloImporte,
-  busquedaCatalogo: (v) => String(v ?? '').replace(/[\p{Cc}]/gu, '').slice(0, 100),
+  busquedaCatalogo: (v) => quitarEmojis(v).replace(/[\p{Cc}]/gu, '').slice(0, 100),
   nombreFiltro: (v) => soloLetras(v).slice(0, 50),
   idCliente: (v) => soloDigitos(v, 15),
   folioUuid: (v) => String(v ?? '').replace(/[^0-9a-fA-F-]/g, '').slice(0, 36),
-  motivo: (v) => String(v ?? '').replace(/[\p{Cc}]/gu, '').slice(0, 140),
-  referenciaFondeo: (v) => String(v ?? '').replace(/[\p{Cc}]/gu, '').slice(0, 60),
+  motivo: (v) => quitarEmojis(v).replace(/[\p{Cc}]/gu, '').slice(0, 140),
+  referenciaFondeo: (v) => quitarEmojis(v).replace(/[\p{Cc}]/gu, '').slice(0, 60),
 });
-export const filtrarCaptura = (campo, valor) => (FiltrosCaptura[campo] ? FiltrosCaptura[campo](valor) : String(valor ?? ''));
+export const filtrarCaptura = (campo, valor) => (FiltrosCaptura[campo] ? FiltrosCaptura[campo](valor) : quitarEmojis(valor));
 
 /** Depura un `<input>` en vivo sin mover el cursor si el filtro eliminó caracteres. */
 export function aplicarFiltroInput(el, campoOFilter) {
@@ -185,7 +188,7 @@ export function aplicarFiltroInput(el, campoOFilter) {
     const pos = start === null ? null : Math.min(depurado.length, filtrar(raw.slice(0, start)).length);
     el.value = depurado;
     if (pos !== null && typeof el.setSelectionRange === 'function') {
-      try { el.setSelectionRange(pos, pos); } catch {}
+      try { el.setSelectionRange(pos, pos); } catch { }
     }
   }
   return depurado;
@@ -391,7 +394,7 @@ export function validarPaso(paso, valores, catalogos = {}, hoy = hoyLocal()) {
   const ids = (lista) => (lista || []).map((o) => o.id);
   const v = valores;
   const reglas = {
-    estadoNacimiento:()=>v.estadoNacimiento ? Validadores.seleccion(v.estadoNacimiento,ids(catalogos.entidadesNacimiento),{etiqueta:'entidad de nacimiento',articulo:'la'}) : null,
+    estadoNacimiento: () => v.estadoNacimiento ? Validadores.seleccion(v.estadoNacimiento, ids(catalogos.entidadesNacimiento), { etiqueta: 'entidad de nacimiento', articulo: 'la' }) : null,
     nombre: () => Validadores.nombre(v.nombre),
     segundoNombre: () => Validadores.segundoNombre(v.segundoNombre),
     apellidoPaterno: () => Validadores.apellidoPaterno(v.apellidoPaterno),
@@ -469,16 +472,16 @@ export function construirSolicitudRegistro(v) {
 }
 
 /** Clasifica el resultado de `POST /clientes` (sin reintentos automáticos: no es idempotente). */
-export function clasificarErrorRegistro(err, {edicion=false}={}) {
+export function clasificarErrorRegistro(err, { edicion = false } = {}) {
   const sinRespuesta = !err || err.isNetworkError || err.statusCode === 0;
   const s = err?.statusCode;
-  if(err?.codigo === 'CONFLICTO_VERSION') return {
-    kind:'version',tone:'pending',title:'El expediente cambió',
-    description:'Otra persona guardó cambios. Sal del formulario y consulta el expediente actualizado antes de editar de nuevo.',
+  if (err?.codigo === 'CONFLICTO_VERSION') return {
+    kind: 'version', tone: 'pending', title: 'El expediente cambió',
+    description: 'Otra persona guardó cambios. Sal del formulario y consulta el expediente actualizado antes de editar de nuevo.',
   };
-  if(edicion && (sinRespuesta || s >= 500)) return {
-    kind:'no-confirmado',tone:'network',title:'No confirmamos la actualización',
-    description:'Consulta de nuevo el expediente para comprobar si se guardaron los cambios. No los reenviaremos automáticamente.',
+  if (edicion && (sinRespuesta || s >= 500)) return {
+    kind: 'no-confirmado', tone: 'network', title: 'No confirmamos la actualización',
+    description: 'Consulta de nuevo el expediente para comprobar si se guardaron los cambios. No los reenviaremos automáticamente.',
   };
   if (sinRespuesta || s === 502 || s === 503 || s === 504 || (err?.codigo === 'RESPUESTA_INVALIDA' && s >= 500)) {
     return {
