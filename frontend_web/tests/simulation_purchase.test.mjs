@@ -63,3 +63,26 @@ test('Detalle /servicios/:id en simulación carga el catálogo y selecciona el p
   assert.equal(c.catalog.selectedProduct,null);
   assert.equal(c.catalog.detailNotFound,true);
 });
+
+test('Servicios e historial se cargan solos al entrar a la pestaña, también en simulación; cerrar sesión pide confirmación',async()=>{
+  const calls=[];
+  const api=new GpagoWebApiClient({baseUrl:SIMULACION_BASE_URL,fetchImpl:async(url,options)=>{
+    const p=new URL(url).pathname;calls.push(`${options.method} ${p}`);let datos;
+    if(p==='/api/simulacion/productos')datos=[{idProducto:1,idServicio:1,producto:'Recarga',servicio:'Telcel',minimo:20,maximo:20,requiereReferencia:false}];
+    else if(p.endsWith('/historial'))datos={contenido:[],page:0,size:10,totalElementos:0,totalPaginas:0};
+    else if(p.includes('/abonos'))datos={contenido:[],page:0,size:10,totalElementos:0,totalPaginas:0};
+    else if(p==='/auth/logout')datos={};
+    else datos={};
+    return new Response(JSON.stringify({status:200,codigo:'EXITO',datos}),{status:200});
+  }});
+  const c=new GpagoWebController({apiClient:api});c.stage='home';c.session={accessToken:'test',expiresAt:'2099-01-01T00:00:00Z'};
+  await c.seleccionarTab('catalog');
+  assert.equal(c.catalog.productos.length,1);assert.equal(c.catalog.hasLoaded,true);
+  await c.seleccionarTab('history');
+  assert.ok(calls.some(x=>x.endsWith('/historial')));
+  c.pedirCerrarSesion();
+  assert.equal(c.confirmandoCierre,true);assert.ok(c.session);          // aún no se cerró nada
+  c.cancelarCierreSesion();assert.equal(c.confirmandoCierre,false);assert.ok(c.session);
+  c.pedirCerrarSesion();await c.cerrarSesion();
+  assert.equal(c.confirmandoCierre,false);assert.equal(c.session,null);
+});

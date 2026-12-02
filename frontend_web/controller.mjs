@@ -111,6 +111,7 @@ export class GpagoWebController {
     this.recuperacion = { correo: '', token: '', password: '', confirmar: '', busy: false, mensaje: '', error: '' };
 
     this.modal = null; // { kind: 'catalog-detail'|'history-detail' }
+    this.confirmandoCierre = false; // diálogo de confirmación al cerrar sesión
   }
 
   #estadoInicialGestion() {
@@ -521,8 +522,22 @@ export class GpagoWebController {
     }
   }
 
+  /** Primer paso del cierre de sesión: abre la confirmación; no revoca nada todavía. */
+  pedirCerrarSesion() {
+    if (this.isBusy || !this.session) return;
+    this.confirmandoCierre = true;
+    this.#notify();
+  }
+
+  cancelarCierreSesion() {
+    if (!this.confirmandoCierre) return;
+    this.confirmandoCierre = false;
+    this.#notify();
+  }
+
   async cerrarSesion() {
     if (this.isBusy) return;
+    this.confirmandoCierre = false;
     this.isBusy = true;
     const token = this.session?.accessToken;
     this.#notify();
@@ -568,9 +583,9 @@ export class GpagoWebController {
     if (tab === 'catalog') this.catalog.detailId = null;
     if (tab === 'history') this.history.detailId = null;
     this.#notify();
-    if (tab === 'catalog' && !this.catalog.hasLoaded && !this.esSimulacion) {
+    if (tab === 'catalog' && !this.catalog.hasLoaded) {
       await this.cargarCatalogo();
-    } else if (tab === 'history' && !this.history.hasLoaded && !this.esSimulacion) {
+    } else if (tab === 'history' && !this.history.hasLoaded) {
       await this.cargarHistorial(0);
       await this.cargarAbonosPropios(0);
     } else if (tab === 'fondeo' && !this.fondeo.busquedaHecha) {
@@ -641,7 +656,7 @@ export class GpagoWebController {
     }
     if (name === 'detalle') return this.seleccionarProductoPorId(params.id);
     if (name === 'comprobante') {
-      if (!this.history.hasLoaded && !this.esSimulacion) this.cargarHistorial(0);
+      if (!this.history.hasLoaded) this.cargarHistorial(0);
       return this.abrirDetalleHistorial(params.id, { modal: false });
     }
     if (name === 'pagar' && !this.purchase.producto) return this.seleccionarTab('catalog');
@@ -1258,13 +1273,38 @@ export class GpagoWebController {
     this.#notify();
   }
 
-  actualizarCampoAbono(campo, valor) {
+  validarCampoAbono(campo, valor = this.fondeo.form[campo], { alSalir = true } = {}) {
+    if (!['monto', 'motivo', 'referencia'].includes(campo)) return null;
+    let err = null;
+    if (campo === 'monto') {
+      const texto = String(valor ?? '').trim().replace(',', '.');
+      if (!alSalir && !this.fondeo.erroresForm.monto && (!texto || /^\d+\.$/.test(texto))) {
+        err = null;
+      } else {
+        err = this.#validarCampoMonto(valor);
+      }
+    } else if (campo === 'motivo') {
+      const texto = String(valor ?? '').trim();
+      if (!alSalir && !this.fondeo.erroresForm.motivo && !texto) {
+        err = null;
+      } else {
+        err = this.#validarCampoMotivo(valor);
+      }
+    } else if (campo === 'referencia') {
+      err = this.#validarCampoReferencia(valor);
+    }
+    this.fondeo.erroresForm = { ...this.fondeo.erroresForm, [campo]: err };
+    return err;
+  }
+
+  actualizarCampoAbono(campo, valor, { silent = false } = {}) {
     if (!['monto', 'motivo', 'referencia'].includes(campo)) return;
     this.fondeo.form = { ...this.fondeo.form, [campo]: valor };
     if (this.fondeo.erroresForm[campo]) {
-      this.fondeo.erroresForm = { ...this.fondeo.erroresForm, [campo]: null };
+      const err = this.validarCampoAbono(campo, valor, { alSalir: false });
+      this.fondeo.erroresForm = { ...this.fondeo.erroresForm, [campo]: err };
     }
-    this.#notify();
+    if (!silent) this.#notify();
   }
 
   /** Paso de revisión explícita antes de enviar: nunca se registra un abono sin confirmación. */

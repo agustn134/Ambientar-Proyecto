@@ -2352,3 +2352,8 @@ body:has(.app-frame[data-auth='true']) .footer-inner { max-width: min(1760px, 10
   .gestion-acciones { flex-direction: row; flex-wrap: wrap; }
   .gestion-table td[data-label="Acciones"] { min-width: 320px; }
 }
+
+/* ---------- Diálogo de confirmación (cerrar sesión) ---------- */
+.dialog-backdrop { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: var(--space-lg); background: rgba(10, 20, 40, 0.5); }
+.dialog-card { width: min(100%, 440px); background: var(--surface); border-radius: var(--radius-card); padding: var(--space-xl); box-shadow: 0 24px 60px rgba(10, 20, 40, 0.3); }
+.dialog-card h2 { margin: 0; }

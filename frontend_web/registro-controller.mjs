@@ -3,6 +3,7 @@ import {
   PASOS,
   campoDesdeApi,
   camposDelPaso,
+  rangoParaMonto,
   clasificarErrorConsultaPublica,
   clasificarErrorRegistro,
   construirSolicitudRegistro,
@@ -25,7 +26,7 @@ const valoresIniciales = () => ({
   fechaNacimiento: '', curp: '', rfc: '', sexoId: '', nacionalidadId: '', estadoCivilId: '',
   correoElectronico: '', telefonoMovil: '', telefonoAlternativo: '',
   paisId: '', codigoPostal: '', asentamientoId: '', calle: '', numeroExterior: '', numeroInterior: '',
-  ocupacion: '', empresa: '', ingresoMensual: '', password: '', confirmacionPassword: '',
+  ocupacion: '', rangoIngreso: '', empresa: '', ingresoMensual: '', password: '', confirmacionPassword: '',
 });
 
 const estadoCatalogoVacio = () => ({ items: [], loading: false, loaded: false, error: null });
@@ -52,6 +53,8 @@ export class GpagoRegistroController {
     this.paso = 0;
     this.valores = valoresIniciales();
     this.errores = {};
+    this.mostrar = new Set(); // campos cuyo error ya puede verse (el usuario escribió o intentó avanzar)
+    this.intentados = new Set(); // pasos donde el usuario pulsó Continuar
     this.catalogos = {
       sexos: estadoCatalogoVacio(),
       nacionalidades: estadoCatalogoVacio(),
@@ -74,6 +77,7 @@ export class GpagoRegistroController {
         sexoId: d.sexoId, nacionalidadId: d.nacionalidadId, estadoCivilId: d.estadoCivilId,
         telefonoMovil: d.telefonoMovil, telefonoAlternativo: d.telefonoAlternativo ?? '' };
       for (const [k,v] of Object.entries(this.valores)) this.valores[k] = String(v ?? '');
+      this.valores.rangoIngreso = rangoParaMonto(this.valores.ocupacion, this.valores.ingresoMensual)?.id ?? '';
     }
   }
 
@@ -131,8 +135,17 @@ export class GpagoRegistroController {
       }
       this.prefijos=nuevos;
     }
+    if (campo === 'ocupacion') {
+      this.valores.rangoIngreso = ''; // el tabulador depende de la ocupación
+      delete this.errores.rangoIngreso;
+      if (this.valores.ingresoMensual) this.validarCampo('ingresoMensual');
+    }
+    if (campo === 'rangoIngreso' && this.valores.ingresoMensual) this.validarCampo('ingresoMensual');
     if(this.valores[campo] || this.errores[campo]) this.validarCampo(campo);
     else delete this.errores[campo];
+    // Solo se muestra el error del campo donde se escribe (y solo si ya tiene contenido).
+    if (String(this.valores[campo]).trim() !== '') this.mostrar.add(campo);
+    else if (!this.intentados.has(CAMPOS[campo]?.paso)) this.mostrar.delete(campo);
     if(campo==='correoElectronico') {this.correoVerificado='';this.correoDisponible=null;}
     if (campo === 'password' && this.valores.confirmacionPassword) {
       delete this.errores.confirmacionPassword;
@@ -144,7 +157,7 @@ export class GpagoRegistroController {
     if(this.validarCampo('correoElectronico')) return false;
     const correo=this.valores.correoElectronico.trim().toLowerCase();
     if(this.correoVerificado===correo && this.correoDisponible!==null) {
-      if(!this.correoDisponible)this.errores.correoElectronico='Este correo ya está registrado. Usa otro o inicia sesión.';
+      if(!this.correoDisponible){this.errores.correoElectronico='Este correo ya está registrado. Usa otro o inicia sesión.';this.mostrar.add('correoElectronico');}
       return this.correoDisponible;
     }
     this.verificandoCorreo=true;this.#notify();
@@ -152,7 +165,7 @@ export class GpagoRegistroController {
       const disponible=await this.api.consultarDisponibilidadCorreo({correo});
       if(correo!==this.valores.correoElectronico.trim().toLowerCase())return false;
       this.correoVerificado=correo;this.correoDisponible=disponible;
-      if(!disponible)this.errores.correoElectronico='Este correo ya está registrado. Usa otro o inicia sesión.';
+      if(!disponible){this.errores.correoElectronico='Este correo ya está registrado. Usa otro o inicia sesión.';this.mostrar.add('correoElectronico');}
       else delete this.errores.correoElectronico;
       return disponible;
     } catch {
@@ -225,6 +238,8 @@ export class GpagoRegistroController {
     if (this.edicion) for (const k of ['curp','rfc','password','confirmacionPassword']) delete errores[k];
     for (const campo of camposDelPaso(paso)) delete this.errores[campo];
     Object.assign(this.errores, errores);
+    this.intentados.add(paso);
+    for (const campo of camposDelPaso(paso)) this.mostrar.add(campo);
     return Object.keys(errores);
   }
 
@@ -294,6 +309,7 @@ export class GpagoRegistroController {
           const campo = campoDesdeApi(String(e?.campo ?? '').replace(/^datos\./, ''));
           if (!campo) continue;
           this.errores[campo] = String(e?.mensaje || 'Dato no válido');
+          this.mostrar.add(campo);
           primerCampo ??= campo;
           menorPaso = menorPaso === null ? CAMPOS[campo].paso : Math.min(menorPaso, CAMPOS[campo].paso);
         }
@@ -309,6 +325,15 @@ export class GpagoRegistroController {
   /** Salir del registro descarta todo (incluida la contraseña). */
   descartar() {
     this.reiniciar();
+  }
+
+  /** Error de un campo solo si ya debe verse (escrito por el usuario o tras intentar avanzar). */
+  errorVisible(campo) {
+    return this.mostrar.has(campo) ? (this.errores[campo] ?? '') : '';
+  }
+
+  erroresVisibles() {
+    return Object.fromEntries(Object.entries(this.errores).filter(([campo]) => this.mostrar.has(campo)));
   }
 
   get hayDatosCapturados() {
