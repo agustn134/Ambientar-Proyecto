@@ -1,12 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../controllers/registro_controller.dart';
 import '../models/gpago_error_info.dart';
 import '../models/registro_models.dart';
 import '../services/gpago_api_client.dart';
 import '../theme/gpago_theme.dart';
+import '../models/registro_ingresos.dart';
+import '../validation/captura_filtros.dart';
 import '../validation/registro_validators.dart';
 import '../widgets/gpago_form_fields.dart';
 
@@ -469,12 +472,8 @@ class _RegistroScreenState extends State<RegistroScreen> {
 
   List<Widget> _pasoLaboralYSeguridad() => [
     const _EncabezadoSeccion('Información laboral'),
-    _texto(
-      RegistroCampo.ocupacion,
-      'Ocupación',
-      capitalizacion: TextCapitalization.sentences,
-      ayuda: 'Elige una sugerencia o escribe tu ocupación.',
-    ),
+    _ocupacion(),
+    _rangoIngreso(),
     _texto(
       RegistroCampo.empresa,
       'Empresa',
@@ -485,7 +484,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
       'Ingreso mensual (MXN)',
       hint: 'Ej. 12500.50',
       teclado: const TextInputType.numberWithOptions(decimal: true),
-      ayuda: 'Solo números, hasta 2 decimales. Ej. 12500.50',
+      ayuda: _ayudaIngreso(),
       ultimo: true,
     ),
   ];
@@ -597,6 +596,14 @@ class _RegistroScreenState extends State<RegistroScreen> {
       ]),
       seccion('Información laboral', 5, [
         ('Ocupación', v(RegistroCampo.ocupacion)),
+        (
+          'Rango de ingreso',
+          rangoPorId(
+                v(RegistroCampo.ocupacion),
+                v(RegistroCampo.rangoIngreso),
+              )?.etiqueta ??
+              '',
+        ),
         ('Empresa', v(RegistroCampo.empresa)),
         (
           'Ingreso mensual',
@@ -608,7 +615,91 @@ class _RegistroScreenState extends State<RegistroScreen> {
       ),
     ];
   }
+  // ── Ocupación e ingreso ────────────────────────────────────────────────
+
+  Widget _ocupacion() {
+    final estado = _ctrl.catalogo(CatalogoRegistro.ocupaciones);
+    final actual = _ctrl.valor(RegistroCampo.ocupacion).trim();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: GpagoDropdownField<String>(
+        key: const Key('registro_ocupacion_field'),
+        etiqueta: 'Ocupación',
+        valor: actual.isEmpty ? null : actual,
+        opciones: _ctrl.opcionesOcupacion,
+        etiquetaDe: (o) => o,
+        focusNode: _nodo(RegistroCampo.ocupacion),
+        error: _ctrl.error(RegistroCampo.ocupacion),
+        cargando: estado.cargando && estado.items.isEmpty,
+        enabled: !_ctrl.enviando,
+        ayuda: estado.error != null && estado.items.isEmpty
+            ? 'No pudimos consultar el catálogo; mostramos ocupaciones comunes.'
+            : 'Elige la que más se parezca a tu actividad.',
+        onChanged: (o) {
+          _ctrl.cambiar(RegistroCampo.ocupacion, o ?? '');
+          _ctrl.salir(RegistroCampo.ocupacion);
+        },
+      ),
+    );
+  }
+
+  Widget _rangoIngreso() {
+    final ocupacion = _ctrl.valor(RegistroCampo.ocupacion);
+    final rangos = ocupacion.trim().isEmpty
+        ? <RangoIngreso>[]
+        : rangosDeIngreso(ocupacion);
+    final actual = rangoPorId(ocupacion, _ctrl.valor(RegistroCampo.rangoIngreso));
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: GpagoDropdownField<RangoIngreso>(
+        key: const Key('registro_rangoIngreso_field'),
+        etiqueta: 'Rango de ingreso mensual',
+        valor: actual,
+        opciones: rangos,
+        etiquetaDe: (r) => r.etiqueta,
+        focusNode: _nodo(RegistroCampo.rangoIngreso),
+        error: _ctrl.error(RegistroCampo.rangoIngreso),
+        enabled: !_ctrl.enviando && rangos.isNotEmpty,
+        hint: rangos.isEmpty ? 'Primero elige tu ocupación' : null,
+        ayuda: 'Referencia según tu ocupación (en MXN).',
+        onChanged: (r) {
+          _ctrl.cambiar(RegistroCampo.rangoIngreso, r?.id ?? '');
+          _ctrl.salir(RegistroCampo.rangoIngreso);
+        },
+      ),
+    );
+  }
+
+  String _ayudaIngreso() {
+    final r = rangoPorId(
+      _ctrl.valor(RegistroCampo.ocupacion),
+      _ctrl.valor(RegistroCampo.rangoIngreso),
+    );
+    return r == null
+        ? 'Solo números, hasta 2 decimales. Ej. 12500.50'
+        : 'Debe quedar dentro del rango elegido (${r.etiqueta.toLowerCase()}).';
+  }
+
   // ── Constructores de campos ────────────────────────────────────────────
+
+  /// Filtros de captura por campo (mismas reglas que la versión web).
+  List<TextInputFormatter>? _filtroDe(RegistroCampo campo) => switch (campo) {
+    RegistroCampo.nombre || RegistroCampo.segundoNombre => [GpagoFiltros.nombre],
+    RegistroCampo.apellidoPaterno ||
+    RegistroCampo.apellidoMaterno => [GpagoFiltros.apellido],
+    RegistroCampo.curp => [GpagoFiltros.curp],
+    RegistroCampo.rfc => [GpagoFiltros.rfc],
+    RegistroCampo.codigoPostal => [GpagoFiltros.codigoPostal],
+    RegistroCampo.telefonoMovil ||
+    RegistroCampo.telefonoAlternativo => [GpagoFiltros.telefono],
+    RegistroCampo.correoElectronico => [GpagoFiltros.correo],
+    RegistroCampo.calle => [GpagoFiltros.calle],
+    RegistroCampo.numeroExterior ||
+    RegistroCampo.numeroInterior => [GpagoFiltros.numero],
+    RegistroCampo.empresa => [GpagoFiltros.empresa],
+    RegistroCampo.ingresoMensual => [GpagoFiltros.importe],
+    _ => null,
+  };
 
   Widget _texto(
     RegistroCampo campo,
@@ -636,29 +727,8 @@ class _RegistroScreenState extends State<RegistroScreen> {
         keyboardType: teclado,
         textCapitalization: capitalizacion,
         autofillHints: autofill,
-        sufijo:
-            sufijo ??
-            (campo == RegistroCampo.ocupacion
-                ? PopupMenuButton<String>(
-                    enabled: _ctrl
-                        .catalogo(CatalogoRegistro.ocupaciones)
-                        .items
-                        .isNotEmpty,
-                    tooltip: 'Sugerencias de ocupación',
-                    icon: const Icon(Icons.arrow_drop_down_rounded),
-                    onSelected: (v) => _ctrl.cambiar(campo, v),
-                    itemBuilder: (_) => _ctrl
-                        .catalogo(CatalogoRegistro.ocupaciones)
-                        .items
-                        .map(
-                          (o) => PopupMenuItem(
-                            value: o.descripcion,
-                            child: Text(o.descripcion),
-                          ),
-                        )
-                        .toList(),
-                  )
-                : null),
+        inputFormatters: _filtroDe(campo),
+        sufijo: sufijo,
         textInputAction: ultimo ? TextInputAction.done : TextInputAction.next,
         onSubmitted: ultimo ? (_) => _continuar() : null,
         onChanged: (v) => _ctrl.cambiar(campo, v),

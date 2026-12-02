@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../validation/captura_filtros.dart';
 import '../controllers/gestion_controller.dart';
 import '../controllers/purchase_controller.dart' show generateUuidV4Key;
 import '../controllers/registro_controller.dart';
 import '../services/gpago_api_client.dart';
 import '../models/auth_models.dart' show GpagoApiException;
+import '../widgets/gpago_motion.dart';
 import '../widgets/gpago_widgets.dart';
 import 'registro_screens.dart';
 
@@ -16,6 +18,42 @@ const _permisos = {
   'permisoRestablecimiento': 'Solicitar recuperación de contraseña',
   'permisoGestionRoles': 'Administrar roles y permisos',
 };
+
+/// Lista de pantalla con ancho máximo legible (tabletas, ventanas) y espacio uniforme
+/// entre bloques, para que los elementos no queden pegados.
+class _ListaAdaptable extends StatelessWidget {
+  const _ListaAdaptable({
+    required this.children,
+    this.padding = const EdgeInsets.all(20),
+    this.gap = 16,
+  });
+
+  final List<Widget> children;
+  final EdgeInsetsGeometry padding;
+  final double gap;
+
+  @override
+  Widget build(BuildContext context) {
+    final conEspacio = <Widget>[];
+    for (var i = 0; i < children.length; i++) {
+      if (conEspacio.isNotEmpty) conEspacio.add(SizedBox(height: gap));
+      conEspacio.add(GpagoFadeSlide(index: i, offset: 12, child: children[i]));
+    }
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 640),
+        child: ListView(
+          physics: const BouncingScrollPhysics(
+            parent: AlwaysScrollableScrollPhysics(),
+          ),
+          padding: padding,
+          children: conEspacio,
+        ),
+      ),
+    );
+  }
+}
 
 class GestionScreen extends StatefulWidget {
   const GestionScreen({
@@ -44,7 +82,11 @@ class _GestionScreenState extends State<GestionScreen> {
       readToken: widget.readToken,
       onUnauthorized: widget.onUnauthorized,
     );
-    c.cargarPermisos();
+    // Precarga la lista para no tener que pulsar Buscar con el campo vacío.
+    // `ejecutar` ignora llamadas mientras hay otra en curso, así que van en serie.
+    c.cargarPermisos().then((_) {
+      if (mounted) c.buscar();
+    });
   }
 
   @override
@@ -119,51 +161,68 @@ class _GestionScreenState extends State<GestionScreen> {
     builder: (context, _) {
       final detalle = c.detalle;
       return SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(20),
+        child: _ListaAdaptable(
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
           children: [
-            Text('Gestión', style: Theme.of(context).textTheme.headlineMedium),
-            const Text('Las acciones disponibles dependen de tus permisos.'),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Gestión', style: Theme.of(context).textTheme.headlineMedium),
+                const SizedBox(height: 4),
+                const Text('Las acciones disponibles dependen de tus permisos.'),
+              ],
+            ),
             if (c.busy) const LinearProgressIndicator(),
             if (c.mensaje != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Text(c.mensaje!, semanticsLabel: c.mensaje),
-              ),
-            Wrap(
-              spacing: 8,
-              children: [
+              Text(c.mensaje!, semanticsLabel: c.mensaje),
+            GpagoTileGrid(
+              gridKey: const Key('gestion_tile_grid'),
+              tiles: [
                 for (final seccion in ['clientes', 'usuarios', 'cuentas'])
-                  ChoiceChip(
-                    label: Text(
-                      seccion == 'clientes'
-                          ? 'Clientes'
-                          : seccion == 'usuarios'
-                          ? 'Usuarios'
-                          : 'Cuentas',
-                    ),
+                  GpagoTileData(
+                    label: seccion == 'clientes'
+                        ? 'Clientes'
+                        : seccion == 'usuarios'
+                        ? 'Usuarios'
+                        : 'Cuentas',
+                    icon: seccion == 'clientes'
+                        ? Icons.people_alt_rounded
+                        : seccion == 'usuarios'
+                        ? Icons.badge_rounded
+                        : Icons.account_balance_wallet_rounded,
                     selected: c.seccion == seccion,
-                    onSelected: c.busy
+                    onTap: c.busy
                         ? null
-                        : (_) => setState(() {
+                        : () => setState(() {
                             c.seccion = seccion;
                             c.detalle = null;
                             c.resultados = [];
                             c.page = 0;
                             c.totalPaginas = 0;
+                            c.consulta = '';
+                            correo.clear();
+                            c.buscar();
                           }),
                   ),
                 if (c.permite('permisoFondeoDemo'))
-                  ActionChip(
-                    label: const Text('Abonos'),
-                    onPressed: widget.onFondeo,
+                  GpagoTileData(
+                    label: 'Abonos',
+                    icon: Icons.add_card_rounded,
+                    onTap: widget.onFondeo,
                   ),
               ],
             ),
             if (detalle == null) ...[
               TextField(
                 controller: correo,
-                keyboardType: TextInputType.emailAddress,
+                keyboardType: c.seccion == 'cuentas'
+                    ? TextInputType.number
+                    : TextInputType.emailAddress,
+                inputFormatters: [
+                  c.seccion == 'cuentas'
+                      ? GpagoFiltros.idCliente
+                      : GpagoFiltros.correo,
+                ],
                 maxLength: 100,
                 decoration: InputDecoration(
                   labelText: c.seccion == 'cuentas'
@@ -299,16 +358,26 @@ class _GestionScreenState extends State<GestionScreen> {
     final cliente = Map<String, dynamic>.from(d['cliente'] as Map);
     final activo = cliente['estatus'] == 'ACTIVO';
     return [
-      Text(
-        '${cliente['nombre'] ?? ''} ${cliente['apellidoPaterno'] ?? ''}',
-        style: Theme.of(context).textTheme.titleLarge,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${cliente['nombre'] ?? ''} ${cliente['apellidoPaterno'] ?? ''}',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 4),
+          Text('${cliente['correo'] ?? ''} · ${cliente['estatus'] ?? ''}'),
+        ],
       ),
-      Text('${cliente['correo'] ?? ''} · ${cliente['estatus'] ?? ''}'),
       for (final cuenta in d['cuentas'] as List? ?? [])
-        ListTile(
-          title: Text('Cuenta #${cuenta['cuentaId']}'),
-          subtitle: Text('${cuenta['estatus']}'),
-          trailing: Text('\$${cuenta['saldo']} MXN'),
+        Card(
+          margin: EdgeInsets.zero,
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            title: Text('Cuenta #${cuenta['cuentaId']}'),
+            subtitle: Text('${cuenta['estatus']}'),
+            trailing: Text('\$${cuenta['saldo']} MXN'),
+          ),
         ),
       if (c.permite('permisoEdicionClientes')) ...[
         FilledButton(
@@ -419,8 +488,8 @@ class _HistorialClienteScreenState extends State<HistorialClienteScreen> {
     appBar: AppBar(title: const Text('Historial del cliente')),
     body: AnimatedBuilder(
       animation: c,
-      builder: (_, _) => ListView(
-        padding: const EdgeInsets.all(16),
+      builder: (_, _) => _ListaAdaptable(
+        padding: const EdgeInsets.all(20),
         children: [
           DropdownButtonFormField<String>(
             initialValue: estado,
@@ -449,9 +518,21 @@ class _HistorialClienteScreenState extends State<HistorialClienteScreen> {
           if (c.busy) const LinearProgressIndicator(),
           if (c.mensaje != null) Text(c.mensaje!),
           if (!c.busy && items.isEmpty)
-            const Text('No hay operaciones para este filtro.'),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 24),
+              child: Center(
+                child: Column(
+                  children: [
+                    Icon(Icons.receipt_long_outlined, size: 40),
+                    SizedBox(height: 8),
+                    Text('No hay operaciones para este filtro.'),
+                  ],
+                ),
+              ),
+            ),
           for (final item in items)
             Card(
+              margin: EdgeInsets.zero,
               child: ListTile(
                 title: Text(item['producto']?.toString() ?? 'Operación'),
                 subtitle: Text('${item['estado']} · ${item['id']}'),
@@ -552,9 +633,11 @@ class _ReversionAbonoScreenState extends State<ReversionAbonoScreen> {
     appBar: AppBar(title: const Text('Revertir abono de demostración')),
     body: SingleChildScrollView(
       padding: const EdgeInsets.all(20),
-      child: Form(
+      child: Align(alignment: Alignment.topCenter, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 640), child: Form(
         key: form,
         child: Column(
+          spacing: 16,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text(
               'Solo dinero ficticio. No se permite editar directamente el saldo.',
@@ -562,6 +645,7 @@ class _ReversionAbonoScreenState extends State<ReversionAbonoScreen> {
             TextFormField(
               controller: folio,
               enabled: !busy && !completado,
+              inputFormatters: const [GpagoFiltros.folioUuid],
               maxLength: 36,
               decoration: const InputDecoration(
                 labelText: 'Folio del abono original',
@@ -576,6 +660,7 @@ class _ReversionAbonoScreenState extends State<ReversionAbonoScreen> {
             TextFormField(
               controller: motivo,
               enabled: !busy && !completado,
+              inputFormatters: const [GpagoFiltros.motivo],
               maxLength: 140,
               decoration: const InputDecoration(labelText: 'Motivo'),
               validator: (v) => (v?.trim().length ?? 0) < 5
@@ -589,7 +674,7 @@ class _ReversionAbonoScreenState extends State<ReversionAbonoScreen> {
             ),
           ],
         ),
-      ),
+      ))),
     ),
   );
 }

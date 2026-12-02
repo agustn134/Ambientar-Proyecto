@@ -108,17 +108,6 @@ class HomeView extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 16),
-                if (cuenta?.saldoDemostracion == true)
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: 16),
-                    child: GpagoStatusBanner(
-                      key: Key('home_demo_balance_banner'),
-                      tone: GpagoBannerTone.pending,
-                      title: 'Saldo de demostración',
-                      description:
-                          'Dinero ficticio. Esta cuenta no puede usarse para pagos reales.',
-                    ),
-                  ),
                 GpagoFadeSlide(
                   index: 2,
                   child: SizedBox(
@@ -140,33 +129,48 @@ class HomeView extends StatelessWidget {
                   child: GpagoSectionHeader(title: 'Accesos'),
                 ),
                 const SizedBox(height: 12),
-                GpagoFadeSlide(
-                  index: 4,
-                  child: _QuickActions(
-                  actions: [
-                    _QuickAction(
-                      key: const Key('home_action_services'),
+                GpagoTileGrid(
+                  gridKey: const Key('home_quick_actions'),
+                  tiles: [
+                    GpagoTileData(
+                      tileKey: const Key('home_action_services'),
                       icon: Icons.grid_view_rounded,
                       label: 'Servicios',
                       onTap: onPayService,
                     ),
-                    _QuickAction(
-                      key: const Key('home_action_history'),
+                    GpagoTileData(
+                      tileKey: const Key('home_action_history'),
                       icon: Icons.history_rounded,
                       label: 'Historial',
                       onTap: onOpenHistory,
                     ),
-                    _QuickAction(
-                      key: const Key('home_action_refresh'),
+                    GpagoTileData(
+                      tileKey: const Key('home_action_refresh'),
                       icon: Icons.sync_rounded,
                       label: 'Actualizar saldo',
                       onTap: controller.isBusy
                           ? null
                           : controller.refrescarSesionProtegida,
                     ),
+                    GpagoTileData(
+                      tileKey: const Key('home_action_profile'),
+                      icon: Icons.person_rounded,
+                      label: 'Mi perfil',
+                      onTap: onOpenProfile,
+                    ),
                   ],
-                  ),
                 ),
+                const SizedBox(height: 24),
+                const GpagoFadeSlide(
+                  index: 5,
+                  child: GpagoSectionHeader(title: 'Descubre GPago'),
+                ),
+                const SizedBox(height: 12),
+                GpagoFadeSlide(
+                  index: 6,
+                  child: _InfoCarousel(onPayService: onPayService),
+                ),
+                const SizedBox(height: 8),
               ],
             ),
           ),
@@ -176,82 +180,196 @@ class HomeView extends StatelessWidget {
   }
 }
 
-class _QuickAction {
-  const _QuickAction({
-    this.key,
+class _InfoCard {
+  const _InfoCard({
     required this.icon,
-    required this.label,
-    required this.onTap,
+    required this.titulo,
+    required this.texto,
+    required this.colores,
+    this.accion,
   });
 
-  final Key? key;
   final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
+  final String titulo;
+  final String texto;
+  final List<Color> colores;
+  final String? accion;
 }
 
-class _QuickActions extends StatelessWidget {
-  const _QuickActions({required this.actions});
+/// Tarjetas informativas con desplazamiento horizontal y puntos de avance.
+class _InfoCarousel extends StatefulWidget {
+  const _InfoCarousel({required this.onPayService});
 
-  final List<_QuickAction> actions;
+  final VoidCallback onPayService;
+
+  @override
+  State<_InfoCarousel> createState() => _InfoCarouselState();
+}
+
+class _InfoCarouselState extends State<_InfoCarousel> {
+  static const _tarjetas = [
+    _InfoCard(
+      icon: Icons.bolt_rounded,
+      titulo: 'Paga en pocos pasos',
+      texto:
+          'Elige el servicio, captura tu referencia y confirma. Tu folio queda guardado en el historial.',
+      colores: [GpagoTokens.primary, GpagoTokens.primaryDeep],
+      accion: 'Ir a servicios',
+    ),
+    _InfoCard(
+      icon: Icons.mark_email_read_rounded,
+      titulo: 'Tu ticket, por correo',
+      texto:
+          'Cada pago confirmado también se envía como ticket a tu correo electrónico.',
+      colores: [Color(0xFF0F766E), Color(0xFF134E4A)],
+    ),
+    _InfoCard(
+      icon: Icons.verified_user_rounded,
+      titulo: 'Una sola sesión',
+      texto:
+          'Solo puedes tener una sesión activa entre la Web y la app, y se cierra sola por seguridad.',
+      colores: [GpagoTokens.networkInk, Color(0xFF3B0764)],
+    ),
+  ];
+
+  late final PageController _page = PageController(viewportFraction: 0.88);
+  int _actual = 0;
+
+  @override
+  void dispose() {
+    _page.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // Con texto ampliado o pantallas muy angostas, una acción por fila.
-        final columns = (scale > 1.3 || constraints.maxWidth < 300) ? 1 : 3;
-        const spacing = 12.0;
-        final tileWidth =
-            (constraints.maxWidth - spacing * (columns - 1)) / columns;
-        return Wrap(
-          spacing: spacing,
-          runSpacing: spacing,
+    return Column(
+      children: [
+        SizedBox(
+          height: 176,
+          child: PageView.builder(
+            controller: _page,
+            itemCount: _tarjetas.length,
+            onPageChanged: (i) => setState(() => _actual = i),
+            itemBuilder: (context, i) {
+              final t = _tarjetas[i];
+              return Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: GpagoPressable(
+                  child: _InfoCardView(
+                    card: t,
+                    onTap: t.accion == null ? null : widget.onPayService,
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            for (final action in actions)
-              SizedBox(width: tileWidth, child: _QuickActionTile(action: action)),
+            for (var i = 0; i < _tarjetas.length; i++)
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 260),
+                curve: Curves.easeOutCubic,
+                margin: const EdgeInsets.symmetric(horizontal: 3),
+                width: i == _actual ? 22 : 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: i == _actual ? GpagoTokens.primary : GpagoTokens.hairline,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
           ],
-        );
-      },
+        ),
+      ],
     );
   }
 }
 
-class _QuickActionTile extends StatelessWidget {
-  const _QuickActionTile({required this.action});
+class _InfoCardView extends StatelessWidget {
+  const _InfoCardView({required this.card, required this.onTap});
 
-  final _QuickAction action;
+  final _InfoCard card;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: GpagoTokens.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(GpagoTokens.radiusCard),
-        side: const BorderSide(color: GpagoTokens.hairline),
-      ),
-      child: InkWell(
-        key: action.key,
-        borderRadius: BorderRadius.circular(GpagoTokens.radiusCard),
-        onTap: action.onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 96),
+      borderRadius: BorderRadius.circular(GpagoTokens.radiusCard),
+      clipBehavior: Clip.antiAlias,
+      child: Ink(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(GpagoTokens.radiusCard),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: card.colores,
+          ),
+        ),
+        child: InkWell(
+          onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
+            padding: const EdgeInsets.all(18),
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                GpagoIconTile(icon: action.icon),
-                const SizedBox(height: 8),
-                Text(
-                  action.label,
-                  textAlign: TextAlign.center,
-                  style: GpagoTokens.helpStyle.copyWith(
-                    color: GpagoTokens.ink,
-                    fontWeight: FontWeight.w600,
+                Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.18),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(card.icon, color: Colors.white),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        card.titulo,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: Text(
+                    card.texto,
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.92),
+                      fontSize: 14,
+                      height: 1.4,
+                    ),
                   ),
                 ),
+                if (card.accion != null)
+                  Row(
+                    children: [
+                      Text(
+                        card.accion!,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(
+                        Icons.arrow_forward_rounded,
+                        color: Colors.white,
+                        size: 18,
+                      ),
+                    ],
+                  ),
               ],
             ),
           ),

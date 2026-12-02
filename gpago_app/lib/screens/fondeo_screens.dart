@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
+import '../validation/captura_filtros.dart';
 import '../controllers/fondeo_controller.dart';
 import '../models/gpago_money.dart';
 import '../theme/gpago_theme.dart';
 import '../widgets/gpago_form_fields.dart';
 import '../widgets/gpago_widgets.dart';
-
-const _leyendaDemo =
-    'Abono de demostración: dinero ficticio de aula, no es un depósito bancario verificado.';
 
 /// Pantalla del fondeo administrativo de demostración (solo EJECUTIVO con
 /// permiso explícito). Ocultarla a un CLIENTE no es la autorización real: el
@@ -97,6 +95,7 @@ class _FondeoHomeScreenState extends State<FondeoHomeScreen> {
           valor: _nombreCtrl.text,
           focusNode: _nombreFoco,
           opcional: true,
+          inputFormatters: const [GpagoFiltros.nombreFiltro],
           onChanged: (v) {
             _nombreCtrl.text = v;
           },
@@ -108,6 +107,7 @@ class _FondeoHomeScreenState extends State<FondeoHomeScreen> {
           focusNode: _correoFoco,
           opcional: true,
           keyboardType: TextInputType.emailAddress,
+          inputFormatters: const [GpagoFiltros.correo],
           onChanged: (v) {
             _correoCtrl.text = v;
           },
@@ -119,6 +119,7 @@ class _FondeoHomeScreenState extends State<FondeoHomeScreen> {
           focusNode: _curpFoco,
           opcional: true,
           textCapitalization: TextCapitalization.characters,
+          inputFormatters: const [GpagoFiltros.curp],
           onChanged: (v) {
             _curpCtrl.text = v;
           },
@@ -216,6 +217,7 @@ class _FondeoHomeScreenState extends State<FondeoHomeScreen> {
           error: c.errorMonto,
           ayuda: 'Hasta dos decimales.',
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: const [GpagoFiltros.importe],
           onChanged: c.actualizarMonto,
         ),
         const SizedBox(height: 12),
@@ -224,6 +226,7 @@ class _FondeoHomeScreenState extends State<FondeoHomeScreen> {
           valor: c.motivo,
           focusNode: _motivoFoco,
           error: c.errorMotivo,
+          inputFormatters: const [GpagoFiltros.motivo],
           onChanged: c.actualizarMotivo,
         ),
         const SizedBox(height: 12),
@@ -234,6 +237,7 @@ class _FondeoHomeScreenState extends State<FondeoHomeScreen> {
           error: c.errorReferencia,
           opcional: true,
           ayuda: 'Si existe un comprobante, anota su folio.',
+          inputFormatters: const [GpagoFiltros.referenciaFondeo],
           onChanged: c.actualizarReferencia,
         ),
         const SizedBox(height: 16),
@@ -252,20 +256,16 @@ class _FondeoHomeScreenState extends State<FondeoHomeScreen> {
       children: [
         Text('Confirma el abono', style: GpagoTokens.titleStyle),
         const SizedBox(height: 16),
-        const GpagoStatusBanner(
-          tone: GpagoBannerTone.pending,
-          title: 'Dinero ficticio de demostración',
-          description: '$_leyendaDemo No se envía ningún pago real a GestoPago.',
-        ),
-        const SizedBox(height: 16),
         _resumenFila('Cliente', c.clienteSeleccionado?.nombreCompleto ?? ''),
         _resumenFila('Cuenta', '${c.cuentaSeleccionada?.cuentaId ?? ''}'),
         _resumenFila('Importe', GpagoMoney.fromServerNumber(monto).formato()),
         _resumenFila('Motivo', c.motivo),
         if (c.referencia.trim().isNotEmpty) _resumenFila('Referencia', c.referencia),
         const SizedBox(height: 16),
-        if (c.error != null)
+        if (c.error != null) ...[
           GpagoStatusBanner(tone: GpagoBannerTone.rejected, title: 'Error', description: c.error!),
+          const SizedBox(height: 16),
+        ],
         Row(
           children: [
             Expanded(
@@ -284,7 +284,7 @@ class _FondeoHomeScreenState extends State<FondeoHomeScreen> {
                         width: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Text('Confirmar abono'),
+                    : const Text('Confirmar'),
               ),
             ),
           ],
@@ -301,7 +301,7 @@ class _FondeoHomeScreenState extends State<FondeoHomeScreen> {
         GpagoStatusBanner(
           tone: GpagoBannerTone.success,
           title: 'Abono registrado',
-          description: a.leyenda.isNotEmpty ? a.leyenda : _leyendaDemo,
+          description: 'El saldo de la cuenta ya se actualizó.',
         ),
         const SizedBox(height: 16),
         _resumenFila('Folio', a.folio),
@@ -370,8 +370,6 @@ class MisAbonosDemoSection extends StatelessWidget {
           children: [
             Text('Abonos de demostración', style: GpagoTokens.titleStyle),
             const SizedBox(height: 4),
-            Text(_leyendaDemo, style: GpagoTokens.bodyStyle),
-            const SizedBox(height: 8),
             ...controller.items.map(
               (a) => Card(
                 margin: const EdgeInsets.only(top: 8),

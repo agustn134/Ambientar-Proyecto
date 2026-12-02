@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'widgets/gpago_motion.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'controllers/auth_controller.dart';
 import 'models/auth_models.dart';
 import 'screens/auth_screens.dart';
+import 'screens/landing_screen.dart';
 import 'services/gpago_api_client.dart';
 import 'services/session_storage.dart';
 import 'theme/gpago_theme.dart';
@@ -18,13 +20,16 @@ Future<void> main() async {
     ),
     storage: PlatformSecureSessionStorage(),
   );
-  runApp(GPagoApp(controller: controller));
+  runApp(GPagoApp(controller: controller, mostrarPortada: true));
 }
 
 class GPagoApp extends StatefulWidget {
-  const GPagoApp({super.key, this.controller});
+  const GPagoApp({super.key, this.controller, this.mostrarPortada = false});
 
   final AuthController? controller;
+
+  /// Muestra la portada (inicio de la web) antes del login al abrir la app.
+  final bool mostrarPortada;
 
   static String get apiBaseUrl => dotenv.get('API_BASE_URL');
 
@@ -36,6 +41,8 @@ class _GPagoAppState extends State<GPagoApp> {
   late final AuthController _controller;
   late final bool _ownsController;
   final GpagoNotifier _notifier = GpagoNotifier();
+  late bool _portada = widget.mostrarPortada;
+  bool _abrirRegistro = false;
 
   @override
   void initState() {
@@ -68,7 +75,9 @@ class _GPagoAppState extends State<GPagoApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'GPago',
+      debugShowCheckedModeBanner: false,
       theme: GpagoTokens.lightTheme(),
+      scrollBehavior: const GpagoScrollBehavior(),
       builder: (context, child) => GpagoNotifierScope(
         notifier: _notifier,
         child: _notifier.host(child: child ?? const SizedBox.shrink()),
@@ -78,7 +87,18 @@ class _GPagoAppState extends State<GPagoApp> {
         builder: (context, _) {
           return switch (_controller.stage) {
             AuthStage.restoring => const _RestoringSessionView(),
-            AuthStage.login => LoginScreen(controller: _controller),
+            AuthStage.login when _portada => LandingScreen(
+              onLogin: () => setState(() => _portada = false),
+              onRegister: () => setState(() {
+                _portada = false;
+                _abrirRegistro = true;
+              }),
+            ),
+            AuthStage.login => LoginScreen(
+              controller: _controller,
+              abrirRegistroAlInicio: _abrirRegistro,
+              alAbrirRegistro: () => _abrirRegistro = false,
+            ),
             AuthStage.otpVerification => OtpVerificationScreen(
               controller: _controller,
             ),
