@@ -85,6 +85,7 @@ function opcionRadio(nombre, id, etiqueta, activo, cantidad) {
 
 function viewCatalog({ controller, doc, appEl }) {
   const list = controller.catalogFiltrados;
+  const pagina = controller.catalogPaginaProductos;
   const cs = controller.catalog;
   const ac = cs.acordeones || {};
   const activos = controller.catalogFiltrosActivos;
@@ -164,7 +165,7 @@ function viewCatalog({ controller, doc, appEl }) {
   appEl.innerHTML = `
     <section class="gestion-shell catalogo-shell stack-lg" aria-labelledby="catalog-heading">
       <div class="section-title"><div><h1 id="catalog-heading" tabindex="-1">Servicios</h1><p class="help-text">Catálogo sincronizado en el servidor.</p></div>
-        <button type="button" id="catalog-refresh-btn" class="btn btn-secondary" ${cs.isLoading || !controller.isOnline || controller.esSimulacion ? 'disabled' : ''}>${icon('sync', { cls: 'icon-sm' })}Actualizar</button></div>
+        <button type="button" id="catalog-refresh-btn" class="btn btn-secondary" ${cs.isLoading || !controller.isOnline ? 'disabled' : ''}>${icon('sync', { cls: 'icon-sm' })}Actualizar</button></div>
       ${controller.feedback && !controller.esSimulacion ? renderBanner(controller.feedback) : ''}
       <div class="gestion-grid">
         <aside class="gestion-lateral stack-md" aria-label="Filtros de servicios">${filtros}</aside>
@@ -425,7 +426,7 @@ function viewHistory({ controller, doc, appEl }) {
   appEl.innerHTML = `
     <section class="stack-lg" aria-labelledby="history-heading">
       <div class="section-title"><div><h1 id="history-heading" tabindex="-1">Historial</h1><p class="help-text">Pagos, rechazos y operaciones pendientes · Total: ${escapeHtml(hs.totalElementos)}</p></div>
-        <button type="button" id="history-refresh-btn" class="btn btn-secondary" ${hs.isLoading || !controller.isOnline || controller.esSimulacion ? 'disabled' : ''}>${icon('sync', { cls: 'icon-sm' })}Actualizar</button></div>
+        <button type="button" id="history-refresh-btn" class="btn btn-secondary" ${hs.isLoading || !controller.isOnline ? 'disabled' : ''}>${icon('sync', { cls: 'icon-sm' })}Actualizar</button></div>
       ${controller.feedback && !controller.esSimulacion ? renderBanner(controller.feedback) : ''}
       ${controller.esSimulacion ? '' : `<form id="history-filter-form" class="card stack-md" novalidate aria-label="Filtros del historial">
         <div class="chip-row" role="group" aria-label="Filtrar por estado">${chips}</div>
