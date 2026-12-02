@@ -170,6 +170,7 @@ export function viewLogin({ controller, doc, appEl, state }) {
   appEl.innerHTML = `
     <section class="auth-experience" aria-labelledby="login-heading">
       <div class="auth-panel stack-md">
+        <a class="breadcrumb" id="login-back-home" href="${ROUTES.landing.path}" data-route>${icon('back', { cls: 'icon-sm' })}Volver al inicio</a>
         <div class="stack-sm">
           <div class="auth-brand"><span class="brand-mark" aria-hidden="true">G</span><span>GPago</span></div>
           <p class="auth-welcome">¡Qué bueno tenerte aquí!</p>
@@ -381,6 +382,7 @@ export function viewRegistro({ controller, doc, appEl, state, rerender }) {
     : '';
   appEl.innerHTML = `
     <section class="reg-shell" aria-labelledby="reg-heading">
+      ${reg.edicion ? '' : `<a class="breadcrumb" id="reg-back-home" href="${ROUTES.landing.path}" data-route>${icon('back', { cls: 'icon-sm' })}Volver al inicio</a>`}
       <div class="reg-layout">
         <aside class="reg-guide">
           <p class="reg-eyebrow">TU CUENTA GPAGO</p>
