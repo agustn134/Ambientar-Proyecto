@@ -30,21 +30,69 @@ test('Logo oficial usa el ID del servicio, sin token ni dominio inferido',()=>{
   assert.doesNotMatch(html,/token=|logo.dev/);assert.match(html,/data-logo-fallback/);
 });
 
-test('Ingreso mensual: el tabulador depende de la ocupación y el monto debe caer en el rango elegido',async()=>{
-  const {rangosDeIngreso,rangoPorId,rangoParaMonto,validarPaso}=await import('../registro.mjs');
-  assert.notDeepEqual(rangosDeIngreso('Estudiante').map(r=>r.id+r.max),rangosDeIngreso('Comerciante').map(r=>r.id+r.max));
-  assert.equal(rangosDeIngreso('Ocupación inventada'),(await import('../registro.mjs')).TABULADOR_GENERICO);
-  const r=new GpagoRegistroController({api:{}});
-  r.paso=5;r.setValor('ocupacion','Estudiante');r.setValor('rangoIngreso','r1');
-  r.setValor('ingresoMensual','9000');
-  assert.match(r.errores.ingresoMensual,/rango elegido/);
-  r.setValor('ingresoMensual','3500');assert.equal(r.errores.ingresoMensual,undefined);
-  assert.equal(rangoPorId('Estudiante','r1').max,5000);
-  assert.equal(rangoParaMonto('Estudiante',3500).id,'r1');
-  // Cambiar de ocupación invalida el rango elegido (no corresponde a otro tabulador)
-  r.setValor('ocupacion','Docente');assert.equal(r.valores.rangoIngreso,'');
-  const faltan=validarPaso(5,{...r.valores,empresa:'ACME'});
-  assert.ok(faltan.rangoIngreso);
+test('Domicilio: número exterior obligatorio e interior opcional (dígitos + máx una letra al final)', async () => {
+  const { Validadores, validarPaso } = await import('../registro.mjs');
+  const r = new GpagoRegistroController({ api: {} });
+  r.paso = 3;
+  // Exterior vacío es inválido, interior vacío es válido
+  assert.ok(Validadores.numeroExterior(''));
+  assert.equal(Validadores.numeroInterior(''), null);
+  // Válidos y conversión a mayúscula
+  r.setValor('numeroExterior', '843a');
+  assert.equal(r.valores.numeroExterior, '843A');
+  assert.equal(r.errores.numeroExterior, undefined);
+  // Añadir letra a 843A conserva 843A
+  r.setValor('numeroExterior', '843AB');
+  assert.equal(r.valores.numeroExterior, '843A');
+  // Pegar valor ambiguo como 84A3 avisa sin convertirlo silenciosamente
+  r.setValor('numeroExterior', '84A3');
+  assert.equal(r.valores.numeroExterior, '84A3');
+  assert.ok(r.errores.numeroExterior);
+  // Inválidos en validador completo
+  for (const inv of ['A843', '843AB', '84A3', '843-A']) {
+    assert.ok(Validadores.numeroExterior(inv), `debe rechazar ${inv}`);
+    assert.ok(Validadores.numeroInterior(inv), `debe rechazar interior ${inv}`);
+  }
+  const pasoErr = validarPaso(3, { paisId: '1', codigoPostal: '37880', asentamientoId: '1', calle: 'Hidalgo', numeroExterior: '', numeroInterior: '' });
+  assert.ok(pasoErr.numeroExterior);
+  assert.equal(pasoErr.numeroInterior, undefined);
+});
+
+test('Información laboral: precarga importe por ocupación, conserva edición manual y empresa opcional', async () => {
+  const { INGRESOS_SUGERIDOS_OCUPACION, validarPaso, construirSolicitudRegistro } = await import('../registro.mjs');
+  const r = new GpagoRegistroController({ api: {} });
+  r.paso = 5;
+  r.setValor('ocupacion', 'Estudiante');
+  assert.equal(r.valores.ingresoMensual, INGRESOS_SUGERIDOS_OCUPACION.Estudiante);
+  // Al cambiar de ocupación mientras sigue automático, actualiza la sugerencia
+  r.setValor('ocupacion', 'Docente');
+  assert.equal(r.valores.ingresoMensual, INGRESOS_SUGERIDOS_OCUPACION.Docente);
+  // Si la ocupación no tiene valor definido, queda vacío para captura manual
+  r.setValor('ocupacion', 'Ocupación personalizada');
+  assert.equal(r.valores.ingresoMensual, '');
+  // Si el usuario modifica el ingreso, se conserva al cambiar de ocupación y navegar pasos
+  r.setValor('ingresoMensual', '95000,75');
+  assert.equal(r.valores.ingresoMensual, '95000.75');
+  assert.equal(r.errores.ingresoMensual, undefined);
+  r.setValor('ocupacion', 'Comerciante');
+  assert.equal(r.valores.ingresoMensual, '95000.75');
+  r.anterior();
+  assert.equal(r.paso, 4);
+  await r.avanzar();
+  assert.equal(r.valores.ingresoMensual, '95000.75');
+  // Empresa vacía o con espacios es válida y se serializa como null
+  r.setValor('empresa', '   ');
+  assert.deepEqual(validarPaso(5, r.valores), {});
+  const payload = construirSolicitudRegistro({
+    nombre: 'Ana', apellidoPaterno: 'López', apellidoMaterno: 'Pérez',
+    fechaNacimiento: '1995-01-15', curp: 'LOPA950115MGTZRN01', rfc: 'LOPA950115ABC',
+    sexoId: '1', nacionalidadId: '1', estadoCivilId: '1', correoElectronico: 'ana@example.com',
+    telefonoMovil: '4771234567', paisId: '1', codigoPostal: '37880', asentamientoId: '1',
+    calle: 'Hidalgo', numeroExterior: '843A', numeroInterior: '',
+    ocupacion: 'Comerciante', empresa: '   ', ingresoMensual: '95000.75', password: 'Password1!',
+  });
+  assert.equal(payload.informacionLaboral.empresa, null);
+  assert.equal(payload.informacionLaboral.ingresoMensual, 95000.75);
 });
 
 test('Errores en vivo: solo se ven en el campo que se escribe; los demás hasta intentar avanzar',()=>{

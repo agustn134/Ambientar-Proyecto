@@ -19,7 +19,7 @@ public class InformacionLaboral {
     @Column(name = "ocupacion", nullable = false)
     private String ocupacion;
 
-    @Column(name = "empresa", nullable = false)
+    @Column(name = "empresa")
     private String empresa;
 
     @Column(name = "ingreso_mensual", nullable = false)

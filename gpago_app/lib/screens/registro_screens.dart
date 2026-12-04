@@ -436,11 +436,16 @@ class _RegistroScreenState extends State<RegistroScreen> {
         capitalizacion: TextCapitalization.words,
         autofill: const [AutofillHints.streetAddressLine1],
       ),
-      _texto(RegistroCampo.numeroExterior, 'Número exterior'),
+      _texto(
+        RegistroCampo.numeroExterior,
+        'Número exterior',
+        ayuda: 'Escribe el número y, si corresponde, una letra al final. Ejemplo: 843A',
+      ),
       _texto(
         RegistroCampo.numeroInterior,
         'Número interior',
         hint: 'Depto., piso o interior',
+        ayuda: 'Escribe el número y, si corresponde, una letra al final. Ejemplo: 843A',
         ultimo: true,
       ),
     ];
@@ -473,18 +478,17 @@ class _RegistroScreenState extends State<RegistroScreen> {
   List<Widget> _pasoLaboralYSeguridad() => [
     const _EncabezadoSeccion('Información laboral'),
     _ocupacion(),
-    _rangoIngreso(),
-    _texto(
-      RegistroCampo.empresa,
-      'Empresa',
-      capitalizacion: TextCapitalization.words,
-    ),
     _texto(
       RegistroCampo.ingresoMensual,
       'Ingreso mensual (MXN)',
       hint: 'Ej. 12500.50',
       teclado: const TextInputType.numberWithOptions(decimal: true),
-      ayuda: _ayudaIngreso(),
+      ayuda: 'Importe sugerido según tu ocupación. Edita el monto para que coincida con tu ingreso mensual',
+    ),
+    _texto(
+      RegistroCampo.empresa,
+      'Empresa',
+      capitalizacion: TextCapitalization.words,
       ultimo: true,
     ),
   ];
@@ -597,17 +601,14 @@ class _RegistroScreenState extends State<RegistroScreen> {
       seccion('Información laboral', 5, [
         ('Ocupación', v(RegistroCampo.ocupacion)),
         (
-          'Rango de ingreso',
-          rangoPorId(
-                v(RegistroCampo.ocupacion),
-                v(RegistroCampo.rangoIngreso),
-              )?.etiqueta ??
-              '',
-        ),
-        ('Empresa', v(RegistroCampo.empresa)),
-        (
           'Ingreso mensual',
           formatoIngresoMensual(v(RegistroCampo.ingresoMensual)),
+        ),
+        (
+          'Empresa',
+          v(RegistroCampo.empresa).isEmpty
+              ? 'No indicada'
+              : v(RegistroCampo.empresa),
         ),
       ]),
       const Text(
@@ -641,43 +642,6 @@ class _RegistroScreenState extends State<RegistroScreen> {
         },
       ),
     );
-  }
-
-  Widget _rangoIngreso() {
-    final ocupacion = _ctrl.valor(RegistroCampo.ocupacion);
-    final rangos = ocupacion.trim().isEmpty
-        ? <RangoIngreso>[]
-        : rangosDeIngreso(ocupacion);
-    final actual = rangoPorId(ocupacion, _ctrl.valor(RegistroCampo.rangoIngreso));
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: GpagoDropdownField<RangoIngreso>(
-        key: const Key('registro_rangoIngreso_field'),
-        etiqueta: 'Rango de ingreso mensual',
-        valor: actual,
-        opciones: rangos,
-        etiquetaDe: (r) => r.etiqueta,
-        focusNode: _nodo(RegistroCampo.rangoIngreso),
-        error: _ctrl.error(RegistroCampo.rangoIngreso),
-        enabled: !_ctrl.enviando && rangos.isNotEmpty,
-        hint: rangos.isEmpty ? 'Primero elige tu ocupación' : null,
-        ayuda: 'Referencia según tu ocupación (en MXN).',
-        onChanged: (r) {
-          _ctrl.cambiar(RegistroCampo.rangoIngreso, r?.id ?? '');
-          _ctrl.salir(RegistroCampo.rangoIngreso);
-        },
-      ),
-    );
-  }
-
-  String _ayudaIngreso() {
-    final r = rangoPorId(
-      _ctrl.valor(RegistroCampo.ocupacion),
-      _ctrl.valor(RegistroCampo.rangoIngreso),
-    );
-    return r == null
-        ? 'Solo números, hasta 2 decimales. Ej. 12500.50'
-        : 'Debe quedar dentro del rango elegido (${r.etiqueta.toLowerCase()}).';
   }
 
   // ── Constructores de campos ────────────────────────────────────────────

@@ -3,7 +3,7 @@ import {
   PASOS,
   campoDesdeApi,
   camposDelPaso,
-  rangoParaMonto,
+  ingresoSugeridoParaOcupacion,
   clasificarErrorConsultaPublica,
   clasificarErrorRegistro,
   construirSolicitudRegistro,
@@ -25,7 +25,7 @@ const valoresIniciales = () => ({
   fechaNacimiento: '', curp: '', rfc: '', sexoId: '', nacionalidadId: '', estadoCivilId: '',
   correoElectronico: '', telefonoMovil: '', telefonoAlternativo: '',
   paisId: '', codigoPostal: '', asentamientoId: '', calle: '', numeroExterior: '', numeroInterior: '',
-  ocupacion: '', rangoIngreso: '', empresa: '', ingresoMensual: '', password: '', confirmacionPassword: '',
+  ocupacion: '', empresa: '', ingresoMensual: '', password: '', confirmacionPassword: '',
 });
 
 const estadoCatalogoVacio = () => ({ items: [], loading: false, loaded: false, error: null });
@@ -70,6 +70,7 @@ export class GpagoRegistroController {
     this.#secuenciaCp = 0;
     this.prefijos={rfc:'',curp:''};
     this.correoVerificado='';this.correoDisponible=null;this.verificandoCorreo=false;
+    this.ingresoSugeridoActivo = false;
     if (this.edicion) {
       const d = this.edicion.detalle; const c = d.cliente;
       this.valores = { ...this.valores, ...c, ...d.domicilio, ...d.informacionLaboral,
@@ -77,7 +78,6 @@ export class GpagoRegistroController {
         sexoId: d.sexoId, nacionalidadId: d.nacionalidadId, estadoCivilId: d.estadoCivilId,
         telefonoMovil: d.telefonoMovil, telefonoAlternativo: d.telefonoAlternativo ?? '' };
       for (const [k,v] of Object.entries(this.valores)) this.valores[k] = String(v ?? '');
-      this.valores.rangoIngreso = rangoParaMonto(this.valores.ocupacion, this.valores.ingresoMensual)?.id ?? '';
     }
   }
 
@@ -137,7 +137,7 @@ export class GpagoRegistroController {
   /** Guarda lo escrito sin re-renderizar (evita perder el foco al teclear). */
   setValor(campo, valor) {
     if (!(campo in this.valores)) return;
-    this.valores[campo] = filtrarCaptura(campo, valor);
+    this.valores[campo] = filtrarCaptura(campo, valor, this.valores[campo]);
     if(!this.edicion) {
       const anterior=this.prefijos;
       const nuevos=sugerirIdentificadores(this.valores);
@@ -147,11 +147,17 @@ export class GpagoRegistroController {
       this.prefijos=nuevos;
     }
     if (campo === 'ocupacion') {
-      this.valores.rangoIngreso = ''; // el tabulador depende de la ocupación
-      delete this.errores.rangoIngreso;
-      if (this.valores.ingresoMensual) this.validarCampo('ingresoMensual');
+      const actual = String(this.valores.ingresoMensual ?? '').trim();
+      if (!this.edicion && (!actual || this.ingresoSugeridoActivo)) {
+        const sugerido = ingresoSugeridoParaOcupacion(this.valores.ocupacion);
+        this.valores.ingresoMensual = sugerido;
+        this.ingresoSugeridoActivo = Boolean(sugerido);
+        if (sugerido) this.validarCampo('ingresoMensual');
+        else delete this.errores.ingresoMensual;
+      }
+    } else if (campo === 'ingresoMensual') {
+      this.ingresoSugeridoActivo = false;
     }
-    if (campo === 'rangoIngreso' && this.valores.ingresoMensual) this.validarCampo('ingresoMensual');
     if(this.valores[campo] || this.errores[campo]) this.validarCampo(campo);
     else delete this.errores[campo];
     // Solo se muestra el error del campo donde se escribe (y solo si ya tiene contenido).

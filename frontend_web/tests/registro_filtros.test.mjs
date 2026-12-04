@@ -20,7 +20,10 @@ test('CURP/RFC: mayúsculas y solo alfanuméricos; correo sin espacios ni acento
 });
 test('Domicilio y empresa: letras, números y signos propios; sin símbolos ajenos', () => {
   assert.equal(filtrarCaptura('calle', 'Av. 5 de Mayo #12 <b>'), 'Av. 5 de Mayo #12 b');
-  assert.equal(filtrarCaptura('numeroExterior', '12-A $'), '12-A ');
+  assert.equal(filtrarCaptura('numeroExterior', '843a'), '843A');
+  assert.equal(filtrarCaptura('numeroExterior', '843AB', '843A'), '843A');
+  assert.equal(filtrarCaptura('numeroExterior', '84A3'), '84A3');
+  assert.equal(filtrarCaptura('numeroInterior', '12'), '12');
   assert.equal(filtrarCaptura('empresa', 'Café & Co. S.A. ;'), 'Café & Co. S.A. ');
   assert.equal(filtrarCaptura('password', 'a b\tc'), 'abc');
   assert.equal(filtrarCaptura('sexoId', '3'), '3');

@@ -106,6 +106,27 @@ final List<RangoIngreso> tabuladorGenerico = _construir([
   80000,
 ]);
 
+/// Importe orientativo precargado al elegir una ocupación (editable libremente).
+const Map<String, String> ingresosSugeridosOcupacion = {
+  'Estudiante': '3500',
+  'Empleado del sector privado': '12000',
+  'Empleado del sector público': '14000',
+  'Comerciante': '12000',
+  'Profesionista independiente': '18000',
+  'Trabajador por cuenta propia': '9000',
+  'Docente': '14000',
+  'Personal de salud': '18000',
+  'Agricultor o ganadero': '8000',
+  'Operador o conductor': '11000',
+  'Trabajador de la construcción': '11000',
+  'Trabajo del hogar y cuidados': '6500',
+  'Jubilado o pensionado': '9000',
+  'En búsqueda de empleo': '4500',
+};
+
+String ingresoSugeridoParaOcupacion(String? ocupacion) =>
+    ingresosSugeridosOcupacion[(ocupacion ?? '').trim()] ?? '';
+
 List<RangoIngreso> rangosDeIngreso(String? ocupacion) =>
     tabuladorIngresos[(ocupacion ?? '').trim()] ?? tabuladorGenerico;
 

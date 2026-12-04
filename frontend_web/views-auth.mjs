@@ -1,5 +1,5 @@
 import { formatMxn, formatServerTimestamp } from './api-client.mjs';
-import { aplicarFiltroInput, CAMPOS, filtrarCaptura, OCUPACIONES_RESPALDO, PASOS, rangoPorId, rangosDeIngreso } from './registro.mjs';
+import { aplicarFiltroInput, CAMPOS, filtrarCaptura, Normalizador, OCUPACIONES_RESPALDO, PASOS } from './registro.mjs';
 import { ROUTES } from './router.mjs';
 import { escapeHtml, icon, renderBanner } from './ui.mjs';
 import { mountLandingMotion } from './landing-motion.mjs';
@@ -312,7 +312,11 @@ function resumenRegistro(reg) {
       ${bloque('CURP y RFC', 2, [['CURP', v.curp.toUpperCase()], ['RFC', v.rfc.toUpperCase()]])}
       ${bloque('Domicilio', 3, [['Domicilio', [v.calle, v.numeroExterior, v.numeroInterior].filter(Boolean).join(' ')], ['Colonia', col?.colonia], ['Municipio y estado', col ? `${col.municipio}, ${col.estado}` : ''], ['C. P.', v.codigoPostal]])}
       ${bloque('Contacto', 4, [['Correo', v.correoElectronico.toLowerCase()], ['Móvil', v.telefonoMovil]])}
-      ${bloque('Información laboral', 5, [['Ocupación', v.ocupacion], ['Rango de ingreso', rangoPorId(v.ocupacion, v.rangoIngreso)?.etiqueta], ['Empresa', v.empresa], ['Ingreso mensual', v.ingresoMensual]])}
+      ${bloque('Información laboral', 5, [
+        ['Ocupación', v.ocupacion],
+        ['Ingreso mensual', v.ingresoMensual ? formatMxn(Number(String(v.ingresoMensual).replace(',', '.'))) : ''],
+        ['Empresa', Normalizador.opcional(v.empresa) ?? 'No indicada'],
+      ])}
     </div>`;
 }
 
@@ -330,19 +334,17 @@ function registroPaso(reg, paso) {
       + (a.loading ? '<p role="status">Buscando colonias…</p>' : a.error ? `<p role="alert">${escapeHtml(a.error.description)}</p><button type="button" data-retry-cp>Reintentar</button>` : a.consultado && !a.items.length ? '<p role="status">No se encontraron colonias para este código postal.</p>' : '')
       + selectHtml({ id: 'reg-asentamientoId', label: 'Colonia', options: a.items.map(x => ({ id: x.id, etiqueta: x.tipo ? `${x.colonia} (${x.tipo})` : x.colonia })), value: v.asentamientoId, error: e.asentamientoId, disabled: !a.items.length, placeholder: 'Selecciona tu colonia' })
       + (col ? `<p class="help-text">${escapeHtml(col.municipio)}, ${escapeHtml(col.estado)}</p>` : '')
-      + texto('calle', 'Calle', { autocomplete: 'address-line1' }) + texto('numeroExterior', 'Número exterior', { maxlength: 20 }) + texto('numeroInterior', 'Número interior', { required: false, maxlength: 20 });
+      + texto('calle', 'Calle', { autocomplete: 'address-line1' })
+      + texto('numeroExterior', 'Número exterior', { maxlength: 20, hint: 'Escribe el número y, si corresponde, una letra al final. Ejemplo: 843A' })
+      + texto('numeroInterior', 'Número interior', { required: false, maxlength: 20, hint: 'Escribe el número y, si corresponde, una letra al final. Ejemplo: 843A' });
   } else if (paso === 4) campos = texto('correoElectronico', 'Correo electrónico', { type: 'email', readonly: Boolean(reg.edicion), autocomplete: 'email' }) + (reg.verificandoCorreo ? '<p role="status">Verificando disponibilidad del correo…</p>' : '') + texto('telefonoMovil', 'Teléfono móvil', { type: 'tel', inputmode: 'numeric', maxlength: 10, hint: '10 dígitos, sin espacios.' }) + texto('telefonoAlternativo', 'Teléfono alternativo', { type: 'tel', inputmode: 'numeric', maxlength: 10, required: false });
   else if (paso === 5) {
     const base = cat.ocupaciones.items.length ? cat.ocupaciones.items : OCUPACIONES_RESPALDO;
     const opcionesOcupacion = base.map((o) => ({ id: o.descripcion, descripcion: o.descripcion }));
     if (v.ocupacion && !opcionesOcupacion.some((o) => o.id === v.ocupacion)) opcionesOcupacion.push({ id: v.ocupacion, descripcion: v.ocupacion });
-    const rangos = v.ocupacion ? rangosDeIngreso(v.ocupacion) : [];
-    const rango = rangoPorId(v.ocupacion, v.rangoIngreso);
-    const pista = rango ? (rango.max === null ? `Escribe tu ingreso exacto: más de ${formatMxn(Math.round(rango.min))}.` : `Escribe tu ingreso exacto, entre ${formatMxn(rango.min < 1 ? 1 : Math.round(rango.min))} y ${formatMxn(rango.max)}.`) : 'Hasta 2 decimales. Ejemplo: 12500.50';
-    campos = selectHtml({ id: 'reg-ocupacion', label: 'Ocupación', options: opcionesOcupacion, value: v.ocupacion, error: e.ocupacion, state: { loading: cat.ocupaciones.loading }, placeholder: 'Selecciona tu ocupación', hint: 'El rango de ingreso cambia según tu ocupación.' })
-      + selectHtml({ id: 'reg-rangoIngreso', label: 'Rango de ingreso mensual', options: rangos.map((r) => ({ id: r.id, etiqueta: r.etiqueta })), value: v.rangoIngreso, error: e.rangoIngreso, disabled: !v.ocupacion, placeholder: v.ocupacion ? 'Selecciona un rango' : 'Primero elige tu ocupación' })
-      + texto('empresa', 'Empresa')
-      + texto('ingresoMensual', 'Ingreso mensual (MXN)', { inputmode: 'decimal', hint: pista });
+    campos = selectHtml({ id: 'reg-ocupacion', label: 'Ocupación', options: opcionesOcupacion, value: v.ocupacion, error: e.ocupacion, state: { loading: cat.ocupaciones.loading }, placeholder: 'Selecciona tu ocupación' })
+      + texto('ingresoMensual', 'Ingreso mensual (MXN)', { inputmode: 'decimal', hint: 'Importe sugerido según tu ocupación. Edita el monto para que coincida con tu ingreso mensual' })
+      + texto('empresa', 'Empresa', { required: false });
   }
   else campos = (reg.edicion ? '' : texto('password', 'Contraseña', { type: 'password', autocomplete: 'new-password', hint: 'Mínimo 8 caracteres con mayúscula, minúscula, número y símbolo.', rightAction: passwordToggle('reg-password') }) + texto('confirmacionPassword', 'Confirmar contraseña', { type: 'password', autocomplete: 'new-password', rightAction: passwordToggle('reg-confirmacionPassword') })) + resumenRegistro(reg) + '<p role="note">Revisa que tu información sea correcta. Antes de cada pago verifica también el servicio, la referencia y el importe.</p>';
   return `<div class="form-grid two">${campos}</div>`;
@@ -422,7 +424,7 @@ export function viewRegistro({ controller, doc, appEl, state, rerender }) {
       el.addEventListener('change', () => {
         reg.setValor(campo, el.value);
         applyFieldError(doc, `reg-${campo}`, reg.errorVisible(campo));
-        if (campo === 'ocupacion' || campo === 'rangoIngreso') rerender(); // actualiza rangos y la pista del ingreso
+        if (campo === 'ocupacion') rerender(); // actualiza el importe sugerido según la ocupación
       });
     } else {
       el.addEventListener('input', () => {
