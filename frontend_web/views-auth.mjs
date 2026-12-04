@@ -1,5 +1,5 @@
 import { formatMxn, formatServerTimestamp } from './api-client.mjs';
-import { aplicarFiltroInput, CAMPOS, filtrarCaptura, Normalizador, OCUPACIONES_RESPALDO, PASOS } from './registro.mjs';
+import { aplicarFiltroInput, CAMPOS, etiquetaSueldoMensual, filtrarCaptura, Normalizador, OCUPACIONES_RESPALDO, PASOS, TABULADOR_SUELDOS_MENSUALES } from './registro.mjs';
 import { ROUTES } from './router.mjs';
 import { escapeHtml, icon, renderBanner } from './ui.mjs';
 import { mountLandingMotion } from './landing-motion.mjs';
@@ -314,7 +314,7 @@ function resumenRegistro(reg) {
       ${bloque('Contacto', 4, [['Correo', v.correoElectronico.toLowerCase()], ['Móvil', v.telefonoMovil]])}
       ${bloque('Información laboral', 5, [
         ['Ocupación', v.ocupacion],
-        ['Ingreso mensual', v.ingresoMensual ? formatMxn(Number(String(v.ingresoMensual).replace(',', '.'))) : ''],
+        ['Ingreso mensual', etiquetaSueldoMensual(v.ingresoMensual) || (v.ingresoMensual ? formatMxn(Number(String(v.ingresoMensual).replace(',', '.'))) : '')],
         ['Empresa', Normalizador.opcional(v.empresa) ?? 'No indicada'],
       ])}
     </div>`;
@@ -342,8 +342,12 @@ function registroPaso(reg, paso) {
     const base = cat.ocupaciones.items.length ? cat.ocupaciones.items : OCUPACIONES_RESPALDO;
     const opcionesOcupacion = base.map((o) => ({ id: o.descripcion, descripcion: o.descripcion }));
     if (v.ocupacion && !opcionesOcupacion.some((o) => o.id === v.ocupacion)) opcionesOcupacion.push({ id: v.ocupacion, descripcion: v.ocupacion });
+    const opcionesIngreso = TABULADOR_SUELDOS_MENSUALES.map((t) => ({ id: t.id, descripcion: t.etiqueta }));
+    if (v.ingresoMensual && !opcionesIngreso.some((o) => o.id === String(v.ingresoMensual))) {
+      opcionesIngreso.push({ id: String(v.ingresoMensual), descripcion: formatMxn(Number(String(v.ingresoMensual).replace(',', '.'))) });
+    }
     campos = selectHtml({ id: 'reg-ocupacion', label: 'Ocupación', options: opcionesOcupacion, value: v.ocupacion, error: e.ocupacion, state: { loading: cat.ocupaciones.loading }, placeholder: 'Selecciona tu ocupación' })
-      + texto('ingresoMensual', 'Ingreso mensual (MXN)', { inputmode: 'decimal', hint: 'Importe sugerido según tu ocupación. Edita el monto para que coincida con tu ingreso mensual' })
+      + selectHtml({ id: 'reg-ingresoMensual', label: 'Ingreso mensual (MXN)', options: opcionesIngreso, value: String(v.ingresoMensual ?? ''), error: e.ingresoMensual, placeholder: 'Selecciona un tabulador mensual', hint: 'Tabulador mensual aproximado en pesos mexicanos.' })
       + texto('empresa', 'Empresa', { required: false });
   }
   else campos = (reg.edicion ? '' : texto('password', 'Contraseña', { type: 'password', autocomplete: 'new-password', hint: 'Mínimo 8 caracteres con mayúscula, minúscula, número y símbolo.', rightAction: passwordToggle('reg-password') }) + texto('confirmacionPassword', 'Confirmar contraseña', { type: 'password', autocomplete: 'new-password', rightAction: passwordToggle('reg-confirmacionPassword') })) + resumenRegistro(reg) + '<p role="note">Revisa que tu información sea correcta. Antes de cada pago verifica también el servicio, la referencia y el importe.</p>';

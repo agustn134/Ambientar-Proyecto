@@ -945,7 +945,7 @@ void main() {
       expect(find.text('Paso 7 de 7'),findsOneWidget);
       expect(find.text('Revisa tus datos'),findsOneWidget);
       expect(find.text('José Ángel García López'),findsOneWidget);
-      expect(find.textContaining('12,500.50'),findsOneWidget);
+      expect(find.textContaining(r'$10,001 a $15,000'),findsOneWidget);
       expect(find.byWidgetPredicate((w)=>w is Text && (w.data??'').contains('Clave#2026')),findsNothing);
     });
     testWidgets('doble toque en Crear cuenta envía una sola solicitud', (tester) async {
@@ -1250,9 +1250,9 @@ void main() {
       await escribir('registro_correoElectronico_field','Juan@Example.com');
       await escribir('registro_telefonoMovil_field','4151234567');await tester.pumpAndSettle();
       await continuar();
-      await escribir('registro_ocupacion_field','Ingeniero');
+      await elegir('registro_ocupacion_field','Ingeniero');
+      await elegir('registro_ingresoMensual_field', r'$10,001 a $15,000');
       await escribir('registro_empresa_field','ACME');
-      await escribir('registro_ingresoMensual_field','12500.50');
       await continuar();
       await escribir('registro_password_field','Clave#2026ñ');
       await escribir('registro_confirmacionPassword_field','Clave#2026ñ');

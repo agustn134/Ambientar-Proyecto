@@ -106,22 +106,59 @@ final List<RangoIngreso> tabuladorGenerico = _construir([
   80000,
 ]);
 
-/// Importe orientativo precargado al elegir una ocupación (editable libremente).
+class TabuladorSueldo {
+  const TabuladorSueldo({
+    required this.id,
+    required this.min,
+    this.max,
+    required this.etiqueta,
+  });
+
+  final String id;
+  final double min;
+  final double? max;
+  final String etiqueta;
+}
+
+/// Tabulador desplegable de sueldos mensuales (MXN) a partir de $5,000.
+const List<TabuladorSueldo> tabuladorSueldosMensuales = [
+  TabuladorSueldo(id: '5000', min: 1, max: 5000, etiqueta: 'Hasta \$5,000'),
+  TabuladorSueldo(id: '10000', min: 5001, max: 10000, etiqueta: '\$5,001 a \$10,000'),
+  TabuladorSueldo(id: '15000', min: 10001, max: 15000, etiqueta: '\$10,001 a \$15,000'),
+  TabuladorSueldo(id: '25000', min: 15001, max: 25000, etiqueta: '\$15,001 a \$25,000'),
+  TabuladorSueldo(id: '50000', min: 25001, max: 50000, etiqueta: '\$25,001 a \$50,000'),
+  TabuladorSueldo(id: '60000', min: 50001, etiqueta: '\$50,001 en adelante'),
+];
+
+String? etiquetaSueldoMensual(String? valor) {
+  final s = (valor ?? '').trim();
+  for (final t in tabuladorSueldosMensuales) {
+    if (t.id == s) return t.etiqueta;
+  }
+  final n = double.tryParse(s.replaceAll(',', '.'));
+  if (n == null || !n.isFinite || n <= 0) return null;
+  for (final t in tabuladorSueldosMensuales) {
+    if (n >= t.min && (t.max == null || n <= t.max!)) return t.etiqueta;
+  }
+  return null;
+}
+
+/// Importe orientativo precargado al elegir una ocupación (corresponde a un rango del tabulador).
 const Map<String, String> ingresosSugeridosOcupacion = {
-  'Estudiante': '3500',
-  'Empleado del sector privado': '12000',
-  'Empleado del sector público': '14000',
-  'Comerciante': '12000',
-  'Profesionista independiente': '18000',
-  'Trabajador por cuenta propia': '9000',
-  'Docente': '14000',
-  'Personal de salud': '18000',
-  'Agricultor o ganadero': '8000',
-  'Operador o conductor': '11000',
-  'Trabajador de la construcción': '11000',
-  'Trabajo del hogar y cuidados': '6500',
-  'Jubilado o pensionado': '9000',
-  'En búsqueda de empleo': '4500',
+  'Estudiante': '5000',
+  'Empleado del sector privado': '15000',
+  'Empleado del sector público': '15000',
+  'Comerciante': '15000',
+  'Profesionista independiente': '25000',
+  'Trabajador por cuenta propia': '10000',
+  'Docente': '15000',
+  'Personal de salud': '25000',
+  'Agricultor o ganadero': '10000',
+  'Operador o conductor': '15000',
+  'Trabajador de la construcción': '15000',
+  'Trabajo del hogar y cuidados': '10000',
+  'Jubilado o pensionado': '10000',
+  'En búsqueda de empleo': '5000',
 };
 
 String ingresoSugeridoParaOcupacion(String? ocupacion) =>

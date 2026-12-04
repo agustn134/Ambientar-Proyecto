@@ -87,22 +87,40 @@ export const TABULADOR_INGRESOS = Object.freeze({
 });
 export const TABULADOR_GENERICO = construirRangos([5000, 10000, 20000, 40000, 80000]);
 
-/** Importe orientativo precargado al elegir una ocupación (editable libremente). */
+/** Tabulador desplegable de sueldos mensuales (MXN) a partir de $5,000. */
+export const TABULADOR_SUELDOS_MENSUALES = Object.freeze([
+  Object.freeze({ id: '5000', min: 1, max: 5000, etiqueta: 'Hasta $5,000' }),
+  Object.freeze({ id: '10000', min: 5001, max: 10000, etiqueta: '$5,001 a $10,000' }),
+  Object.freeze({ id: '15000', min: 10001, max: 15000, etiqueta: '$10,001 a $15,000' }),
+  Object.freeze({ id: '25000', min: 15001, max: 25000, etiqueta: '$15,001 a $25,000' }),
+  Object.freeze({ id: '50000', min: 25001, max: 50000, etiqueta: '$25,001 a $50,000' }),
+  Object.freeze({ id: '60000', min: 50001, max: null, etiqueta: '$50,001 en adelante' }),
+]);
+export const etiquetaSueldoMensual = (valor) => {
+  const s = String(valor ?? '').trim();
+  const exacto = TABULADOR_SUELDOS_MENSUALES.find((t) => t.id === s);
+  if (exacto) return exacto.etiqueta;
+  const n = Number(s.replace(',', '.'));
+  if (!Number.isFinite(n) || n <= 0) return '';
+  return TABULADOR_SUELDOS_MENSUALES.find((t) => n >= t.min && (t.max === null || n <= t.max))?.etiqueta ?? '';
+};
+
+/** Importe orientativo precargado al elegir una ocupación (corresponde a un rango del tabulador). */
 export const INGRESOS_SUGERIDOS_OCUPACION = Object.freeze({
-  'Estudiante': '3500',
-  'Empleado del sector privado': '12000',
-  'Empleado del sector público': '14000',
-  'Comerciante': '12000',
-  'Profesionista independiente': '18000',
-  'Trabajador por cuenta propia': '9000',
-  'Docente': '14000',
-  'Personal de salud': '18000',
-  'Agricultor o ganadero': '8000',
-  'Operador o conductor': '11000',
-  'Trabajador de la construcción': '11000',
-  'Trabajo del hogar y cuidados': '6500',
-  'Jubilado o pensionado': '9000',
-  'En búsqueda de empleo': '4500',
+  'Estudiante': '5000',
+  'Empleado del sector privado': '15000',
+  'Empleado del sector público': '15000',
+  'Comerciante': '15000',
+  'Profesionista independiente': '25000',
+  'Trabajador por cuenta propia': '10000',
+  'Docente': '15000',
+  'Personal de salud': '25000',
+  'Agricultor o ganadero': '10000',
+  'Operador o conductor': '15000',
+  'Trabajador de la construcción': '15000',
+  'Trabajo del hogar y cuidados': '10000',
+  'Jubilado o pensionado': '10000',
+  'En búsqueda de empleo': '5000',
 });
 export const ingresoSugeridoParaOcupacion = (ocupacion) => INGRESOS_SUGERIDOS_OCUPACION[String(ocupacion ?? '').trim()] ?? '';
 

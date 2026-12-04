@@ -478,13 +478,7 @@ class _RegistroScreenState extends State<RegistroScreen> {
   List<Widget> _pasoLaboralYSeguridad() => [
     const _EncabezadoSeccion('Información laboral'),
     _ocupacion(),
-    _texto(
-      RegistroCampo.ingresoMensual,
-      'Ingreso mensual (MXN)',
-      hint: 'Ej. 12500.50',
-      teclado: const TextInputType.numberWithOptions(decimal: true),
-      ayuda: 'Importe sugerido según tu ocupación. Edita el monto para que coincida con tu ingreso mensual',
-    ),
+    _ingresoMensual(),
     _texto(
       RegistroCampo.empresa,
       'Empresa',
@@ -602,7 +596,8 @@ class _RegistroScreenState extends State<RegistroScreen> {
         ('Ocupación', v(RegistroCampo.ocupacion)),
         (
           'Ingreso mensual',
-          formatoIngresoMensual(v(RegistroCampo.ingresoMensual)),
+          etiquetaSueldoMensual(v(RegistroCampo.ingresoMensual)) ??
+              formatoIngresoMensual(v(RegistroCampo.ingresoMensual)),
         ),
         (
           'Empresa',
@@ -639,6 +634,47 @@ class _RegistroScreenState extends State<RegistroScreen> {
         onChanged: (o) {
           _ctrl.cambiar(RegistroCampo.ocupacion, o ?? '');
           _ctrl.salir(RegistroCampo.ocupacion);
+        },
+      ),
+    );
+  }
+
+  Widget _ingresoMensual() {
+    final actualRaw = _ctrl.valor(RegistroCampo.ingresoMensual).trim();
+    final opciones = List<TabuladorSueldo>.from(tabuladorSueldosMensuales);
+    TabuladorSueldo? actual;
+    for (final t in opciones) {
+      if (t.id == actualRaw) {
+        actual = t;
+        break;
+      }
+    }
+    if (actual == null && actualRaw.isNotEmpty) {
+      actual = TabuladorSueldo(
+        id: actualRaw,
+        min: 0,
+        etiqueta:
+            etiquetaSueldoMensual(actualRaw) ??
+            formatoIngresoMensual(actualRaw),
+      );
+      opciones.add(actual);
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: GpagoDropdownField<TabuladorSueldo>(
+        key: const Key('registro_ingresoMensual_field'),
+        etiqueta: 'Ingreso mensual (MXN)',
+        valor: actual,
+        opciones: opciones,
+        etiquetaDe: (t) => t.etiqueta,
+        focusNode: _nodo(RegistroCampo.ingresoMensual),
+        error: _ctrl.error(RegistroCampo.ingresoMensual),
+        enabled: !_ctrl.enviando,
+        hint: 'Selecciona un tabulador mensual',
+        ayuda: 'Tabulador mensual aproximado en pesos mexicanos.',
+        onChanged: (t) {
+          _ctrl.cambiar(RegistroCampo.ingresoMensual, t?.id ?? '');
+          _ctrl.salir(RegistroCampo.ingresoMensual);
         },
       ),
     );

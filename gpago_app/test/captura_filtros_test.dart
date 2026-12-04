@@ -79,8 +79,10 @@ void main() {
       expect(RegistroValidators.numeroInterior(''), isNull);
       expect(RegistroValidators.numeroInterior('843B'), isNull);
       expect(RegistroValidators.empresa('   '), isNull);
-      expect(ingresoSugeridoParaOcupacion('Estudiante'), '3500');
+      expect(ingresoSugeridoParaOcupacion('Estudiante'), '5000');
       expect(ingresoSugeridoParaOcupacion('Ocupación inexistente'), '');
+      expect(tabuladorSueldosMensuales.first.etiqueta, 'Hasta \$5,000');
+      expect(tabuladorSueldosMensuales.last.etiqueta, '\$50,001 en adelante');
     });
   });
 }

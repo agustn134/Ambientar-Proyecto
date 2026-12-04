@@ -58,8 +58,11 @@ test('Domicilio: número exterior obligatorio e interior opcional (dígitos + m�
   assert.equal(pasoErr.numeroInterior, undefined);
 });
 
-test('Información laboral: precarga importe por ocupación, conserva edición manual y empresa opcional', async () => {
-  const { INGRESOS_SUGERIDOS_OCUPACION, validarPaso, construirSolicitudRegistro } = await import('../registro.mjs');
+test('Información laboral: tabulador desplegable mensual desde $5,000, precarga por ocupación y empresa opcional', async () => {
+  const { INGRESOS_SUGERIDOS_OCUPACION, TABULADOR_SUELDOS_MENSUALES, validarPaso, construirSolicitudRegistro } = await import('../registro.mjs');
+  assert.equal(TABULADOR_SUELDOS_MENSUALES[0].id, '5000');
+  assert.equal(TABULADOR_SUELDOS_MENSUALES[0].etiqueta, 'Hasta $5,000');
+  assert.equal(TABULADOR_SUELDOS_MENSUALES.at(-1).etiqueta, '$50,001 en adelante');
   const r = new GpagoRegistroController({ api: {} });
   r.paso = 5;
   r.setValor('ocupacion', 'Estudiante');
