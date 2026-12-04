@@ -34,7 +34,6 @@ export const CAMPOS = Object.freeze({
   numeroExterior: { apiKey: 'domicilio.numeroExterior', paso: 3 },
   numeroInterior: { apiKey: 'domicilio.numeroInterior', paso: 3 },
   ocupacion: { apiKey: 'informacionLaboral.ocupacion', paso: 5 },
-  rangoIngreso: { apiKey: null, paso: 5 },
   empresa: { apiKey: 'informacionLaboral.empresa', paso: 5 },
   ingresoMensual: { apiKey: 'informacionLaboral.ingresoMensual', paso: 5 },
   password: { apiKey: 'password', paso: 6 },
@@ -88,6 +87,25 @@ export const TABULADOR_INGRESOS = Object.freeze({
 });
 export const TABULADOR_GENERICO = construirRangos([5000, 10000, 20000, 40000, 80000]);
 
+/** Importe orientativo precargado al elegir una ocupación (editable libremente). */
+export const INGRESOS_SUGERIDOS_OCUPACION = Object.freeze({
+  'Estudiante': '3500',
+  'Empleado del sector privado': '12000',
+  'Empleado del sector público': '14000',
+  'Comerciante': '12000',
+  'Profesionista independiente': '18000',
+  'Trabajador por cuenta propia': '9000',
+  'Docente': '14000',
+  'Personal de salud': '18000',
+  'Agricultor o ganadero': '8000',
+  'Operador o conductor': '11000',
+  'Trabajador de la construcción': '11000',
+  'Trabajo del hogar y cuidados': '6500',
+  'Jubilado o pensionado': '9000',
+  'En búsqueda de empleo': '4500',
+});
+export const ingresoSugeridoParaOcupacion = (ocupacion) => INGRESOS_SUGERIDOS_OCUPACION[String(ocupacion ?? '').trim()] ?? '';
+
 export const rangosDeIngreso = (ocupacion) => TABULADOR_INGRESOS[String(ocupacion ?? '').trim()] ?? TABULADOR_GENERICO;
 export const rangoPorId = (ocupacion, id) => rangosDeIngreso(ocupacion).find((r) => r.id === id) ?? null;
 export const rangoParaMonto = (ocupacion, monto) => {
@@ -134,7 +152,18 @@ const soloLetras = (v) => String(v ?? '').replace(/[^\p{L} ]/gu, '').replace(/^ 
 const soloDigitos = (v, max) => String(v ?? '').replace(/\D/gu, '').slice(0, max);
 const soloAlfanum = (v, re, max) => String(v ?? '').toUpperCase().replace(re, '').slice(0, max);
 const textoDireccion = (v, max) => String(v ?? '').replace(/[^\p{L}\p{Nd} .,#°'\-/]/gu, '').replace(/^ +/, '').replace(/ {2,}/g, ' ').slice(0, max);
-const textoNumero = (v, max) => String(v ?? '').replace(/[^\p{L}\p{Nd} #\-/.]/gu, '').replace(/^ +/, '').replace(/ {2,}/g, ' ').slice(0, max);
+function textoNumeroDomicilio(v, anterior = '') {
+  const s = String(v ?? '').toUpperCase().replace(/\s+/g, '').slice(0, 20);
+  if (!s) return '';
+  if (/^[0-9]+[A-Z]?$/.test(s)) return s;
+  const prev = String(anterior ?? '').toUpperCase();
+  if (prev && s.startsWith(prev) && s.length === prev.length + 1) return prev;
+  // Si pega un valor ambiguo con dígitos separados (ej. 84A3 o 843-A), se conserva para avisar en validación.
+  if (/[0-9][^0-9]+[0-9]/.test(s) || (s.length > prev.length + 1 && /[0-9]/.test(s))) return s;
+  const limpio = s.replace(/[^0-9A-Z]/g, '');
+  const m = limpio.match(/^[0-9]+[A-Z]?/);
+  return m ? m[0].slice(0, 20) : '';
+}
 const textoEmpresa = (v, max) => String(v ?? '').replace(/[^\p{L}\p{Nd} .,&'’()\-/]/gu, '').replace(/^ +/, '').replace(/ {2,}/g, ' ').slice(0, max);
 function soloImporte(v) {
   let s = String(v ?? '').replace(',', '.').replace(/[^0-9.]/g, '');
@@ -154,8 +183,8 @@ export const FiltrosCaptura = Object.freeze({
   telefonoMovil: (v) => soloDigitos(v, 10),
   telefonoAlternativo: (v) => soloDigitos(v, 10),
   calle: (v) => textoDireccion(v, 100),
-  numeroExterior: (v) => textoNumero(v, 20),
-  numeroInterior: (v) => textoNumero(v, 20),
+  numeroExterior: (v, anterior) => textoNumeroDomicilio(v, anterior),
+  numeroInterior: (v, anterior) => textoNumeroDomicilio(v, anterior),
   empresa: (v) => textoEmpresa(v, 100),
   ingresoMensual: soloImporte,
   correoElectronico: (v) => String(v ?? '').replace(/[^A-Za-z0-9._%+\-@]/g, '').slice(0, 100),
@@ -175,7 +204,7 @@ export const FiltrosCaptura = Object.freeze({
   motivo: (v) => quitarEmojis(v).replace(/[\p{Cc}]/gu, '').slice(0, 140),
   referenciaFondeo: (v) => quitarEmojis(v).replace(/[\p{Cc}]/gu, '').slice(0, 60),
 });
-export const filtrarCaptura = (campo, valor) => (FiltrosCaptura[campo] ? FiltrosCaptura[campo](valor) : quitarEmojis(valor));
+export const filtrarCaptura = (campo, valor, anterior = '') => (FiltrosCaptura[campo] ? FiltrosCaptura[campo](valor, anterior) : quitarEmojis(valor));
 
 /** Depura un `<input>` en vivo sin mover el cursor si el filtro eliminó caracteres. */
 export function aplicarFiltroInput(el, campoOFilter) {
@@ -199,6 +228,7 @@ const CURP = /^[A-Z][AEIOUX][A-Z]{2}[0-9]{6}[HM](AS|BC|BS|CC|CL|CM|CS|CH|DF|DG|G
 const RFC = /^[A-ZÑ&]{3,4}[0-9]{6}[A-Z0-9]{3}$/;
 const DIEZ_DIGITOS = /^[0-9]{10}$/;
 const CINCO_DIGITOS = /^[0-9]{5}$/;
+const NUMERO_DOMICILIO = /^[0-9]+[A-Z]?$/;
 const INGRESO = /^\d{1,13}(\.\d{1,2})?$/;
 const ESPACIO_O_CONTROL = /[\s\p{Z}\p{Cc}]/u;
 const MAYUSCULA = /\p{Lu}/u;
@@ -328,10 +358,22 @@ export const Validadores = {
   },
 
   calle: (raw) => textoLibre(raw, { etiqueta: 'La calle', max: 100, obligatorio: true, femenino: true }),
-  numeroExterior: (raw) => textoLibre(raw, { etiqueta: 'El número exterior', max: 20, obligatorio: true }),
-  numeroInterior: (raw) => textoLibre(raw, { etiqueta: 'El número interior', max: 20, obligatorio: false }),
+  numeroExterior(raw) {
+    const v = Normalizador.texto(raw).toUpperCase();
+    if (!v) return 'El número exterior es obligatorio';
+    if ([...v].length > 20) return 'El número exterior no debe exceder 20 caracteres';
+    if (!NUMERO_DOMICILIO.test(v)) return 'Escribe solo dígitos y, si corresponde, una letra al final (ej. 843A)';
+    return null;
+  },
+  numeroInterior(raw) {
+    const v = Normalizador.texto(raw).toUpperCase();
+    if (!v) return null;
+    if ([...v].length > 20) return 'El número interior no debe exceder 20 caracteres';
+    if (!NUMERO_DOMICILIO.test(v)) return 'Escribe solo dígitos y, si corresponde, una letra al final (ej. 843A)';
+    return null;
+  },
   ocupacion: (raw) => textoLibre(raw, { etiqueta: 'La ocupación', max: 100, obligatorio: true, femenino: true }),
-  empresa: (raw) => textoLibre(raw, { etiqueta: 'La empresa', max: 100, obligatorio: true, femenino: true }),
+  empresa: (raw) => textoLibre(raw, { etiqueta: 'La empresa', max: 100, obligatorio: false, femenino: true }),
 
   /** Ingreso en centavos enteros o `null` si el texto no es un importe válido. */
   parseIngresoCentavos(raw) {
@@ -341,15 +383,12 @@ export const Validadores = {
     return Number(enteros) * 100 + Number(dec.padEnd(2, '0'));
   },
 
-  ingresoMensual(raw, rango = null) {
-    const v = String(raw ?? '').trim();
+  ingresoMensual(raw) {
+    const v = String(raw ?? '').trim().replace(',', '.');
     if (!v) return 'El ingreso mensual es obligatorio';
     const centavos = Validadores.parseIngresoCentavos(v);
     if (centavos === null) return 'Usa solo números, hasta 13 enteros y 2 decimales (ej. 12500.50)';
     if (centavos <= 0) return 'El ingreso mensual debe ser mayor a cero';
-    if (rango && (centavos / 100 < rango.min || (rango.max !== null && centavos / 100 > rango.max))) {
-      return `Con el rango elegido (${rango.etiqueta.toLowerCase()}) el ingreso debe ${rango.max === null ? `ser mayor a ${fmtMxn0(Math.round(rango.min))}` : `estar entre ${fmtMxn0(rango.min < 1 ? 1 : Math.round(rango.min))} y ${fmtMxn0(rango.max)}`}`;
-    }
     return null;
   },
 
@@ -416,8 +455,7 @@ export function validarPaso(paso, valores, catalogos = {}, hoy = hoyLocal()) {
     numeroInterior: () => Validadores.numeroInterior(v.numeroInterior),
     ocupacion: () => Validadores.ocupacion(v.ocupacion),
     empresa: () => Validadores.empresa(v.empresa),
-    rangoIngreso: () => Validadores.rangoIngreso(v.ocupacion, v.rangoIngreso),
-    ingresoMensual: () => Validadores.ingresoMensual(v.ingresoMensual, rangoPorId(v.ocupacion, v.rangoIngreso)),
+    ingresoMensual: () => Validadores.ingresoMensual(v.ingresoMensual),
     password: () => Validadores.password(v.password),
     confirmacionPassword: () => Validadores.confirmacionPassword(v.password, v.confirmacionPassword),
   };
@@ -463,7 +501,7 @@ export function construirSolicitudRegistro(v) {
     },
     informacionLaboral: {
       ocupacion: Normalizador.texto(v.ocupacion),
-      empresa: Normalizador.texto(v.empresa),
+      empresa: Normalizador.opcional(v.empresa),
       // El backend exige un número JSON; ≤15 cifras significativas no pierde precisión.
       ingresoMensual: centavos / 100,
     },

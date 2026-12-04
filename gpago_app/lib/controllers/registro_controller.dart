@@ -69,13 +69,10 @@ class RegistroController extends ChangeNotifier {
       for (final campo in RegistroCampo.values) {
         _valores[campo] = datos[campo.name]?.toString() ?? '';
       }
-      // El rango es solo de referencia: se deduce de la ocupación y el ingreso.
-      final monto = double.tryParse(_valores[RegistroCampo.ingresoMensual] ?? '');
-      _valores[RegistroCampo.rangoIngreso] = monto == null
-          ? ''
-          : (rangoParaMonto(_valores[RegistroCampo.ocupacion], monto)?.id ?? '');
     }
   }
+
+  bool _ingresoSugeridoActivo = false;
 
   final Map<String, dynamic>? edicion;
   final String? accessToken;
@@ -236,16 +233,21 @@ class RegistroController extends ChangeNotifier {
       _secuenciaCorreo++;
     }
     if (campo == RegistroCampo.ocupacion) {
-      // El tabulador depende de la ocupación: se vuelve a elegir el rango.
-      _valores[RegistroCampo.rangoIngreso] = '';
-      _errores.remove(RegistroCampo.rangoIngreso);
-      if (valor(RegistroCampo.ingresoMensual).isNotEmpty) {
-        _aplicarValidacion(RegistroCampo.ingresoMensual);
+      final actual = valor(RegistroCampo.ingresoMensual).trim();
+      if (!esEdicion && (actual.isEmpty || _ingresoSugeridoActivo)) {
+        final sugerido = ingresoSugeridoParaOcupacion(
+          valor(RegistroCampo.ocupacion),
+        );
+        _valores[RegistroCampo.ingresoMensual] = sugerido;
+        _ingresoSugeridoActivo = sugerido.isNotEmpty;
+        if (sugerido.isNotEmpty) {
+          _aplicarValidacion(RegistroCampo.ingresoMensual);
+        } else {
+          _errores.remove(RegistroCampo.ingresoMensual);
+        }
       }
-    }
-    if (campo == RegistroCampo.rangoIngreso &&
-        valor(RegistroCampo.ingresoMensual).isNotEmpty) {
-      _aplicarValidacion(RegistroCampo.ingresoMensual);
+    } else if (campo == RegistroCampo.ingresoMensual) {
+      _ingresoSugeridoActivo = false;
     }
     _errorGeneral = null;
     if (campo == RegistroCampo.password) {
@@ -345,7 +347,8 @@ class RegistroController extends ChangeNotifier {
   bool esObligatorio(RegistroCampo campo) => switch (campo) {
     RegistroCampo.segundoNombre ||
     RegistroCampo.telefonoAlternativo ||
-    RegistroCampo.numeroInterior => false,
+    RegistroCampo.numeroInterior ||
+    RegistroCampo.empresa => false,
     RegistroCampo.estadoNacimiento => false,
     _ => true,
   };
@@ -427,18 +430,8 @@ class RegistroController extends ChangeNotifier {
       RegistroCampo.numeroExterior => RegistroValidators.numeroExterior(v),
       RegistroCampo.numeroInterior => RegistroValidators.numeroInterior(v),
       RegistroCampo.ocupacion => RegistroValidators.ocupacion(v),
-      RegistroCampo.rangoIngreso => RegistroValidators.rangoIngreso(
-        valor(RegistroCampo.ocupacion),
-        v,
-      ),
       RegistroCampo.empresa => RegistroValidators.empresa(v),
-      RegistroCampo.ingresoMensual => RegistroValidators.ingresoMensual(
-        v,
-        rango: rangoPorId(
-          valor(RegistroCampo.ocupacion),
-          valor(RegistroCampo.rangoIngreso),
-        ),
-      ),
+      RegistroCampo.ingresoMensual => RegistroValidators.ingresoMensual(v),
       RegistroCampo.password => RegistroValidators.password(v),
       RegistroCampo.confirmacionPassword =>
         RegistroValidators.confirmacionPassword(
@@ -640,7 +633,7 @@ class RegistroController extends ChangeNotifier {
       ),
       informacionLaboral: LaboralRegistroDto(
         ocupacion: RegistroNormalizador.texto(valor(RegistroCampo.ocupacion)),
-        empresa: RegistroNormalizador.texto(valor(RegistroCampo.empresa)),
+        empresa: RegistroNormalizador.opcional(valor(RegistroCampo.empresa)),
         ingresoMensual: RegistroValidators.parseIngreso(
           valor(RegistroCampo.ingresoMensual),
         )!,

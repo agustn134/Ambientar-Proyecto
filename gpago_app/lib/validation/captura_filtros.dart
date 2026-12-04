@@ -52,7 +52,6 @@ final RegExp _fueraCurp = RegExp(r'[^A-Z0-9]');
 final RegExp _fueraRfc = RegExp(r'[^A-ZÑ&0-9]');
 final RegExp _fueraCorreo = RegExp(r'[^A-Za-z0-9._%+\-@]');
 final RegExp _fueraDireccion = RegExp(r"[^\p{L}\p{Nd} .,#°'\-/]", unicode: true);
-final RegExp _fueraNumero = RegExp(r'[^\p{L}\p{Nd} #\-/.]', unicode: true);
 final RegExp _fueraEmpresa = RegExp(
   r"[^\p{L}\p{Nd} .,&'’()\-/]",
   unicode: true,
@@ -70,7 +69,28 @@ abstract final class CapturaFiltros {
   static String codigoPostal(String v) => soloDigitos(v, 5);
   static String telefono(String v) => soloDigitos(v, 10);
   static String calle(String v) => _texto(v, _fueraDireccion, 100);
-  static String numero(String v) => _texto(v, _fueraNumero, 20);
+  static String numeroDomicilio(String v, {String anterior = ''}) {
+    final s = quitarEmojis(v).toUpperCase().replaceAll(RegExp(r'\s+'), '');
+    final acotado = _recortar(s, 20);
+    if (acotado.isEmpty) return '';
+    if (RegExp(r'^[0-9]+[A-Z]?$').hasMatch(acotado)) return acotado;
+    final prev = anterior.toUpperCase();
+    if (prev.isNotEmpty &&
+        acotado.startsWith(prev) &&
+        acotado.length == prev.length + 1) {
+      return prev;
+    }
+    if (RegExp(r'[0-9][^0-9]+[0-9]').hasMatch(acotado) ||
+        (acotado.length > prev.length + 1 &&
+            RegExp(r'[0-9]').hasMatch(acotado))) {
+      return acotado;
+    }
+    final limpio = acotado.replaceAll(RegExp(r'[^0-9A-Z]'), '');
+    final m = RegExp(r'^[0-9]+[A-Z]?').firstMatch(limpio);
+    return m == null ? '' : _recortar(m.group(0)!, 20);
+  }
+
+  static String numero(String v) => numeroDomicilio(v);
   static String empresa(String v) => _texto(v, _fueraEmpresa, 100);
   static String correo(String v) => _recortar(v.replaceAll(_fueraCorreo, ''), 100);
   static String password(String v) =>
@@ -123,6 +143,33 @@ class GpagoFiltroFormatter extends TextInputFormatter {
   }
 }
 
+class _GpagoNumeroDomicilioFormatter extends TextInputFormatter {
+  const _GpagoNumeroDomicilioFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue anterior,
+    TextEditingValue nuevo,
+  ) {
+    final crudo = nuevo.text;
+    final depurado = CapturaFiltros.numeroDomicilio(
+      crudo,
+      anterior: anterior.text,
+    );
+    if (depurado == crudo) return nuevo;
+    final base = nuevo.selection.baseOffset;
+    final pos = base < 0
+        ? depurado.length
+        : CapturaFiltros.numeroDomicilio(
+            crudo.substring(0, base.clamp(0, crudo.length)),
+          ).length;
+    return TextEditingValue(
+      text: depurado,
+      selection: TextSelection.collapsed(offset: pos.clamp(0, depurado.length)),
+    );
+  }
+}
+
 /// Atajos para pasar a `inputFormatters`.
 abstract final class GpagoFiltros {
   static const sinEmojis = GpagoFiltroFormatter.sinEmojis;
@@ -133,7 +180,7 @@ abstract final class GpagoFiltros {
   static const codigoPostal = GpagoFiltroFormatter(CapturaFiltros.codigoPostal);
   static const telefono = GpagoFiltroFormatter(CapturaFiltros.telefono);
   static const calle = GpagoFiltroFormatter(CapturaFiltros.calle);
-  static const numero = GpagoFiltroFormatter(CapturaFiltros.numero);
+  static const TextInputFormatter numero = _GpagoNumeroDomicilioFormatter();
   static const empresa = GpagoFiltroFormatter(CapturaFiltros.empresa);
   static const importe = GpagoFiltroFormatter(soloImporte);
   static const correo = GpagoFiltroFormatter(CapturaFiltros.correo);

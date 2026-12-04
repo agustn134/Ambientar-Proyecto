@@ -96,10 +96,12 @@ public record RegistroClienteRequest(
 
         @JsonDeserialize(using = TextoEstricto.class)
         @NotBlank(message = "El número exterior es obligatorio")
-        @Size(max = 20, message = "El número exterior no debe exceder 20 caracteres") String numeroExterior,
+        @Size(max = 20, message = "El número exterior no debe exceder 20 caracteres")
+        @Pattern(regexp = "^[0-9]+[A-Z]?$", message = "El número exterior debe contener uno o más dígitos y, como máximo, una letra al final") String numeroExterior,
 
         @JsonDeserialize(using = TextoEstricto.class)
-        @Size(max = 20, message = "El número interior no debe exceder 20 caracteres") String numeroInterior,
+        @Size(max = 20, message = "El número interior no debe exceder 20 caracteres")
+        @Pattern(regexp = "^[0-9]+[A-Z]?$", message = "El número interior debe contener uno o más dígitos y, como máximo, una letra al final") String numeroInterior,
 
         @JsonDeserialize(using = EnteroEstricto.class)
         @NotNull(message = "El ID de asentamiento es obligatorio")
@@ -113,7 +115,15 @@ public record RegistroClienteRequest(
         @NotNull(message = "El país es obligatorio")
         @Positive(message = "El ID de país debe ser un número positivo")
         @Max(value = 32767, message = "El ID de país excede el valor máximo permitido") Integer paisId
-    ) {}
+    ) {
+        public DomicilioRequest {
+            if (numeroExterior != null) numeroExterior = numeroExterior.trim().toUpperCase(Locale.ROOT);
+            if (numeroInterior != null) {
+                var t = numeroInterior.trim().toUpperCase(Locale.ROOT);
+                numeroInterior = t.isEmpty() ? null : t;
+            }
+        }
+    }
 
     public record LaboralRequest(
         @JsonDeserialize(using = TextoEstricto.class)
@@ -121,12 +131,18 @@ public record RegistroClienteRequest(
         @Size(max = 100, message = "La ocupación no debe exceder 100 caracteres") String ocupacion,
 
         @JsonDeserialize(using = TextoEstricto.class)
-        @NotBlank(message = "La empresa es obligatoria")
         @Size(max = 100, message = "La empresa no debe exceder 100 caracteres") String empresa,
 
         @JsonDeserialize(using = DecimalEstricto.class)
         @NotNull(message = "El ingreso mensual es obligatorio")
         @DecimalMin(value = "0", inclusive = false, message = "El ingreso mensual debe ser mayor a cero")
         @Digits(integer = 13, fraction = 2, message = "El ingreso mensual debe tener máximo 13 dígitos enteros y 2 decimales") BigDecimal ingresoMensual
-    ) {}
+    ) {
+        public LaboralRequest {
+            if (empresa != null) {
+                var t = empresa.trim();
+                empresa = t.isEmpty() ? null : t;
+            }
+        }
+    }
 }

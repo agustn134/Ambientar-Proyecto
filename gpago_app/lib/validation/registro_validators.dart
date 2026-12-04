@@ -244,22 +244,30 @@ abstract final class RegistroValidators {
     return null;
   }
 
+  static final RegExp _numeroDomicilio = RegExp(r'^[0-9]+[A-Z]?$');
+
   static String? calle(String? raw) =>
       _textoLibre(raw, etiqueta: 'La calle', max: 100, obligatorio: true);
 
-  static String? numeroExterior(String? raw) => _textoLibre(
-    raw,
-    etiqueta: 'El número exterior',
-    max: 20,
-    obligatorio: true,
-  );
+  static String? numeroExterior(String? raw) {
+    final v = RegistroNormalizador.texto(raw).toUpperCase();
+    if (v.isEmpty) return 'El número exterior es obligatorio';
+    if (v.length > 20) return 'El número exterior no debe exceder 20 caracteres';
+    if (!_numeroDomicilio.hasMatch(v)) {
+      return 'Escribe solo dígitos y, si corresponde, una letra al final (ej. 843A)';
+    }
+    return null;
+  }
 
-  static String? numeroInterior(String? raw) => _textoLibre(
-    raw,
-    etiqueta: 'El número interior',
-    max: 20,
-    obligatorio: false,
-  );
+  static String? numeroInterior(String? raw) {
+    final v = RegistroNormalizador.texto(raw).toUpperCase();
+    if (v.isEmpty) return null;
+    if (v.length > 20) return 'El número interior no debe exceder 20 caracteres';
+    if (!_numeroDomicilio.hasMatch(v)) {
+      return 'Escribe solo dígitos y, si corresponde, una letra al final (ej. 843A)';
+    }
+    return null;
+  }
 
   // ── Información laboral ────────────────────────────────────────────────
 
@@ -267,7 +275,7 @@ abstract final class RegistroValidators {
       _textoLibre(raw, etiqueta: 'La ocupación', max: 100, obligatorio: true);
 
   static String? empresa(String? raw) =>
-      _textoLibre(raw, etiqueta: 'La empresa', max: 100, obligatorio: true);
+      _textoLibre(raw, etiqueta: 'La empresa', max: 100, obligatorio: false);
 
   static String? _textoLibre(
     String? raw, {
@@ -288,7 +296,7 @@ abstract final class RegistroValidators {
   /// Decimal exacto en centavos: hasta 13 enteros y 2 decimales, mayor a cero
   /// (`@Digits(integer=13, fraction=2)` y `@DecimalMin(0, inclusive=false)`).
   static GpagoMoney? parseIngreso(String? raw) {
-    final v = (raw ?? '').trim();
+    final v = (raw ?? '').trim().replaceAll(',', '.');
     if (!_ingreso.hasMatch(v)) return null;
     final partes = v.split('.');
     final centavos =
@@ -297,21 +305,14 @@ abstract final class RegistroValidators {
     return GpagoMoney.centavos(centavos);
   }
 
-  static String? ingresoMensual(String? raw, {RangoIngreso? rango}) {
-    final v = (raw ?? '').trim();
+  static String? ingresoMensual(String? raw) {
+    final v = (raw ?? '').trim().replaceAll(',', '.');
     if (v.isEmpty) return 'El ingreso mensual es obligatorio';
     final dinero = parseIngreso(v);
     if (dinero == null) {
       return 'Usa solo números, hasta 13 enteros y 2 decimales (ej. 12500.50)';
     }
     if (!dinero.esPositivo) return 'El ingreso mensual debe ser mayor a cero';
-    if (rango != null) {
-      final monto = double.tryParse(dinero.plano);
-      if (monto != null && !rango.contiene(monto)) {
-        return 'Con el rango elegido (${rango.etiqueta.toLowerCase()}) '
-            'el ingreso debe ${rango.limites}';
-      }
-    }
     return null;
   }
 

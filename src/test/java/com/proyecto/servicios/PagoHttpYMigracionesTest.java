@@ -156,9 +156,9 @@ class PagoHttpYMigracionesTest {
             .load();
 
         var infos = flyway.info().all();
-        assertEquals(19, infos.length, "Deben existir exactamente 19 migraciones V1..V19 sin colisiones");
+        assertEquals(20, infos.length, "Deben existir exactamente 20 migraciones V1..V20 sin colisiones");
         var versiones = Arrays.stream(infos).map(m -> m.getVersion().getVersion()).toList();
-        assertEquals(List.of("1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18","19"), versiones);
+        assertEquals(List.of("1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18","19","20"), versiones);
 
         var sql = new JdbcTemplate(ds);
         try {
@@ -194,7 +194,7 @@ class PagoHttpYMigracionesTest {
 
     private static Resource h2CompatResource(String classpathLocation) throws IOException {
         String raw = new String(new ClassPathResource(classpathLocation).getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        String adapted = raw.replace("TIMESTAMPTZ", "TIMESTAMP WITH TIME ZONE");
+        String adapted = raw.replace("TIMESTAMPTZ", "TIMESTAMP WITH TIME ZONE").replace(" NOT VALID", "");
         return new ByteArrayResource(adapted.getBytes(StandardCharsets.UTF_8), classpathLocation);
     }
 }

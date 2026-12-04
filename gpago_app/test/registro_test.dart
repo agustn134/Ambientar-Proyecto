@@ -191,8 +191,6 @@ Future<RegistroController> _controladorLleno(
   s(RegistroCampo.calle, 'Calle Hidalgo');
   s(RegistroCampo.numeroExterior, '12');
   s(RegistroCampo.ocupacion, 'Ingeniero');
-  // Ocupación sin tabulador propio: rango genérico que contiene 12500.50.
-  s(RegistroCampo.rangoIngreso, 'r2');
   s(RegistroCampo.empresa, 'ACME');
   s(RegistroCampo.ingresoMensual, '12500.50');
   s(RegistroCampo.password, 'Clave#2026ñ');

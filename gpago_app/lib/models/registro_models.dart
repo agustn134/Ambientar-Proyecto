@@ -25,9 +25,6 @@ enum RegistroCampo {
   numeroExterior('domicilio.numeroExterior', 3),
   numeroInterior('domicilio.numeroInterior', 3),
   ocupacion('informacionLaboral.ocupacion', 5),
-
-  /// Solo existe en el cliente: rango de referencia según la ocupación.
-  rangoIngreso('', 5),
   empresa('informacionLaboral.empresa', 5),
   ingresoMensual('informacionLaboral.ingresoMensual', 5),
   password('password', 6),
@@ -228,12 +225,12 @@ class DomicilioRegistroDto {
 class LaboralRegistroDto {
   const LaboralRegistroDto({
     required this.ocupacion,
-    required this.empresa,
+    this.empresa,
     required this.ingresoMensual,
   });
 
   final String ocupacion;
-  final String empresa;
+  final String? empresa;
 
   /// Importe en centavos enteros (hasta 13 enteros y 2 decimales).
   final GpagoMoney ingresoMensual;

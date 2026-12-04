@@ -61,17 +61,26 @@ void main() {
       expect(rangosDeIngreso('Ingeniero'), tabuladorGenerico);
     });
 
-    test('el ingreso debe caer dentro del rango elegido', () {
-      final rango = rangoPorId('Estudiante', 'r1')!; // 2,001 a 5,000
-      expect(RegistroValidators.ingresoMensual('3000', rango: rango), isNull);
-      expect(RegistroValidators.ingresoMensual('9000', rango: rango), isNotNull);
+    test('ingresoMensual valida formato decimal y coma sin imponer rango', () {
+      expect(RegistroValidators.ingresoMensual('3000'), isNull);
+      expect(RegistroValidators.ingresoMensual('900000,50'), isNull);
+      expect(RegistroValidators.ingresoMensual('0'), isNotNull);
     });
 
-    test('rangoIngreso exige ocupación y un rango válido', () {
-      expect(RegistroValidators.rangoIngreso('', 'r0'), isNotNull);
-      expect(RegistroValidators.rangoIngreso('Docente', ''), isNotNull);
-      expect(RegistroValidators.rangoIngreso('Docente', 'r9'), isNotNull);
-      expect(RegistroValidators.rangoIngreso('Docente', 'r1'), isNull);
+    test('numeroDomicilio filtra captura y conserva ambiguos para avisar', () {
+      expect(CapturaFiltros.numeroDomicilio('843a'), '843A');
+      expect(
+        CapturaFiltros.numeroDomicilio('843AB', anterior: '843A'),
+        '843A',
+      );
+      expect(CapturaFiltros.numeroDomicilio('84A3'), '84A3');
+      expect(RegistroValidators.numeroExterior('84A3'), isNotNull);
+      expect(RegistroValidators.numeroExterior('843-A'), isNotNull);
+      expect(RegistroValidators.numeroInterior(''), isNull);
+      expect(RegistroValidators.numeroInterior('843B'), isNull);
+      expect(RegistroValidators.empresa('   '), isNull);
+      expect(ingresoSugeridoParaOcupacion('Estudiante'), '3500');
+      expect(ingresoSugeridoParaOcupacion('Ocupación inexistente'), '');
     });
   });
 }
